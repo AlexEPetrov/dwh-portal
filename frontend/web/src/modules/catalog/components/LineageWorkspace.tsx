@@ -1,13 +1,14 @@
 import { ArrowLeftOutlined, DownloadOutlined, ExportOutlined } from '@ant-design/icons';
 import { FreshnessBar } from '@shared/ui/portal';
-import { Alert, Button, Select, Spin, Typography } from 'antd';
+import { getAssetLineage } from '@shared/api/generated';
+import { Alert, Button, Select, Spin, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ASSET_TYPE_LABELS } from '../assetTypes';
 import ExtractionLoadsPanel from './ExtractionLoadsPanel';
 import LineageGraph from './LineageGraph';
 import UnresolvedTargetsAlert from './UnresolvedTargetsAlert';
-import { lineageExportFileName, lineageExportTemplateUrl, renderLineageExportHtml } from '../lineageExport';
+import { businessLineageExport, lineageExportFileName, lineageExportTemplateUrl, mergeLineageGraphs, renderLineageExportHtml } from '../lineageExport';
 import type { LineageExportPayload } from '../lineageSnapshot';
 import { useCatalogAsset, useCatalogLineage, useCatalogLineagePicker } from '../queries';
 
@@ -29,6 +30,7 @@ const LineageWorkspace = ({ assetId, embedded = false }: Props) => {
   const [searchText, setSearchText] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportSourceIds, setExportSourceIds] = useState<string[]>([]);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const searchTerm = searchText.trim();
   const searchReady = Boolean(searchTerm) && searchTerm === debouncedSearch;
@@ -138,46 +140,67 @@ const LineageWorkspace = ({ assetId, embedded = false }: Props) => {
           >
             Открыть в Universe
           </Button>
-          <Button
-            type="text"
-            icon={<DownloadOutlined />}
-            disabled={!lineage || lineage.nodes.length === 0}
-            loading={exporting}
-            onClick={() => {
-              if (!lineage) return;
-              const payload: LineageExportPayload = {
-                title: selectedAsset?.display_name || selectedAsset?.qualified_name || 'Lineage',
-                asset_id: assetId ?? null,
-                nodes: lineage.nodes,
-                edges: lineage.edges,
-                unresolved_targets: lineage.unresolved_targets,
-                collector_freshness: lineage.collector_freshness,
-              };
-              setExporting(true);
-              setExportError(null);
-              void fetch(lineageExportTemplateUrl())
-                .then(async (response) => {
-                  const template = await response.text();
-                  if (!response.ok) throw new Error(template.trim() || 'Шаблон HTML-графа недоступен');
-                  return template;
-                })
-                .then((template) => {
-                  const html = renderLineageExportHtml(template, payload);
-                  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-                  const link = document.createElement('a');
-                  link.href = url;
-                  link.download = lineageExportFileName(payload.title);
-                  link.click();
-                  URL.revokeObjectURL(url);
-                })
-                .catch((error: unknown) => {
-                  setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
-                })
-                .finally(() => setExporting(false));
-            }}
-          >
-            Скачать HTML-граф
-          </Button>
+          <Tooltip title={!assetId && exportSourceIds.length === 0 ? 'Отметьте источники данных в списке' : undefined}>
+            <span>
+            <Button
+              type="text"
+              icon={<DownloadOutlined />}
+              disabled={(!assetId && exportSourceIds.length === 0) || (Boolean(assetId) && (!lineage || lineage.nodes.length === 0))}
+              loading={exporting}
+              onClick={() => {
+                const sourceIds = assetId ? [] : exportSourceIds;
+                if (!assetId && sourceIds.length === 0) return;
+                if (assetId && !lineage) return;
+                setExporting(true);
+                setExportError(null);
+                const graphs = sourceIds.length
+                  ? Promise.all(sourceIds.map((id) => getAssetLineage({ assetId: id })))
+                  : Promise.resolve(lineage ? [lineage] : []);
+                void graphs
+                  .then((loaded) => {
+                    const merged = mergeLineageGraphs(loaded);
+                    const business = businessLineageExport(
+                      merged.nodes,
+                      merged.edges,
+                      merged.unresolved_targets,
+                      sourceIds,
+                    );
+                    const names = sourceIds.map((id) => merged.nodes.find((node) => node.id === id)?.display_name || id);
+                    const payload: LineageExportPayload = {
+                      title: names.length
+                        ? names.join(', ')
+                        : selectedAsset?.display_name || selectedAsset?.qualified_name || 'Lineage',
+                      asset_id: sourceIds[0] ?? assetId ?? null,
+                      nodes: business.nodes,
+                      edges: business.edges,
+                      unresolved_targets: business.unresolved_targets,
+                      collector_freshness: merged.collector_freshness,
+                    };
+                    return fetch(lineageExportTemplateUrl()).then(async (response) => {
+                      const template = await response.text();
+                      if (!response.ok) throw new Error(template.trim() || 'Шаблон HTML-графа недоступен');
+                      return { template, payload };
+                    });
+                  })
+                  .then(({ template, payload }) => {
+                    const html = renderLineageExportHtml(template, payload);
+                    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = lineageExportFileName(payload.title);
+                    link.click();
+                    URL.revokeObjectURL(url);
+                  })
+                  .catch((error: unknown) => {
+                    setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
+                  })
+                  .finally(() => setExporting(false));
+              }}
+            >
+              Скачать HTML-граф
+            </Button>
+            </span>
+          </Tooltip>
       </div>
       {lineage ? (
         <details className="lineage-page__details">
@@ -213,6 +236,12 @@ const LineageWorkspace = ({ assetId, embedded = false }: Props) => {
             fillHeight
             syncViewInUrl
             rootsOverview={!assetId}
+            exportSourceIds={exportSourceIds}
+            onToggleExportSource={assetId ? undefined : (id) => {
+              setExportSourceIds((current) => (
+                current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+              ));
+            }}
           />
         ) : (
           <Spin tip="Загрузка lineage…"><div style={{ minHeight: 160 }} /></Spin>

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTypeUrl } from '../src/modules/catalog/assetTypes.ts';
 import { revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
-import { LINEAGE_EXPORT_TOKEN, lineageExportFileName, renderLineageExportHtml } from '../src/modules/catalog/lineageExport.ts';
+import { LINEAGE_EXPORT_TOKEN, businessLineageExport, lineageExportFileName, renderLineageExportHtml } from '../src/modules/catalog/lineageExport.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
@@ -29,6 +29,39 @@ test('lineage html export writes the snapshot into one self-contained file', () 
     assert.throws(() => renderLineageExportHtml('<html></html>', {
         title: 'x', asset_id: null, nodes: [], edges: [], unresolved_targets: [], collector_freshness: [],
     }));
+});
+
+test('business html export joins extraction sources to tables and drops loaders and storage', () => {
+    const node = (id, asset_type) => ({
+        id, asset_type, qualified_name: id, name: id, display_name: id,
+    });
+    const graph = businessLineageExport(
+        [
+            node('src', 'DATA_SOURCE'), node('ext', 'EXTRACTION_SOURCE'),
+            node('store', 'STORAGE_LOCATION'), node('loader', 'PROCESS'),
+            node('table', 'TABLE'), node('view', 'VIEW'), node('other', 'DATA_SOURCE'),
+        ],
+        [
+            { id: 'e1', from_asset_id: 'src', to_asset_id: 'ext', relationship_type: 'EXTRACTS_TO' },
+            { id: 'e2', from_asset_id: 'ext', to_asset_id: 'store', relationship_type: 'EXTRACTS_TO' },
+            { id: 'e3', from_asset_id: 'loader', to_asset_id: 'store', relationship_type: 'READS_FROM' },
+            { id: 'e4', from_asset_id: 'loader', to_asset_id: 'table', relationship_type: 'WRITES_TO' },
+            { id: 'e5', from_asset_id: 'view', to_asset_id: 'table', relationship_type: 'DERIVED_FROM' },
+            { id: 'e6', from_asset_id: 'other', to_asset_id: 'ext', relationship_type: 'EXTRACTS_TO' },
+        ],
+        [
+            { asset_id: 'loader', qualified_name: 'process:loader' },
+            { asset_id: 'table', qualified_name: 'dwh.table' },
+        ],
+        ['src'],
+    );
+    assert.deepEqual(graph.nodes.map((item) => item.id).sort(), ['ext', 'src', 'table', 'view']);
+    const link = (from, to) => graph.edges.find((edge) => edge.from_asset_id === from && edge.to_asset_id === to);
+    assert.equal(link('src', 'ext').relationship_type, 'EXTRACTS_TO');
+    assert.equal(link('ext', 'table').relationship_type, 'EXTRACTS_TO');
+    assert.equal(link('view', 'table').relationship_type, 'DERIVED_FROM');
+    assert.equal(graph.edges.some((edge) => edge.from_asset_id === 'loader' || edge.to_asset_id === 'store' || edge.from_asset_id === 'other'), false);
+    assert.deepEqual(graph.unresolved_targets.map((item) => item.asset_id), ['table']);
 });
 
 test('lineage reveals the route-selected chip after layout without activating manual focus', () => {

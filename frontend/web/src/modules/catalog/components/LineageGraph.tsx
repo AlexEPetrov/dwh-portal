@@ -23,6 +23,8 @@ type Props = {
   syncViewInUrl?: boolean;
   /** Isolated DATA_SOURCE / orphan EXTRACTION_SOURCE overview (no edges). */
   rootsOverview?: boolean;
+  exportSourceIds?: readonly string[];
+  onToggleExportSource?: (assetId: string) => void;
 };
 
 const parseView = (raw: string | null): ViewKey => (raw === 'map' ? 'map' : 'list');
@@ -35,6 +37,8 @@ const LineageGraph = ({
   fillHeight = true,
   syncViewInUrl = false,
   rootsOverview = false,
+  exportSourceIds,
+  onToggleExportSource,
 }: Props) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -130,6 +134,7 @@ const LineageGraph = ({
                 </Typography.Paragraph>
                 <Typography.Text type="secondary">
                   Это ограниченный граф метаданных каталога, а не история выполнения загрузок.
+                  HTML по отмеченным источникам не включает процессы и места хранения.
                 </Typography.Text>
               </div>
             }
@@ -168,6 +173,8 @@ const LineageGraph = ({
                 onFocusNode={onFocusNode}
                 rootsOverview={rootsOverview}
                 active={activeKey === 'list'}
+                exportSourceIds={exportSourceIds}
+                onToggleExportSource={onToggleExportSource}
               />
             </div>
           ),

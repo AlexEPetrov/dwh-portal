@@ -433,6 +433,17 @@
   gap: 8px;
 }
 
+.lineage-export-pick {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.lineage-export-pick .ant-checkbox-wrapper {
+  margin-top: 10px;
+}
+
 .lineage-list-chip-enter {
   display: inline-flex;
   animation: lineage-chip-enter 0.34s cubic-bezier(0.33, 1, 0.32, 1) backwards;

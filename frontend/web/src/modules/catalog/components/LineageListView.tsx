@@ -1,5 +1,5 @@
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
-import { Empty, Space, Tag, Tooltip, Typography } from 'antd';
+import { Checkbox, Empty, Space, Tag, Tooltip, Typography } from 'antd';
 import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ASSET_TYPE_LABELS } from '../assetTypes';
@@ -27,6 +27,9 @@ type Props = {
   rootsOverview?: boolean;
   /** Inactive tab panes stay mounted, but must not consume the initial reveal. */
   active?: boolean;
+  /** Data sources marked for the business HTML export. Roots overview only. */
+  exportSourceIds?: readonly string[];
+  onToggleExportSource?: (assetId: string) => void;
 };
 
 const extractionSourcesLabel = (count: number): string => {
@@ -291,6 +294,8 @@ const LineageListView = ({
   onFocusNode,
   rootsOverview = false,
   active = true,
+  exportSourceIds = [],
+  onToggleExportSource,
 }: Props) => {
   const clusterRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
@@ -394,7 +399,8 @@ const LineageListView = ({
       <div className="lineage-list-view">
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            Выберите источник, чтобы посмотреть его связи.
+            Выберите источник, чтобы посмотреть его связи. Отметьте несколько источников данных,
+            чтобы скачать их вместе: в файле останутся источники извлечения, таблицы и представления.
           </Typography.Paragraph>
           {stages.map((type, stageIndex) => (
             <div
@@ -414,20 +420,30 @@ const LineageListView = ({
                       className="lineage-list-chip-enter"
                       style={{ '--lineage-chip-i': chipIndex } as CSSProperties}
                     >
-                      <NodeCard
-                        node={node}
-                        showType={false}
-                        selected={node.id === selectedAssetId}
-                        inspected={node.id === inspectorAssetId}
-                        focused={node.id === focusId}
-                        detail={
-                          node.asset_type === 'DATA_SOURCE' &&
-                          node.extraction_source_count != null
-                            ? extractionSourcesLabel(node.extraction_source_count)
-                            : null
-                        }
-                        onFocusNode={onFocusNode}
-                      />
+                      <div className="lineage-export-pick">
+                        {node.asset_type === 'DATA_SOURCE' && onToggleExportSource ? (
+                          <Checkbox
+                            checked={exportSourceIds.includes(node.id)}
+                            aria-label={`Включить в HTML: ${node.display_name}`}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={() => onToggleExportSource(node.id)}
+                          />
+                        ) : null}
+                        <NodeCard
+                          node={node}
+                          showType={false}
+                          selected={node.id === selectedAssetId}
+                          inspected={node.id === inspectorAssetId}
+                          focused={node.id === focusId}
+                          detail={
+                            node.asset_type === 'DATA_SOURCE' &&
+                            node.extraction_source_count != null
+                              ? extractionSourcesLabel(node.extraction_source_count)
+                              : null
+                          }
+                          onFocusNode={onFocusNode}
+                        />
+                      </div>
                     </div>
                   ))}
               </div>

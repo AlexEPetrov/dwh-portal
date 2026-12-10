@@ -49,7 +49,7 @@ const ExportLineageScreen = () => {
       <header className="lineage-page__header">
         <Typography.Title level={2} style={{ margin: 0 }}>{snapshot.title}</Typography.Title>
         <Typography.Text type="secondary">
-          Фрагмент lineage. Переходы остаются внутри этого файла.
+          Фрагмент lineage без процессов и мест хранения. Переходы остаются внутри этого файла.
         </Typography.Text>
       </header>
       <div className="lineage-page__toolbar">
