@@ -913,6 +913,20 @@ const LineageUniverseScene = ({
         );
         bridgeIndex += 1;
       }
+      // Schema flow has no extract/process columns, so tables and views sit in a
+      // tight clump on the right. Spread the stages that are actually present.
+      const present = [...new Set(bodies.map((body) => body.shell))].sort((a, b) => a - b);
+      const relationShells = new Set([0, 4, 5, 6]);
+      if (present.length >= 2 && present.every((shell) => relationShells.has(shell))) {
+        const left = FLOW_STAGE_X[0];
+        const right = FLOW_STAGE_X[LAST_STAGE];
+        for (const body of bodies) {
+          const index = present.indexOf(body.shell);
+          const x = left + ((right - left) * index) / (present.length - 1);
+          body.homeX = x;
+          body.x = x;
+        }
+      }
     }
 
     const fieldBounds = (() => {
@@ -946,6 +960,7 @@ const LineageUniverseScene = ({
       };
     })();
 
+    const chainBaseZ = new Map(bodies.map((body) => [body.id, body.homeZ]));
     const bodyMap = new Map(bodies.map((body) => [body.id, body]));
     const schemaContext = mode === 'chain' ? schemaGroups(nodes) : [];
     const nebulae = schemaPatches(schemaContext, bodies);
@@ -1222,6 +1237,12 @@ const LineageUniverseScene = ({
       // Chain: contain in viewport (labels need side margins). Left-biased, never clip right.
       yaw = 0;
       pitch = 0.7;
+      for (const body of bodies) {
+        const origin = chainBaseZ.get(body.id);
+        if (origin == null) continue;
+        body.homeZ = origin;
+        body.z = origin;
+      }
       const minX = Math.min(...bodies.map((body) => body.homeX));
       const maxX = Math.max(...bodies.map((body) => body.homeX));
       const minZ = Math.min(...bodies.map((body) => body.homeZ));
@@ -1280,6 +1301,19 @@ const LineageUniverseScene = ({
         );
       }
 
+      const zSpan = Math.max(1, maxZ - minZ);
+      const usedH = zSpan * 0.92 * nextZoom;
+      const heightRoom = usedH > 0 ? usableH / usedH : 1;
+      if (heightRoom > 1.25 && zSpan > 40) {
+        const spread = Math.min(3.2, (usableH * 0.82) / usedH);
+        const mid = (minZ + maxZ) / 2;
+        for (const body of bodies) {
+          const origin = chainBaseZ.get(body.id) ?? mid;
+          const nextZ = mid + (origin - mid) * spread;
+          body.homeZ = nextZ;
+          body.z = nextZ;
+        }
+      }
       recomputeFieldBounds();
       const contentMinX = Math.min(...bodies.map((body) => body.homeX));
       const contentMaxX = Math.max(...bodies.map((body) => body.homeX));
@@ -2782,7 +2816,7 @@ const LineageUniverseScene = ({
           <p>Неизвестная принадлежность и неразрешённые объекты не группируются.</p>
         </section>
       )}
-      <div className="lineage-universe-toolbar" role="toolbar" aria-label="Навигация Universe">
+      <div className="lineage-universe-toolbar" role="toolbar" aria-label="Навигация панорамы">
         {mode === 'chain' && (
           <Button size="small" aria-pressed={schemasEnabled}
             onClick={() => {

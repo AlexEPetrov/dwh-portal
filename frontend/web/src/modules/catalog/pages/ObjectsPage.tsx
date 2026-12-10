@@ -17,7 +17,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { downloadLineageExport } from '../lineageExport';
 import { readCatalogFilters, updateCatalogFilters, type CatalogFilters } from '../navigation';
 import { useCatalogAssets } from '../queries';
-import { loadSchemaExportGraph, type SelectedSchema } from '../schemaHtmlExport';
+import { loadSchemaExportGraph, type SelectedRelation, type SelectedSchema } from '../schemaHtmlExport';
 
 const TYPE_TOGGLES = [
   { key: 'DATA_SOURCE', label: 'Data source' },
@@ -32,6 +32,42 @@ const TYPE_TOGGLES = [
 ] as const;
 
 const PAGE_SIZE_OPTIONS = ['10', '25', '50', '100'] as const;
+
+type HtmlPick =
+  | ({ kind: 'schema' } & SelectedSchema)
+  | ({ kind: 'relation' } & SelectedRelation);
+
+const htmlPick = (row: AssetListItem): HtmlPick | undefined => {
+  const database = row.database?.trim() ?? '';
+  const schema = row.schema_name?.trim() ?? '';
+  const display_name = row.display_name || row.name || row.id;
+  if (row.asset_type === 'SCHEMA') {
+    return { kind: 'schema', database, schema, display_name };
+  }
+  if (row.asset_type === 'TABLE' || row.asset_type === 'VIEW' || row.asset_type === 'MATERIALIZED_VIEW') {
+    return {
+      kind: 'relation',
+      id: row.id,
+      asset_type: row.asset_type,
+      database,
+      schema,
+      display_name,
+      name: row.name,
+      qualified_name: row.qualified_name,
+      description: row.description,
+    };
+  }
+  return undefined;
+};
+
+const htmlPickLabel = (row: AssetListItem) => {
+  if (row.asset_type === 'SCHEMA') return `Включить схему в HTML: ${row.display_name}`;
+  if (row.asset_type === 'TABLE') return `Включить таблицу в HTML: ${row.display_name}`;
+  if (row.asset_type === 'VIEW' || row.asset_type === 'MATERIALIZED_VIEW') {
+    return `Включить представление в HTML: ${row.display_name}`;
+  }
+  return undefined;
+};
 
 type ObjectsGridProps = {
   filters: CatalogFilters;
@@ -62,7 +98,7 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
   const items = assetsQuery.data?.items ?? [];
   const total = assetsQuery.data?.total ?? 0;
   const freshness = assetsQuery.data?.collector_freshness;
-  const [selectedSchemas, setSelectedSchemas] = useState<Map<string, SelectedSchema>>(new Map());
+  const [selected, setSelected] = useState<Map<string, HtmlPick>>(new Map());
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -136,7 +172,7 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
         render: (_, row) => (
           <Space size={4} onClick={(event) => event.stopPropagation()}>
             <Button size="small" type="link" onClick={() => navigate(`/lineage/universe/${row.id}`)}>
-              Universe
+              Панорама
             </Button>
             <Button size="small" type="link" onClick={() => navigate(`/lineage/${row.id}`)}>
               Lineage
@@ -149,11 +185,13 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
   );
 
   const downloadSchemas = () => {
-    const schemas = [...selectedSchemas.values()];
-    if (!schemas.length) return;
+    const picks = [...selected.values()];
+    const schemas = picks.filter((pick): pick is { kind: 'schema' } & SelectedSchema => pick.kind === 'schema');
+    const relations = picks.filter((pick): pick is { kind: 'relation' } & SelectedRelation => pick.kind === 'relation');
+    if (!schemas.length && !relations.length) return;
     setExporting(true);
     setExportError(null);
-    void loadSchemaExportGraph(schemas)
+    void loadSchemaExportGraph(schemas, relations)
       .then((graph) => downloadLineageExport({
         title: graph.title,
         asset_id: null,
@@ -174,11 +212,11 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
       style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 12 }}
     >
       <Space align="center" style={{ flexShrink: 0 }}>
-        <Tooltip title={selectedSchemas.size === 0 ? 'Отметьте схемы. Включите тип Schema, если их не видно в списке.' : undefined}>
+        <Tooltip title={selected.size === 0 ? 'Отметьте схемы, таблицы или представления. Включите нужный тип, если их не видно в списке.' : undefined}>
           <span>
             <Button
               icon={<DownloadOutlined />}
-              disabled={selectedSchemas.size === 0}
+              disabled={selected.size === 0}
               loading={exporting}
               onClick={downloadSchemas}
             >
@@ -187,7 +225,7 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
           </span>
         </Tooltip>
         <Typography.Text type="secondary">
-          Отмеченная схема становится виртуальным источником: в файл входят её таблицы и представления.
+          Схема входит целиком. Отдельная таблица или представление добавляет свою схему только с отмеченными объектами.
         </Typography.Text>
       </Space>
       {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
@@ -210,20 +248,17 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
           pagination={false}
           scroll={{ y: tableBodyHeight }}
           rowSelection={{
-            selectedRowKeys: [...selectedSchemas.keys()],
+            selectedRowKeys: [...selected.keys()],
             preserveSelectedRowKeys: true,
             onChange: (keys) => {
               const keySet = new Set(keys.map(String));
-              setSelectedSchemas((current) => {
-                const next = new Map<string, SelectedSchema>();
+              setSelected((current) => {
+                const next = new Map<string, HtmlPick>();
                 for (const id of keySet) {
-                  const row = items.find((item) => item.id === id && item.asset_type === 'SCHEMA');
-                  if (row) {
-                    next.set(id, {
-                      database: row.database?.trim() ?? '',
-                      schema: row.schema_name?.trim() ?? '',
-                      display_name: row.display_name || row.name || id,
-                    });
+                  const row = items.find((item) => item.id === id);
+                  const pick = row ? htmlPick(row) : undefined;
+                  if (pick) {
+                    next.set(id, pick);
                     continue;
                   }
                   const kept = current.get(id);
@@ -233,8 +268,8 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
               });
             },
             getCheckboxProps: (row) => ({
-              disabled: row.asset_type !== 'SCHEMA',
-              'aria-label': row.asset_type === 'SCHEMA' ? `Включить схему в HTML: ${row.display_name}` : undefined,
+              disabled: !htmlPick(row),
+              'aria-label': htmlPickLabel(row),
             }),
           }}
           onRow={(row) => ({

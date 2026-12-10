@@ -5,6 +5,53 @@ import type { LineageExportPayload } from './lineageSnapshot';
 /** Relations kept in the business HTML graph. Sources, loaders and storage drop out. */
 const RELATION_TYPES = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
 
+/** Catalog description carried on an export node. The lineage API does not return it. */
+export const nodeDescription = (node: object | null | undefined): string | null => {
+  if (!node || !('description' in node)) return null;
+  const value = (node as { description?: unknown }).description;
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+};
+
+export const withNodeDescription = (node: LineageNode, description?: string | null): LineageNode => {
+  const text = description?.trim();
+  if (!text) return node;
+  return Object.assign({}, node, { description: text });
+};
+
+/** `?object=` or `#object=` from a page that links to this file. A bare hash is the same key. */
+export const exportObjectKey = (search: string, hash: string): string | null => {
+  const fromQuery = new URLSearchParams(search.replace(/^\?/, '')).get('object')?.trim();
+  if (fromQuery) return fromQuery;
+  const rawHash = hash.replace(/^#/, '').trim();
+  if (!rawHash) return null;
+  if (rawHash.includes('=')) {
+    return new URLSearchParams(rawHash).get('object')?.trim() || null;
+  }
+  if (rawHash.startsWith('/')) return null;
+  return rawHash;
+};
+
+export const findExportNode = (nodes: readonly LineageNode[], objectKey: string): LineageNode | null => {
+  const needle = objectKey.trim();
+  if (!needle) return null;
+  const lower = needle.toLocaleLowerCase('ru-RU');
+  const same = (value: string | null | undefined) =>
+    value === needle || (value ?? '').toLocaleLowerCase('ru-RU') === lower;
+  return nodes.find((node) => node.id === needle)
+    ?? nodes.find((node) => same(node.qualified_name))
+    ?? nodes.find((node) => same(node.display_name))
+    ?? null;
+};
+
+/** Where the file opens. A schema opens its Universe flow; a table or view opens that object. */
+export const exportOpenPath = (nodes: readonly LineageNode[], objectKey: string | null): string => {
+  if (!objectKey?.trim()) return '/lineage/universe';
+  const node = findExportNode(nodes, objectKey);
+  if (!node) return '/lineage/universe';
+  const id = encodeURIComponent(node.id);
+  return node.asset_type === 'SCHEMA' ? `/lineage/universe/${id}` : `/lineage/${id}`;
+};
+
 /** Placeholder in the viewer template. Replaced with the snapshot JSON at download time. */
 export const LINEAGE_EXPORT_TOKEN = '__LINEAGE_EXPORT_PAYLOAD__';
 
@@ -208,6 +255,8 @@ export const businessLineageExport = (
 export type SchemaExportRoot = {
   database: string;
   schema: string;
+  /** When set, the schema contains only these relations. Omitted means the whole schema. */
+  onlyIds?: readonly string[];
 };
 
 const emptySchemaNode = (database: string, schema: string): LineageNode => ({
@@ -223,9 +272,14 @@ const emptySchemaNode = (database: string, schema: string): LineageNode => ({
   view_count: 0,
 });
 
+const schemaKey = (database: string, schema: string) =>
+  JSON.stringify([database.trim(), schema.trim()]);
+
 /**
- * HTML graph whose roots are the chosen schemas. A schema plays the role of a
- * data source: it contains only relations with that explicit database and schema.
+ * HTML graph whose roots are the chosen schemas. A whole schema contains every
+ * relation of that database and schema. A schema listed with onlyIds contains
+ * just those tables and views. A whole schema wins over a partial list of the
+ * same database and schema.
  */
 export const schemaSelectionExport = (
   nodes: LineageNode[],
@@ -233,20 +287,32 @@ export const schemaSelectionExport = (
   unresolvedTargets: readonly UnresolvedTarget[],
   schemas: readonly SchemaExportRoot[],
 ): Pick<LineageGraphParts, 'nodes' | 'edges' | 'unresolved_targets'> => {
-  const keys = new Set(schemas.map((schema) => JSON.stringify([schema.database.trim(), schema.schema.trim()])));
+  const fullKeys = new Set<string>();
+  const partialIds = new Set<string>();
+  for (const schema of schemas) {
+    const key = schemaKey(schema.database, schema.schema);
+    if (!schema.onlyIds) {
+      fullKeys.add(key);
+      continue;
+    }
+    if (fullKeys.has(key)) continue;
+    for (const id of schema.onlyIds) partialIds.add(id);
+  }
   const keptNodes = nodes.filter((node) => {
     if (!RELATION_TYPES.has(node.asset_type)) return true;
-    const database = node.database?.trim() ?? '';
-    const schema = node.schema_name?.trim() ?? '';
-    return keys.has(JSON.stringify([database, schema]));
+    const key = schemaKey(node.database ?? '', node.schema_name ?? '');
+    return fullKeys.has(key) || partialIds.has(node.id);
   });
   const ids = new Set(keptNodes.map((node) => node.id));
   const keptEdges = edges.filter((edge) => ids.has(edge.from_asset_id) && ids.has(edge.to_asset_id));
   const business = businessLineageExport(keptNodes, keptEdges, unresolvedTargets, []);
   const present = new Set(business.nodes.map((node) => node.id));
-  const missing = schemas
-    .map((schema) => emptySchemaNode(schema.database.trim(), schema.schema.trim()))
-    .filter((node) => !present.has(node.id));
+  const missing = [...new Map(
+    schemas
+      .map((schema) => emptySchemaNode(schema.database.trim(), schema.schema.trim()))
+      .filter((node) => !present.has(node.id))
+      .map((node) => [node.id, node] as const),
+  ).values()];
   return { ...business, nodes: [...business.nodes, ...missing] };
 };
 
@@ -278,6 +344,103 @@ const byName = (left: LineageNode, right: LineageNode) =>
   left.display_name.localeCompare(right.display_name, 'ru') || left.id.localeCompare(right.id);
 
 /** Tables and views from the export, grouped by the explicit database.schema already on the node. */
+const schemaOwnerId = (
+  node: LineageNode,
+  nodes: readonly LineageNode[],
+  edges: readonly LineageEdge[],
+  byId: Map<string, LineageNode>,
+) => {
+  for (const edge of edges) {
+    if (edge.relationship_type !== 'CONTAINS' || edge.to_asset_id !== node.id) continue;
+    const owner = byId.get(edge.from_asset_id);
+    if (owner?.asset_type === 'SCHEMA') return owner.id;
+  }
+  const database = node.database?.trim() ?? '';
+  const schema = node.schema_name?.trim() ?? '';
+  return nodes.find((item) =>
+    item.asset_type === 'SCHEMA'
+    && (item.database?.trim() ?? '') === database
+    && (item.schema_name?.trim() ?? '') === schema
+  )?.id ?? null;
+};
+
+/** Schema to open from a ring click or from a table or view inside it. */
+export const schemaUniverseFocus = (
+  nodes: readonly LineageNode[],
+  edges: readonly LineageEdge[],
+  assetId: string | null,
+) => {
+  if (!assetId) return null;
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const node = byId.get(assetId);
+  if (!node) return null;
+  if (node.asset_type === 'SCHEMA') return node.id;
+  if (!RELATION_TYPES.has(node.asset_type)) return null;
+  return schemaOwnerId(node, nodes, edges, byId);
+};
+
+/**
+ * Opened schema: its tables and views, plus relations they are built from and
+ * the schemas of those relations. Other schemas stay out.
+ */
+export const schemaUniverseSlice = (
+  nodes: readonly LineageNode[],
+  edges: readonly LineageEdge[],
+  schemaId: string,
+) => {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const schema = byId.get(schemaId);
+  if (!schema || schema.asset_type !== 'SCHEMA') {
+    return { nodes: [] as LineageNode[], edges: [] as LineageEdge[] };
+  }
+  const kept = new Set<string>([schemaId]);
+  const database = schema.database?.trim() ?? '';
+  const schemaName = schema.schema_name?.trim() ?? '';
+  for (const node of nodes) {
+    if (!RELATION_TYPES.has(node.asset_type)) continue;
+    const samePlace = (node.database?.trim() ?? '') === database
+      && (node.schema_name?.trim() ?? '') === schemaName;
+    if (samePlace) kept.add(node.id);
+  }
+  for (const edge of edges) {
+    if (edge.relationship_type !== 'CONTAINS' || edge.from_asset_id !== schemaId) continue;
+    const member = byId.get(edge.to_asset_id);
+    if (member && RELATION_TYPES.has(member.asset_type)) kept.add(member.id);
+  }
+  const upstreamOf = new Map<string, string[]>();
+  for (const edge of edges) {
+    if (edge.relationship_type === 'CONTAINS') continue;
+    const ends = flowEndpoints(edge, byId);
+    if (!ends) continue;
+    if (!RELATION_TYPES.has(ends.left.asset_type) || !RELATION_TYPES.has(ends.right.asset_type)) continue;
+    const upstream = upstreamOf.get(ends.right.id) ?? [];
+    upstream.push(ends.left.id);
+    upstreamOf.set(ends.right.id, upstream);
+  }
+  const queue = [...kept].filter((id) => id !== schemaId);
+  const seen = new Set(queue);
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current) continue;
+    for (const upstreamId of upstreamOf.get(current) ?? []) {
+      if (seen.has(upstreamId)) continue;
+      const upstream = byId.get(upstreamId);
+      if (!upstream || !RELATION_TYPES.has(upstream.asset_type)) continue;
+      seen.add(upstreamId);
+      kept.add(upstreamId);
+      queue.push(upstreamId);
+      const ownerId = schemaOwnerId(upstream, nodes, edges, byId);
+      if (ownerId) kept.add(ownerId);
+    }
+  }
+  const keptNodes = nodes.filter((node) => kept.has(node.id));
+  const ids = new Set(keptNodes.map((node) => node.id));
+  return {
+    nodes: keptNodes,
+    edges: edges.filter((edge) => ids.has(edge.from_asset_id) && ids.has(edge.to_asset_id)),
+  };
+};
+
 export const schemaCatalog = (nodes: readonly LineageNode[]): SchemaCatalogGroup[] => {
   const groups = new Map<string, SchemaCatalogGroup>();
   const relations = nodes

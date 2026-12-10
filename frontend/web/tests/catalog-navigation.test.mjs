@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTypeUrl } from '../src/modules/catalog/assetTypes.ts';
 import { revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
-import { LINEAGE_EXPORT_TOKEN, businessLineageExport, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport } from '../src/modules/catalog/lineageExport.ts';
+import { LINEAGE_EXPORT_TOKEN, businessLineageExport, exportObjectKey, exportOpenPath, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
@@ -118,6 +118,121 @@ test('selected schemas become virtual sources and ignore unrelated relations', (
     assert.equal(link('rawView', 'rawTable').relationship_type, 'DERIVED_FROM');
     assert.equal(graph.nodes.find((item) => item.id === emptySchema).table_count, 0);
     assert.equal(graph.nodes.some((item) => ['otherTable', 'dotted', 'src', 'loader'].includes(item.id)), false);
+});
+
+test('a partial schema keeps only the selected tables and views', () => {
+    const relation = (id, asset_type, database, schema_name) => ({
+        id, asset_type, qualified_name: `${database}.${schema_name}.${id}`,
+        name: id, display_name: id, database, schema_name,
+    });
+    const graph = schemaSelectionExport(
+        [
+            relation('rawTable', 'TABLE', 'dwh', 'raw'),
+            relation('rawView', 'VIEW', 'dwh', 'raw'),
+            relation('picked', 'TABLE', 'dwh', 'other'),
+            relation('pickedView', 'VIEW', 'dwh', 'other'),
+            relation('pickedMv', 'MATERIALIZED_VIEW', 'dwh', 'other'),
+            relation('sibling', 'TABLE', 'dwh', 'other'),
+        ],
+        [
+            { id: 'e1', from_asset_id: 'pickedView', to_asset_id: 'picked', relationship_type: 'DERIVED_FROM' },
+            { id: 'e2', from_asset_id: 'picked', to_asset_id: 'rawTable', relationship_type: 'DERIVED_FROM' },
+            { id: 'e3', from_asset_id: 'sibling', to_asset_id: 'picked', relationship_type: 'DERIVED_FROM' },
+            { id: 'e4', from_asset_id: 'pickedMv', to_asset_id: 'pickedView', relationship_type: 'DERIVED_FROM' },
+        ],
+        [],
+        [
+            { database: 'dwh', schema: 'raw', onlyIds: ['rawTable'] },
+            { database: 'dwh', schema: 'raw' },
+            { database: 'dwh', schema: 'other', onlyIds: ['picked', 'pickedView', 'pickedMv'] },
+        ],
+    );
+    const rawSchema = `schema:${JSON.stringify(['dwh', 'raw'])}`;
+    const otherSchema = `schema:${JSON.stringify(['dwh', 'other'])}`;
+    assert.deepEqual(
+        graph.nodes.map((item) => item.id).sort(),
+        [rawSchema, otherSchema, 'rawTable', 'rawView', 'picked', 'pickedView', 'pickedMv'].sort(),
+    );
+    const link = (from, to) => graph.edges.find((edge) => edge.from_asset_id === from && edge.to_asset_id === to);
+    assert.equal(link(otherSchema, 'picked').relationship_type, 'CONTAINS');
+    assert.equal(link(otherSchema, 'pickedView').relationship_type, 'CONTAINS');
+    assert.equal(link(otherSchema, 'pickedMv').relationship_type, 'CONTAINS');
+    assert.equal(link(otherSchema, 'sibling'), undefined);
+    assert.equal(link('pickedView', 'picked').relationship_type, 'DERIVED_FROM');
+    assert.equal(link('picked', 'rawTable').relationship_type, 'DERIVED_FROM');
+    assert.equal(link('sibling', 'picked'), undefined);
+    const other = graph.nodes.find((item) => item.id === otherSchema);
+    assert.equal(other.table_count, 1);
+    assert.equal(other.view_count, 2);
+    assert.equal(graph.nodes.some((item) => item.id === 'sibling'), false);
+});
+
+test('opening a schema keeps its relations and only the schemas a view is built from', () => {
+    const schema = (database, name) => ({
+        id: `schema:${JSON.stringify([database, name])}`,
+        asset_type: 'SCHEMA', database, schema_name: name,
+        qualified_name: `${database}.${name}`, name, display_name: `${database}.${name}`,
+    });
+    const relation = (id, asset_type, database, schema_name) => ({
+        id, asset_type, database, schema_name,
+        qualified_name: `${database}.${schema_name}.${id}`, name: id, display_name: id,
+    });
+    const raw = schema('dwh', 'raw');
+    const other = schema('dwh', 'other');
+    const third = schema('dwh', 'third');
+    const rawTable = relation('rawTable', 'TABLE', 'dwh', 'raw');
+    const rawView = relation('rawView', 'VIEW', 'dwh', 'raw');
+    const sourceTable = relation('sourceTable', 'TABLE', 'dwh', 'other');
+    const otherSibling = relation('otherSibling', 'TABLE', 'dwh', 'other');
+    const thirdTable = relation('thirdTable', 'TABLE', 'dwh', 'third');
+    const nodes = [raw, other, third, rawTable, rawView, sourceTable, otherSibling, thirdTable];
+    const contains = (owner, member) => ({
+        id: `${owner.id}:${member.id}`, from_asset_id: owner.id, to_asset_id: member.id,
+        relationship_type: 'CONTAINS',
+    });
+    const edges = [
+        contains(raw, rawTable), contains(raw, rawView),
+        contains(other, sourceTable), contains(other, otherSibling),
+        contains(third, thirdTable),
+        { id: 'built', from_asset_id: 'rawView', to_asset_id: 'sourceTable', relationship_type: 'DERIVED_FROM' },
+        { id: 'local', from_asset_id: 'rawView', to_asset_id: 'rawTable', relationship_type: 'DERIVED_FROM' },
+        { id: 'downstream', from_asset_id: 'thirdTable', to_asset_id: 'rawTable', relationship_type: 'DERIVED_FROM' },
+    ];
+    const opened = schemaUniverseSlice(nodes, edges, raw.id);
+    assert.deepEqual(
+        opened.nodes.map((node) => node.id).sort(),
+        [raw.id, other.id, 'rawTable', 'rawView', 'sourceTable'].sort(),
+    );
+    assert.equal(opened.nodes.some((node) => node.id === otherSibling.id || node.id === third.id), false);
+    const local = schemaUniverseSlice(
+        [raw, rawTable, rawView],
+        [contains(raw, rawTable), contains(raw, rawView), edges[6]],
+        raw.id,
+    );
+    assert.deepEqual(local.nodes.map((node) => node.id).sort(), [raw.id, 'rawTable', 'rawView'].sort());
+});
+
+test('an object parameter opens that table, and a schema opens its Universe flow', () => {
+    const schemaId = `schema:${JSON.stringify(['dwh', 'src_argus'])}`;
+    const nodes = [
+        { id: schemaId, asset_type: 'SCHEMA', qualified_name: 'dwh.src_argus', name: 'src_argus', display_name: 'dwh.src_argus' },
+        {
+            id: 'view-1', asset_type: 'VIEW',
+            qualified_name: 'dwh.src_argus.v_argus_products_assessments_latest',
+            name: 'v_argus_products_assessments_latest',
+            display_name: 'src_argus.v_argus_products_assessments_latest',
+        },
+    ];
+    assert.equal(exportObjectKey('?object=dwh.src_argus.v_argus_products_assessments_latest', ''), 'dwh.src_argus.v_argus_products_assessments_latest');
+    assert.equal(exportObjectKey('', '#object=dwh.src_argus'), 'dwh.src_argus');
+    assert.equal(exportObjectKey('', '#dwh.src_argus.v_argus_products_assessments_latest'), 'dwh.src_argus.v_argus_products_assessments_latest');
+    assert.equal(exportOpenPath(nodes, null), '/lineage/universe');
+    assert.equal(exportOpenPath(nodes, 'missing'), '/lineage/universe');
+    assert.equal(
+        exportOpenPath(nodes, 'dwh.src_argus.v_argus_products_assessments_latest'),
+        `/lineage/${encodeURIComponent('view-1')}`,
+    );
+    assert.equal(exportOpenPath(nodes, 'dwh.src_argus'), `/lineage/universe/${encodeURIComponent(schemaId)}`);
 });
 
 test('html export lists tables and views under their explicit schema', () => {
@@ -399,6 +514,8 @@ test('Universe chain nodes open Lineage while the roots overview stays inside Un
     assert.ok(select.includes('navigate(`/lineage/${id}`)'));
     assert.ok(!select.includes('/objects/'));
     const scene = readFileSync(new URL('../src/modules/catalog/components/LineageUniverseScene.tsx', import.meta.url), 'utf8');
+    assert.ok(page.includes("schemaCatalogMode ? (openedSchemaId ? 'chain' : 'roots')"));
+    assert.ok(page.includes("node.asset_type === 'SCHEMA'"));
     assert.ok(scene.includes('клик — Lineage · двойной — сюда'));
     assert.ok(scene.includes('Кликните, чтобы открыть Lineage объекта'));
     assert.ok(!scene.includes('Кликните, чтобы открыть карточку объекта'));
@@ -474,7 +591,7 @@ test('lineage exposes focus reset and direct keyboard-accessible object actions'
     assert.ok(graph.includes('Как пользоваться'));
     const chip = readFileSync(new URL('../src/modules/catalog/components/LineageAssetChip.tsx', import.meta.url), 'utf8');
     assert.ok(chip.includes('aria-label={`Открыть карточку: ${title}`}'));
-    assert.ok(chip.includes('aria-label={`Открыть в Universe: ${title}`}'));
+    assert.ok(chip.includes('aria-label={`Открыть в панораме: ${title}`}'));
     assert.ok(!chip.includes('Dropdown'));
     assert.ok(chip.includes("event.key === 'Enter' || event.key === ' '"));
     assert.ok(chip.includes('Объект не найден в каталоге'));

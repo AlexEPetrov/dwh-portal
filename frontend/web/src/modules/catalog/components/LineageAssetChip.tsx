@@ -104,8 +104,8 @@ const LineageAssetChip = ({
             </Tooltip>
           ) : null}
           {onOpenUniverse ? (
-            <Tooltip title="Открыть в Universe">
-              <button type="button" className="lineage-asset-chip__action lineage-asset-chip__action--universe" aria-label={`Открыть в Universe: ${title}`} onClick={onOpenUniverse}>
+            <Tooltip title="Открыть в панораме">
+              <button type="button" className="lineage-asset-chip__action lineage-asset-chip__action--universe" aria-label={`Открыть в панораме: ${title}`} onClick={onOpenUniverse}>
                 <ExperimentOutlined />
               </button>
             </Tooltip>

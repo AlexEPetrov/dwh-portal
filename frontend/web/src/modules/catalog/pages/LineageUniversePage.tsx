@@ -17,6 +17,7 @@ import LineageUniverseScene, {
 } from '../components/LineageUniverseScene';
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
 import '../components/lineageUniverse.css';
+import { schemaUniverseFocus, schemaUniverseSlice } from '../lineageExport';
 import { useCatalogLineage } from '../queries';
 
 type LocationState = {
@@ -87,13 +88,21 @@ const LineageUniversePage = () => {
   const edges = payload?.edges ?? EMPTY_EDGES;
   const schemaCatalogMode = nodes.some((node) => node.asset_type === 'SCHEMA')
     && !nodes.some((node) => node.asset_type === 'DATA_SOURCE');
-  // Schema export has no data-source roots: show every relation and its edges.
-  const mode = assetId || schemaCatalogMode ? 'chain' : 'roots';
-  const title = assetId
-    ? nodes.find((node) => node.id === assetId)?.display_name || 'Universe'
-    : schemaCatalogMode ? 'Объекты схем' : 'Каталог источников';
+  const openedSchemaId = useMemo(
+    () => (schemaCatalogMode ? schemaUniverseFocus(nodes, edges, assetId ?? null) : null),
+    [schemaCatalogMode, nodes, edges, assetId],
+  );
+  // Schema export opens as a ring of schemas. Tables appear after one is expanded.
+  const mode = schemaCatalogMode ? (openedSchemaId ? 'chain' : 'roots') : (assetId ? 'chain' : 'roots');
+  const title = schemaCatalogMode
+    ? (openedSchemaId
+      ? nodes.find((node) => node.id === openedSchemaId)?.display_name || 'Схема'
+      : 'Каталог схем')
+    : assetId
+      ? nodes.find((node) => node.id === assetId)?.display_name || 'Панорама'
+      : 'Каталог источников';
   const loading = lineageQuery.isPending;
-  const error = lineageQuery.isError ? 'Не удалось загрузить lineage для Universe' : null;
+  const error = lineageQuery.isError ? 'Не удалось загрузить панораму' : null;
   const [query, setQuery] = useState('');
   const deferredRaw = useDeferredValue(query.trim());
   /** 1 char → alphabet jump (no filter). 2+ → substring search. */
@@ -138,8 +147,16 @@ const LineageUniversePage = () => {
     [nodes]
   );
 
+  const universeBase = useMemo(() => {
+    if (!schemaCatalogMode) return { nodes, edges };
+    if (!openedSchemaId) {
+      return { nodes: nodes.filter((node) => node.asset_type === 'SCHEMA'), edges: EMPTY_EDGES };
+    }
+    return schemaUniverseSlice(nodes, edges, openedSchemaId);
+  }, [schemaCatalogMode, openedSchemaId, nodes, edges]);
+
   const filteredNodes = useMemo(() => {
-    let list = [...nodes].sort(byDisplayName);
+    let list = [...universeBase.nodes].sort(byDisplayName);
     if (kindFilter) {
       const key = kindFilter.toLocaleLowerCase('ru-RU');
       list = list.filter((node) => {
@@ -154,17 +171,18 @@ const LineageUniversePage = () => {
       list = list.filter((node) => matchesQuery(node, filterQuery));
     }
     return list;
-  }, [nodes, filterQuery, kindFilter]);
+  }, [universeBase.nodes, filterQuery, kindFilter]);
 
   const filteredEdges = useMemo(() => {
+    const source = universeBase.edges;
     if (!filterQuery && !kindFilter) {
-      return edges;
+      return source;
     }
     const ids = new Set(filteredNodes.map((node) => node.id));
-    return edges.filter(
+    return source.filter(
       (edge) => ids.has(edge.from_asset_id) && ids.has(edge.to_asset_id)
     );
-  }, [edges, filteredNodes, filterQuery, kindFilter]);
+  }, [universeBase.edges, filteredNodes, filterQuery, kindFilter]);
 
   /**
    * List modes (compatible, priority order):
@@ -355,10 +373,10 @@ const LineageUniversePage = () => {
               navigate(assetId ? `/lineage/universe` : '/lineage')
             }
           >
-            {assetId ? 'К каталогу Universe' : 'Назад к Lineage'}
+            {assetId ? 'К панораме' : schemaCatalogMode ? 'К дереву схем' : 'Назад к Lineage'}
           </Button>
           <div>
-            <Typography.Text className="lineage-universe-kicker">UNIVERSE</Typography.Text>
+            <Typography.Text className="lineage-universe-kicker">ПАНОРАМА</Typography.Text>
             <Typography.Title level={3} className="lineage-universe-title">
               {title}
             </Typography.Title>
@@ -539,9 +557,11 @@ const LineageUniversePage = () => {
           ) : null}
           <Typography.Paragraph className="lineage-universe-hint">
             {mode === 'roots'
-              ? 'Список: без наведения — ядра перед камерой; поиск — результаты; наведение на список — полный каталог. Прицел / F — подлёт. KIND — фильтр.'
+              ? (schemaCatalogMode
+                ? 'Кольцо схем, как источники. Клик раскрывает таблицы и представления схемы.'
+                : 'Список: без наведения — ядра перед камерой; поиск — результаты; наведение на список — полный каталог. Прицел / F — подлёт. KIND — фильтр.')
               : schemaCatalogMode
-                ? 'Все таблицы и представления выбранных схем и зависимости между ними. Поток слева направо: схема, таблица, представление.'
+                ? 'Таблицы и представления схемы. Если представление собрано из другой схемы, обе схемы слева.'
                 : 'Список: наведение — подсветка, прицел — подлёт. Поток слева направо. Жёлтый мост — VIEW/TABLE из нескольких DATA_SOURCE.'}
           </Typography.Paragraph>
         </div>
@@ -559,7 +579,7 @@ const LineageUniversePage = () => {
           </div>
         ) : !nodes.length ? (
           <div className="lineage-universe-state">
-            <Empty description="Нет объектов для Universe" />
+            <Empty description="Нет объектов для панорамы" />
           </div>
         ) : !filteredNodes.length ? (
           <div className="lineage-universe-state">
@@ -567,7 +587,7 @@ const LineageUniversePage = () => {
               description={
                 filterQuery
                   ? `Ничего не найдено по «${query.trim()}»`
-                  : 'Нет объектов для Universe'
+                  : 'Нет объектов для панорамы'
               }
             />
           </div>

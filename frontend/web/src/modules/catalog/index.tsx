@@ -39,7 +39,7 @@ export default {
   routes,
   registerContributions(registry) {
     registerHeaderNavigation(registry, 'catalog.universe', {
-      label: 'Universe',
+      label: 'Панорама',
       path: '/lineage/universe',
       order: 10,
     });

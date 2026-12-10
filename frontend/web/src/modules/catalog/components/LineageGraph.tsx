@@ -1,7 +1,10 @@
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
 import { Button, Popover, Space, Tabs, Typography } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { nodeDescription } from '../lineageExport';
+import { LineageSnapshotContext } from '../lineageSnapshot';
+import { useCatalogAsset } from '../queries';
 import LineageInspector from './LineageInspector';
 import LineageListView from './LineageListView';
 import LineageMapView from './LineageMapView';
@@ -84,6 +87,12 @@ const LineageGraph = ({
   };
 
   const [focus, setFocus] = useState<{ id: string; anchorKey?: string } | null>(null);
+  const snapshot = useContext(LineageSnapshotContext);
+  const inspectedId = focus?.id ?? selectedAssetId;
+  const assetQuery = useCatalogAsset(!snapshot && inspectedId ? inspectedId : undefined);
+  const description = nodeDescription(nodes.find((node) => node.id === inspectedId))
+    ?? assetQuery.data?.description
+    ?? null;
   const focusChangeRef = useRef(onFocusChange);
   focusChangeRef.current = onFocusChange;
 
@@ -144,7 +153,7 @@ const LineageGraph = ({
                   возвращает общий вид. В обзоре источников клик открывает цепочку.
                 </Typography.Paragraph>
                 <Typography.Paragraph>
-                  Кнопки на объекте открывают карточку и Universe и становятся заметнее при
+                  Кнопки на объекте открывают карточку и панораму и становятся заметнее при
                   наведении или фокусе с клавиатуры. Инспектор показывает полное имя и соседние
                   объекты. Стрелки в списке показывают поток данных слева направо.
                 </Typography.Paragraph>
@@ -223,6 +232,7 @@ const LineageGraph = ({
         edges={edges}
         assetId={focus?.id ?? selectedAssetId}
         focused={Boolean(focus)}
+        description={description}
         onFocusNode={onFocusNode}
       />
     ) : null}

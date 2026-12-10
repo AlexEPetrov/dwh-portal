@@ -11,10 +11,11 @@ type Props = {
   edges: LineageEdge[];
   assetId?: string;
   focused: boolean;
+  description?: string | null;
   onFocusNode: (assetId: string) => void;
 };
 
-const LineageInspector = ({ nodes, edges, assetId, focused, onFocusNode }: Props) => {
+const LineageInspector = ({ nodes, edges, assetId, focused, description, onFocusNode }: Props) => {
   const navigate = useNavigate();
   const node = nodes.find((item) => item.id === assetId);
   const connections = useMemo(
@@ -32,6 +33,8 @@ const LineageInspector = ({ nodes, edges, assetId, focused, onFocusNode }: Props
           <dl className="lineage-inspector__properties">
             <dt>Тип</dt>
             <dd>{ASSET_TYPE_LABELS[node.asset_type] ?? node.asset_type}</dd>
+            <dt>Описание</dt>
+            <dd>{description?.trim() || '—'}</dd>
             <dt>Полное имя</dt>
             <dd>{node.qualified_name}</dd>
             {node.kind ? <><dt>Вид</dt><dd>{node.kind}</dd></> : null}
@@ -41,7 +44,7 @@ const LineageInspector = ({ nodes, edges, assetId, focused, onFocusNode }: Props
           ) : (
             <Space wrap size={4}>
               <Button size="small" icon={<ExportOutlined />} onClick={() => navigate(`/objects/${node.id}`)}>Карточка</Button>
-              <Button size="small" icon={<ExperimentOutlined />} onClick={() => navigate(`/lineage/universe/${node.id}`)}>Universe</Button>
+              <Button size="small" icon={<ExperimentOutlined />} onClick={() => navigate(`/lineage/universe/${node.id}`)}>Панорама</Button>
             </Space>
           )}
           {(['incoming', 'outgoing'] as const).map((direction) => (

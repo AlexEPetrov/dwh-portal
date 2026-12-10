@@ -138,7 +138,7 @@ const LineageWorkspace = ({ assetId, embedded = false }: Props) => {
               navigate(assetId ? `/lineage/universe/${assetId}` : '/lineage/universe')
             }
           >
-            Открыть в Universe
+            Открыть в панораме
           </Button>
           <Tooltip title={!assetId && exportSourceIds.length === 0 ? 'Отметьте источники данных в списке' : undefined}>
             <span>

@@ -887,6 +887,7 @@
 
 .lineage-inspector__properties dd {
   margin: 2px 0 12px;
+  overflow-wrap: anywhere;
 }
 
 .lineage-inspector__connections ul {
