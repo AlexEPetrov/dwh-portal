@@ -13,6 +13,12 @@ export type LineageExportPayload = {
 
 export const LineageSnapshotContext = createContext<LineageExportPayload | null>(null);
 
+/**
+ * Relation ids a downloaded panorama may show.
+ * Null means the opened schema shows every member it contains.
+ */
+export const ExportPanoramaContext = createContext<ReadonlySet<string> | null>(null);
+
 export const snapshotGraph = (
   snapshot: LineageExportPayload,
 ): LineageResponse | LineageRootsResponse => {

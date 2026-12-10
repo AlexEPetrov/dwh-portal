@@ -4,6 +4,7 @@ import { FreshnessBar } from '@shared/ui/portal';
 import { Alert, Button, Empty, Input, Popover, Spin, Typography } from 'antd';
 import {
   useCallback,
+  useContext,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -18,6 +19,7 @@ import LineageUniverseScene, {
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
 import '../components/lineageUniverse.css';
 import { schemaUniverseFocus, schemaUniverseSlice } from '../lineageExport';
+import { ExportPanoramaContext } from '../lineageSnapshot';
 import { useCatalogLineage } from '../queries';
 
 type LocationState = {
@@ -88,6 +90,7 @@ const LineageUniversePage = () => {
   const edges = payload?.edges ?? EMPTY_EDGES;
   const schemaCatalogMode = nodes.some((node) => node.asset_type === 'SCHEMA')
     && !nodes.some((node) => node.asset_type === 'DATA_SOURCE');
+  const panoramaMembers = useContext(ExportPanoramaContext);
   const openedSchemaId = useMemo(
     () => (schemaCatalogMode ? schemaUniverseFocus(nodes, edges, assetId ?? null) : null),
     [schemaCatalogMode, nodes, edges, assetId],
@@ -152,8 +155,8 @@ const LineageUniversePage = () => {
     if (!openedSchemaId) {
       return { nodes: nodes.filter((node) => node.asset_type === 'SCHEMA'), edges: EMPTY_EDGES };
     }
-    return schemaUniverseSlice(nodes, edges, openedSchemaId);
-  }, [schemaCatalogMode, openedSchemaId, nodes, edges]);
+    return schemaUniverseSlice(nodes, edges, openedSchemaId, panoramaMembers);
+  }, [schemaCatalogMode, openedSchemaId, nodes, edges, panoramaMembers]);
 
   const filteredNodes = useMemo(() => {
     let list = [...universeBase.nodes].sort(byDisplayName);
@@ -561,7 +564,9 @@ const LineageUniversePage = () => {
                 ? 'Кольцо схем, как источники. Клик раскрывает таблицы и представления схемы.'
                 : 'Список: без наведения — ядра перед камерой; поиск — результаты; наведение на список — полный каталог. Прицел / F — подлёт. KIND — фильтр.')
               : schemaCatalogMode
-                ? 'Таблицы и представления схемы. Если представление собрано из другой схемы, обе схемы слева.'
+                ? (panoramaMembers
+                  ? 'Только объекты из ссылки и то, из чего они собраны. Остальные таблицы схемы скрыты.'
+                  : 'Таблицы и представления схемы. Если представление собрано из другой схемы, обе схемы слева.')
                 : 'Список: наведение — подсветка, прицел — подлёт. Поток слева направо. Жёлтый мост — VIEW/TABLE из нескольких DATA_SOURCE.'}
           </Typography.Paragraph>
         </div>

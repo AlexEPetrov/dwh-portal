@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTypeUrl } from '../src/modules/catalog/assetTypes.ts';
 import { revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
-import { LINEAGE_EXPORT_TOKEN, businessLineageExport, exportObjectKey, exportOpenPath, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
+import { LINEAGE_EXPORT_TOKEN, businessLineageExport, exportObjectKey, exportOpenPath, exportOpenPlan, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
@@ -210,6 +210,14 @@ test('opening a schema keeps its relations and only the schemas a view is built 
         raw.id,
     );
     assert.deepEqual(local.nodes.map((node) => node.id).sort(), [raw.id, 'rawTable', 'rawView'].sort());
+    const picked = schemaUniverseSlice(nodes, edges, raw.id, new Set(['rawTable']));
+    assert.deepEqual(picked.nodes.map((node) => node.id).sort(), [raw.id, 'rawTable'].sort());
+    const fromView = schemaUniverseSlice(nodes, edges, raw.id, new Set(['rawView']));
+    assert.deepEqual(
+        fromView.nodes.map((node) => node.id).sort(),
+        [raw.id, other.id, 'rawTable', 'rawView', 'sourceTable'].sort(),
+    );
+    assert.equal(fromView.nodes.some((node) => node.id === otherSibling.id || node.id === third.id), false);
 });
 
 test('an object parameter opens that table, and a schema opens its Universe flow', () => {
@@ -233,6 +241,37 @@ test('an object parameter opens that table, and a schema opens its Universe flow
         `/lineage/${encodeURIComponent('view-1')}`,
     );
     assert.equal(exportOpenPath(nodes, 'dwh.src_argus'), `/lineage/universe/${encodeURIComponent(schemaId)}`);
+    const table = {
+        id: 'table-1', asset_type: 'TABLE', database: 'dwh', schema_name: 'src_argus',
+        qualified_name: 'dwh.src_argus.products', name: 'products', display_name: 'products',
+    };
+    const view = {
+        id: 'view-1', asset_type: 'VIEW', database: 'dwh', schema_name: 'src_argus',
+        qualified_name: 'dwh.src_argus.v_argus_products_assessments_latest',
+        name: 'v_argus_products_assessments_latest',
+        display_name: 'src_argus.v_argus_products_assessments_latest',
+    };
+    const schema = {
+        id: schemaId, asset_type: 'SCHEMA', database: 'dwh', schema_name: 'src_argus',
+        qualified_name: 'dwh.src_argus', name: 'src_argus', display_name: 'dwh.src_argus',
+    };
+    const listed = exportOpenPlan(
+        [schema, table, view],
+        [],
+        '?object=dwh.src_argus&object=dwh.src_argus.products&object=missing.table',
+        '',
+    );
+    assert.equal(listed.path, `/lineage/universe/${encodeURIComponent(schemaId)}`);
+    assert.deepEqual(listed.panoramaMemberIds, ['table-1']);
+    assert.deepEqual(listed.missing, ['missing.table']);
+    const otherLink = exportOpenPlan(
+        [schema, table, view],
+        [],
+        '',
+        '#object=dwh.src_argus.v_argus_products_assessments_latest&object=products',
+    );
+    assert.equal(otherLink.path, `/lineage/universe/${encodeURIComponent(schemaId)}`);
+    assert.deepEqual(otherLink.panoramaMemberIds, ['view-1', 'table-1']);
 });
 
 test('html export lists tables and views under their explicit schema', () => {

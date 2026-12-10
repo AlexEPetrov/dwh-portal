@@ -1,8 +1,8 @@
 import { ThemeModeProvider } from '@asset-management/app-shell/theme';
 import type { LineageExportPayload } from '@modules/catalog/lineageSnapshot';
-import { LineageSnapshotContext } from '@modules/catalog/lineageSnapshot';
+import { ExportPanoramaContext, LineageSnapshotContext } from '@modules/catalog/lineageSnapshot';
 import { ASSET_TYPE_LABELS } from '@modules/catalog/assetTypes';
-import { exportObjectKey, exportOpenPath, findExportNode, schemaCatalog, type SchemaCatalogGroup } from '@modules/catalog/lineageExport';
+import { exportOpenPlan, schemaCatalog, type SchemaCatalogGroup } from '@modules/catalog/lineageExport';
 import LineageGraph from '@modules/catalog/components/LineageGraph';
 import { inspectorConnections } from '@modules/catalog/components/lineageInspector';
 import UnresolvedTargetsAlert from '@modules/catalog/components/UnresolvedTargetsAlert';
@@ -200,7 +200,7 @@ const ExportLineageScreen = () => {
               if (id) setActiveFocusId(id);
             }}
             fillHeight
-            syncViewInUrl
+            showMap={false}
           />
         </div>
       </div>
@@ -282,17 +282,19 @@ if (!isPayload(payload)) {
   showMessage('В этом файле нет данных lineage.');
 } else {
   document.title = payload.title || 'Lineage';
-  const objectKey = exportObjectKey(window.location.search, window.location.hash);
-  const initial = exportOpenPath(payload.nodes, objectKey);
-  const missingObject = objectKey && !findExportNode(payload.nodes, objectKey) ? objectKey : null;
+  const opened = exportOpenPlan(payload.nodes, payload.edges, window.location.search, window.location.hash);
+  const panoramaMembers = opened.panoramaMemberIds ? new Set(opened.panoramaMemberIds) : null;
   createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <LineageSnapshotContext.Provider value={payload}>
+        <ExportPanoramaContext.Provider value={panoramaMembers}>
         <ThemeModeProvider>
           <ConfigProvider locale={ruRU}>
-            <MemoryRouter initialEntries={[initial]}>
-              {missingObject ? (
-                <p className="lineage-export-miss" role="alert">В файле нет объекта «{missingObject}».</p>
+            <MemoryRouter initialEntries={[opened.path]}>
+              {opened.missing.length ? (
+                <p className="lineage-export-miss" role="alert">
+                  В файле нет {opened.missing.length === 1 ? 'объекта' : 'объектов'} «{opened.missing.join('», «')}».
+                </p>
               ) : null}
               <Routes>
                 <Route path="/lineage" element={<ExportLineageScreen />} />
@@ -304,6 +306,7 @@ if (!isPayload(payload)) {
             </MemoryRouter>
           </ConfigProvider>
         </ThemeModeProvider>
+        </ExportPanoramaContext.Provider>
       </LineageSnapshotContext.Provider>
     </QueryClientProvider>,
   );

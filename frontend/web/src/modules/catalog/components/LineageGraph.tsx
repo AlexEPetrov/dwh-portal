@@ -24,6 +24,8 @@ type Props = {
    * restores the same Lineage tab.
    */
   syncViewInUrl?: boolean;
+  /** HTML export keeps the list. The panorama replaces the map. */
+  showMap?: boolean;
   /** Isolated DATA_SOURCE / orphan EXTRACTION_SOURCE overview (no edges). */
   rootsOverview?: boolean;
   exportSourceIds?: readonly string[];
@@ -42,6 +44,7 @@ const LineageGraph = ({
   selectedAssetId,
   fillHeight = true,
   syncViewInUrl = false,
+  showMap = true,
   rootsOverview = false,
   exportSourceIds,
   onToggleExportSource,
@@ -51,10 +54,12 @@ const LineageGraph = ({
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [localView, setLocalView] = useState<ViewKey>('list');
-  const activeKey: ViewKey = syncViewInUrl ? parseView(searchParams.get('view')) : localView;
+  const activeKey: ViewKey = showMap
+    ? (syncViewInUrl ? parseView(searchParams.get('view')) : localView)
+    : 'list';
 
   useEffect(() => {
-    if (!syncViewInUrl) {
+    if (!showMap || !syncViewInUrl) {
       return;
     }
     const raw = searchParams.get('view');
@@ -69,7 +74,7 @@ const LineageGraph = ({
       },
       { replace: true }
     );
-  }, [syncViewInUrl, searchParams, setSearchParams]);
+  }, [showMap, syncViewInUrl, searchParams, setSearchParams]);
 
   const setView = (key: ViewKey) => {
     if (!syncViewInUrl) {
@@ -204,26 +209,28 @@ const LineageGraph = ({
             </div>
           ),
         },
-        {
-          key: 'map',
-          label: 'Граф',
-          children: (
-            <div
-              className={fillHeight ? 'lineage-map-pane is-fill' : 'lineage-map-pane'}
-            >
-              <LineageMapView
-                nodes={nodes}
-                edges={edges}
-                selectedAssetId={selectedAssetId}
-                inspectorAssetId={fillHeight ? focus?.id ?? selectedAssetId : undefined}
-                focusId={focus?.id ?? null}
-                onFocusNode={onFocusNode}
-                onClearFocus={onClearFocus}
-                rootsOverview={rootsOverview}
-              />
-            </div>
-          ),
-        },
+        ...(showMap
+          ? [{
+              key: 'map' as const,
+              label: 'Граф',
+              children: (
+                <div
+                  className={fillHeight ? 'lineage-map-pane is-fill' : 'lineage-map-pane'}
+                >
+                  <LineageMapView
+                    nodes={nodes}
+                    edges={edges}
+                    selectedAssetId={selectedAssetId}
+                    inspectorAssetId={fillHeight ? focus?.id ?? selectedAssetId : undefined}
+                    focusId={focus?.id ?? null}
+                    onFocusNode={onFocusNode}
+                    onClearFocus={onClearFocus}
+                    rootsOverview={rootsOverview}
+                  />
+                </div>
+              ),
+            }]
+          : []),
       ]}
     />
     {fillHeight ? (

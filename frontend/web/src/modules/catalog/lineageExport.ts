@@ -18,18 +18,25 @@ export const withNodeDescription = (node: LineageNode, description?: string | nu
   return Object.assign({}, node, { description: text });
 };
 
-/** `?object=` or `#object=` from a page that links to this file. A bare hash is the same key. */
-export const exportObjectKey = (search: string, hash: string): string | null => {
-  const fromQuery = new URLSearchParams(search.replace(/^\?/, '')).get('object')?.trim();
-  if (fromQuery) return fromQuery;
+const objectKeysFrom = (raw: string): string[] =>
+  new URLSearchParams(raw.replace(/^\?/, '').replace(/^#/, ''))
+    .getAll('object')
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+/** Every `object` value. Repeated parameters are one link's panorama list. */
+export const exportObjectKeys = (search: string, hash: string): string[] => {
+  const fromQuery = objectKeysFrom(search);
+  if (fromQuery.length) return fromQuery;
   const rawHash = hash.replace(/^#/, '').trim();
-  if (!rawHash) return null;
-  if (rawHash.includes('=')) {
-    return new URLSearchParams(rawHash).get('object')?.trim() || null;
-  }
-  if (rawHash.startsWith('/')) return null;
-  return rawHash;
+  if (!rawHash || rawHash.startsWith('/')) return [];
+  if (rawHash.includes('=')) return objectKeysFrom(rawHash);
+  return [rawHash];
 };
+
+/** `?object=` or `#object=` from a page that links to this file. A bare hash is the same key. */
+export const exportObjectKey = (search: string, hash: string): string | null =>
+  exportObjectKeys(search, hash)[0] ?? null;
 
 export const findExportNode = (nodes: readonly LineageNode[], objectKey: string): LineageNode | null => {
   const needle = objectKey.trim();
@@ -50,6 +57,57 @@ export const exportOpenPath = (nodes: readonly LineageNode[], objectKey: string 
   if (!node) return '/lineage/universe';
   const id = encodeURIComponent(node.id);
   return node.asset_type === 'SCHEMA' ? `/lineage/universe/${id}` : `/lineage/${id}`;
+};
+
+export type ExportOpenPlan = {
+  path: string;
+  /** Relation ids kept in the panorama. Null shows every member of the opened schema. */
+  panoramaMemberIds: readonly string[] | null;
+  missing: readonly string[];
+};
+
+/**
+ * One object opens that object. A schema plus objects, or several objects,
+ * opens the schema panorama limited to those objects. Each link carries its own list.
+ */
+export const exportOpenPlan = (
+  nodes: readonly LineageNode[],
+  edges: readonly LineageEdge[],
+  search: string,
+  hash: string,
+): ExportOpenPlan => {
+  const keys = exportObjectKeys(search, hash);
+  if (!keys.length) {
+    return { path: '/lineage/universe', panoramaMemberIds: null, missing: [] };
+  }
+  const resolved = keys.map((key) => ({ key, node: findExportNode(nodes, key) }));
+  const missing = resolved.filter((item) => !item.node).map((item) => item.key);
+  const found = resolved.flatMap((item) => (item.node ? [item.node] : []));
+  if (found.length <= 1) {
+    return {
+      path: exportOpenPath(nodes, found[0]?.id ?? keys[0] ?? null),
+      panoramaMemberIds: null,
+      missing,
+    };
+  }
+  const relations = found.filter((node) => RELATION_TYPES.has(node.asset_type));
+  const namedSchema = found.find((node) => node.asset_type === 'SCHEMA');
+  const ownerId = namedSchema?.id
+    ?? (relations[0] ? schemaUniverseFocus(nodes, edges, relations[0].id) : null);
+  if (!relations.length || !ownerId) {
+    const fallback = namedSchema ?? found[0];
+    const id = encodeURIComponent(fallback.id);
+    return {
+      path: fallback.asset_type === 'SCHEMA' ? `/lineage/universe/${id}` : `/lineage/${id}`,
+      panoramaMemberIds: null,
+      missing,
+    };
+  }
+  return {
+    path: `/lineage/universe/${encodeURIComponent(ownerId)}`,
+    panoramaMemberIds: relations.map((node) => node.id),
+    missing,
+  };
 };
 
 /** Placeholder in the viewer template. Replaced with the snapshot JSON at download time. */
@@ -382,22 +440,25 @@ export const schemaUniverseFocus = (
 /**
  * Opened schema: its tables and views, plus relations they are built from and
  * the schemas of those relations. Other schemas stay out.
+ * `onlyMemberIds` keeps only those members of this schema; their upstream stays.
  */
 export const schemaUniverseSlice = (
   nodes: readonly LineageNode[],
   edges: readonly LineageEdge[],
   schemaId: string,
+  onlyMemberIds?: ReadonlySet<string> | null,
 ) => {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const schema = byId.get(schemaId);
   if (!schema || schema.asset_type !== 'SCHEMA') {
     return { nodes: [] as LineageNode[], edges: [] as LineageEdge[] };
   }
+  const listed = (node: LineageNode) => !onlyMemberIds || onlyMemberIds.has(node.id);
   const kept = new Set<string>([schemaId]);
   const database = schema.database?.trim() ?? '';
   const schemaName = schema.schema_name?.trim() ?? '';
   for (const node of nodes) {
-    if (!RELATION_TYPES.has(node.asset_type)) continue;
+    if (!RELATION_TYPES.has(node.asset_type) || !listed(node)) continue;
     const samePlace = (node.database?.trim() ?? '') === database
       && (node.schema_name?.trim() ?? '') === schemaName;
     if (samePlace) kept.add(node.id);
@@ -405,7 +466,7 @@ export const schemaUniverseSlice = (
   for (const edge of edges) {
     if (edge.relationship_type !== 'CONTAINS' || edge.from_asset_id !== schemaId) continue;
     const member = byId.get(edge.to_asset_id);
-    if (member && RELATION_TYPES.has(member.asset_type)) kept.add(member.id);
+    if (member && RELATION_TYPES.has(member.asset_type) && listed(member)) kept.add(member.id);
   }
   const upstreamOf = new Map<string, string[]>();
   for (const edge of edges) {
