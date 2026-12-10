@@ -1,4 +1,5 @@
 import type { AssetListItem, FreshnessItem } from '@shared/api/generated';
+import { DownloadOutlined } from '@ant-design/icons';
 import {
   FilterChipGroup,
   FilterClear,
@@ -9,12 +10,14 @@ import {
   formatDateTime,
   formatRows,
 } from '@shared/ui/portal';
-import { Alert, Button, Input, Pagination, Select, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Input, Pagination, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { downloadLineageExport } from '../lineageExport';
 import { readCatalogFilters, updateCatalogFilters, type CatalogFilters } from '../navigation';
 import { useCatalogAssets } from '../queries';
+import { loadSchemaExportGraph, type SelectedSchema } from '../schemaHtmlExport';
 
 const TYPE_TOGGLES = [
   { key: 'DATA_SOURCE', label: 'Data source' },
@@ -59,6 +62,9 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
   const items = assetsQuery.data?.items ?? [];
   const total = assetsQuery.data?.total ?? 0;
   const freshness = assetsQuery.data?.collector_freshness;
+  const [selectedSchemas, setSelectedSchemas] = useState<Map<string, SelectedSchema>>(new Map());
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   useEffect(() => {
     // Keep the last confirmed snapshot metadata while a new result is pending.
@@ -142,11 +148,49 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
     [navigate]
   );
 
+  const downloadSchemas = () => {
+    const schemas = [...selectedSchemas.values()];
+    if (!schemas.length) return;
+    setExporting(true);
+    setExportError(null);
+    void loadSchemaExportGraph(schemas)
+      .then((graph) => downloadLineageExport({
+        title: graph.title,
+        asset_id: null,
+        nodes: graph.nodes,
+        edges: graph.edges,
+        unresolved_targets: graph.unresolved_targets,
+        collector_freshness: graph.collector_freshness,
+      }))
+      .catch((error: unknown) => {
+        setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
+      })
+      .finally(() => setExporting(false));
+  };
+
   return (
     <div
       aria-busy={assetsQuery.isFetching}
       style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 12 }}
     >
+      <Space align="center" style={{ flexShrink: 0 }}>
+        <Tooltip title={selectedSchemas.size === 0 ? 'Отметьте схемы. Включите тип Schema, если их не видно в списке.' : undefined}>
+          <span>
+            <Button
+              icon={<DownloadOutlined />}
+              disabled={selectedSchemas.size === 0}
+              loading={exporting}
+              onClick={downloadSchemas}
+            >
+              Скачать HTML-граф
+            </Button>
+          </span>
+        </Tooltip>
+        <Typography.Text type="secondary">
+          Отмеченная схема становится виртуальным источником: в файл входят её таблицы и представления.
+        </Typography.Text>
+      </Space>
+      {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
       {assetsQuery.isError ? (
         <Alert
           type="error"
@@ -165,6 +209,34 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
           dataSource={items}
           pagination={false}
           scroll={{ y: tableBodyHeight }}
+          rowSelection={{
+            selectedRowKeys: [...selectedSchemas.keys()],
+            preserveSelectedRowKeys: true,
+            onChange: (keys) => {
+              const keySet = new Set(keys.map(String));
+              setSelectedSchemas((current) => {
+                const next = new Map<string, SelectedSchema>();
+                for (const id of keySet) {
+                  const row = items.find((item) => item.id === id && item.asset_type === 'SCHEMA');
+                  if (row) {
+                    next.set(id, {
+                      database: row.database?.trim() ?? '',
+                      schema: row.schema_name?.trim() ?? '',
+                      display_name: row.display_name || row.name || id,
+                    });
+                    continue;
+                  }
+                  const kept = current.get(id);
+                  if (kept) next.set(id, kept);
+                }
+                return next;
+              });
+            },
+            getCheckboxProps: (row) => ({
+              disabled: row.asset_type !== 'SCHEMA',
+              'aria-label': row.asset_type === 'SCHEMA' ? `Включить схему в HTML: ${row.display_name}` : undefined,
+            }),
+          }}
           onRow={(row) => ({
             onClick: () => navigate(`/objects/${row.id}`),
             style: { cursor: 'pointer' },

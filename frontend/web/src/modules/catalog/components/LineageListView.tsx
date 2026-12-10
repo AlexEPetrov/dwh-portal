@@ -400,7 +400,7 @@ const LineageListView = ({
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
             Выберите источник, чтобы посмотреть его связи. Отметьте несколько источников данных,
-            чтобы скачать их вместе: в файле останутся источники извлечения, таблицы и представления.
+            чтобы скачать их вместе: в файле останутся схемы, таблицы и представления.
           </Typography.Paragraph>
           {stages.map((type, stageIndex) => (
             <div

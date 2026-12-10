@@ -79,16 +79,19 @@ const LineageUniversePage = () => {
   const { assetId } = useParams<{ assetId?: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const mode = assetId ? 'chain' : 'roots';
   const lineageQuery = useCatalogLineage(assetId);
   const payload = lineageQuery.isError ? undefined : lineageQuery.data;
   const freshness = payload?.collector_freshness ?? [];
   const freshnessNotices = freshness.filter((item) => item.status !== 'SUCCESS').length;
   const nodes = payload?.nodes ?? EMPTY_NODES;
   const edges = payload?.edges ?? EMPTY_EDGES;
+  const schemaCatalogMode = nodes.some((node) => node.asset_type === 'SCHEMA')
+    && !nodes.some((node) => node.asset_type === 'DATA_SOURCE');
+  // Schema export has no data-source roots: show every relation and its edges.
+  const mode = assetId || schemaCatalogMode ? 'chain' : 'roots';
   const title = assetId
     ? nodes.find((node) => node.id === assetId)?.display_name || 'Universe'
-    : 'Каталог источников';
+    : schemaCatalogMode ? 'Объекты схем' : 'Каталог источников';
   const loading = lineageQuery.isPending;
   const error = lineageQuery.isError ? 'Не удалось загрузить lineage для Universe' : null;
   const [query, setQuery] = useState('');
@@ -399,7 +402,9 @@ const LineageUniversePage = () => {
                 prefix={<SearchOutlined />}
                 className="lineage-universe-search"
                 placeholder={
-                  mode === 'roots' ? 'Поиск источника…' : 'Фильтр объектов в потоке…'
+                  mode === 'roots'
+                    ? (schemaCatalogMode ? 'Поиск схемы…' : 'Поиск источника…')
+                    : 'Фильтр объектов в потоке…'
                 }
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -535,7 +540,9 @@ const LineageUniversePage = () => {
           <Typography.Paragraph className="lineage-universe-hint">
             {mode === 'roots'
               ? 'Список: без наведения — ядра перед камерой; поиск — результаты; наведение на список — полный каталог. Прицел / F — подлёт. KIND — фильтр.'
-              : 'Список: наведение — подсветка, прицел — подлёт. Поток слева направо. Жёлтый мост — VIEW/TABLE из нескольких DATA_SOURCE.'}
+              : schemaCatalogMode
+                ? 'Все таблицы и представления выбранных схем и зависимости между ними. Поток слева направо: схема, таблица, представление.'
+                : 'Список: наведение — подсветка, прицел — подлёт. Поток слева направо. Жёлтый мост — VIEW/TABLE из нескольких DATA_SOURCE.'}
           </Typography.Paragraph>
         </div>
       </header>

@@ -203,7 +203,24 @@ type Link = {
 };
 
 type Star = { x: number; y: number; z: number; s: number };
-type ScreenHit = { id: string; x: number; y: number; r: number; z: number };
+type ScreenHit = {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+  glyph: number;
+  z: number;
+  shell: number;
+};
+type LabelHit = {
+  id: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  z: number;
+  shell: number;
+};
 
 /** Technical objects in an observatory, not interchangeable celestial bodies.
  * Screen-facing glyphs retain their meaning while the camera orbits the graph.
@@ -228,7 +245,9 @@ const drawAssetGlyph = (
   ctx.strokeStyle = color;
   ctx.fillStyle = '#101d32';
   ctx.shadowColor = color;
-  ctx.shadowBlur = active ? 12 : 3;
+  ctx.shadowBlur = type === 'TABLE' || type === 'VIEW' || type === 'MATERIALIZED_VIEW'
+    ? 0
+    : active ? 12 : 3;
 
   const line = (points: number[][], close = false, fill = false) => {
     ctx.beginPath();
@@ -240,43 +259,26 @@ const drawAssetGlyph = (
     if (fill) ctx.fill();
     ctx.stroke();
   };
-  const frame = () => {
-    ctx.beginPath();
-    ctx.rect(-0.85, -0.68, 1.7, 1.25);
-    ctx.fill();
-    ctx.stroke();
-  };
-  const storedLayers = () => {
-    line([[-0.85, 0.55], [-0.85, 0.75], [0.85, 0.75], [0.85, 0.55]]);
-    line([[-0.85, 0.78], [-0.85, 0.98], [0.85, 0.98], [0.85, 0.78]]);
-  };
-
   if (type === 'TABLE') {
-    storedLayers();
-    frame();
-    ctx.fillStyle = `${color}55`;
-    ctx.fillRect(-0.83, -0.66, 1.66, 0.3);
-    line([[-0.85, -0.34], [0.85, -0.34]]);
-    line([[-0.85, 0.1], [0.85, 0.1]]);
-    line([[-0.28, -0.34], [-0.28, 0.57]]);
-    line([[0.28, -0.34], [0.28, 0.57]]);
+    // Spreadsheet: header bar and a column split. No disk, no glow.
+    line([[-0.92, -0.78], [0.92, -0.78], [0.92, 0.78], [-0.92, 0.78]], true);
+    ctx.fillStyle = color;
+    ctx.fillRect(-0.92, -0.78, 1.84, 0.28);
+    line([[-0.92, -0.5], [0.92, -0.5]]);
+    line([[-0.92, 0.02], [0.92, 0.02]]);
+    line([[-0.92, 0.4], [0.92, 0.4]]);
+    line([[0, -0.5], [0, 0.78]]);
   } else if (type === 'VIEW' || type === 'MATERIALIZED_VIEW') {
-    if (type === 'MATERIALIZED_VIEW') storedLayers();
-    // A projection window: open/dashed frame, with a solid lens inside.
-    ctx.fillStyle = `${color}10`;
-    ctx.setLineDash([3 / radius, 3 / radius]);
-    frame();
-    ctx.setLineDash([]);
+    // Same frame, hollow, with a straight eye: a window onto rows, not a stored grid.
+    line([[-0.92, -0.78], [0.92, -0.78], [0.92, 0.78], [-0.92, 0.78]], true);
+    line([[-0.46, 0.02], [0, -0.34], [0.46, 0.02], [0, 0.38]], true);
     ctx.beginPath();
-    ctx.moveTo(-0.61, -0.05);
-    ctx.quadraticCurveTo(0, -0.75, 0.61, -0.05);
-    ctx.quadraticCurveTo(0, 0.65, -0.61, -0.05);
-    ctx.closePath();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, -0.05, 0.16, 0, Math.PI * 2);
+    ctx.arc(0, 0.02, 0.1, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
+    if (type === 'MATERIALIZED_VIEW') {
+      ctx.fillRect(-0.55, 0.92, 1.1, 0.12);
+    }
   } else if (type === 'PROCESS') {
     line([[0, -1], [0.95, 0], [0, 1], [-0.95, 0]], true, true);
     line([[-0.48, 0], [0.48, 0]]);
@@ -285,6 +287,11 @@ const drawAssetGlyph = (
     line([[-0.9, -0.75], [0.9, -0.75], [0.28, 0.1], [0.28, 0.65],
       [-0.28, 0.85], [-0.28, 0.1]], true, true);
     line([[-0.48, -0.38], [0.48, -0.38]]);
+  } else if (type === 'SCHEMA') {
+    line([[-0.85, -0.9], [0.85, -0.9], [0.85, 0.9], [-0.85, 0.9]], true, true);
+    line([[-0.85, -0.45], [0.85, -0.45]]);
+    line([[-0.5, 0], [0.5, 0]]);
+    line([[-0.5, 0.4], [0.5, 0.4]]);
   } else if (type === 'STORAGE_LOCATION') {
     ctx.beginPath();
     ctx.ellipse(0, -0.55, 0.82, 0.32, 0, Math.PI, 0);
@@ -353,7 +360,7 @@ const LANE_PAD_Z = 120;
 /** Screen chrome + long labels so chain nodes stay inside the canvas. */
 const CHAIN_PAD_L = 150;
 const CHAIN_PAD_R = 190;
-const CHAIN_PAD_T = 96;
+const CHAIN_PAD_T = 156;
 const CHAIN_PAD_B = 128;
 const LAST_STAGE = FLOW_STAGE_X.length - 1;
 
@@ -361,7 +368,7 @@ const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
 const shellForType = (type: string): number => {
-  if (type === 'DATA_SOURCE') return 0;
+  if (type === 'DATA_SOURCE' || type === 'SCHEMA') return 0;
   if (type === 'EXTRACTION_SOURCE') return 1;
   if (type === 'STORAGE_LOCATION') return 2;
   if (type === 'PROCESS') return 3;
@@ -499,9 +506,12 @@ const LineageUniverseScene = ({
       adj.set(link.target, right);
     }
 
-    const hubs = nodes
-      .filter((node) => node.asset_type === 'DATA_SOURCE')
-      .sort((a, b) => a.display_name.localeCompare(b.display_name) || a.id.localeCompare(b.id));
+    const byHubName = (a: LineageNode, b: LineageNode) =>
+      a.display_name.localeCompare(b.display_name) || a.id.localeCompare(b.id);
+    const dataHubs = nodes.filter((node) => node.asset_type === 'DATA_SOURCE').sort(byHubName);
+    const hubs = dataHubs.length
+      ? dataHubs
+      : nodes.filter((node) => node.asset_type === 'SCHEMA').sort(byHubName);
     const hubIds = new Set(hubs.map((node) => node.id));
     if (!hubIds.size) {
       for (const node of nodes) {
@@ -786,7 +796,7 @@ const LineageUniverseScene = ({
             memberStats.process += 1;
           } else if (member.asset_type === 'TABLE') {
             memberStats.table += 1;
-          } else if (member.asset_type === 'VIEW') {
+          } else if (member.asset_type === 'VIEW' || member.asset_type === 'MATERIALIZED_VIEW') {
             memberStats.view += 1;
           }
         }
@@ -984,9 +994,16 @@ const LineageUniverseScene = ({
     let panX = 0;
     let panY = 0;
     let dragMode: 'rotate' | 'pan' | null = null;
+    let pendingDrag: 'rotate' | 'pan' | null = null;
     let moved = false;
+    let pointerActive = false;
+    let suppressClick = false;
+    let downX = 0;
+    let downY = 0;
+    let downHitId: string | null = null;
     let lastX = 0;
     let lastY = 0;
+    const CLICK_SLOP = 10;
     let velYaw = 0;
     let velPitch = 0;
     let hoverId: string | null = null;
@@ -1008,6 +1025,7 @@ const LineageUniverseScene = ({
     let pulse = 0;
     let raf = 0;
     let hits: ScreenHit[] = [];
+    let labelHits: LabelHit[] = [];
     let guideHits: GuideHit[] = [];
     let userAdjustedView = false;
     let followFocus = false;
@@ -1446,18 +1464,62 @@ const LineageUniverseScene = ({
       }
     };
 
+    const pointerToScene = (clientX: number, clientY: number) => {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: ((clientX - rect.left) / Math.max(rect.width, 1)) * width,
+        y: ((clientY - rect.top) / Math.max(rect.height, 1)) * height,
+      };
+    };
+
+    const inCircle = (x: number, y: number, r: number, mx: number, my: number) => {
+      const dx = mx - x;
+      const dy = my - y;
+      return dx * dx + dy * dy <= r * r;
+    };
+    const closer = (current: { z: number } | null, next: { z: number }) =>
+      !current || next.z < current.z;
+
     const hitTest = (mx: number, my: number): string | null => {
-      let best: ScreenHit | null = null;
-      for (const hit of hits) {
-        const dx = mx - hit.x;
-        const dy = my - hit.y;
-        if (dx * dx + dy * dy <= hit.r * hit.r) {
-          if (!best || hit.z < best.z) {
-            best = hit;
-          }
+      // Far lanes collapse onto a few pixels. A padded circle of a nearer table
+      // used to win that pile, so the small schema never highlighted.
+      // Paint order is the rule: schema glyph and its name sit on top.
+      let schemaLabel: LabelHit | null = null;
+      let otherLabel: LabelHit | null = null;
+      for (const label of labelHits) {
+        if (mx < label.left || mx > label.right || my < label.top || my > label.bottom) {
+          continue;
+        }
+        if (label.shell === 0) {
+          if (closer(schemaLabel, label)) schemaLabel = label;
+        } else if (closer(otherLabel, label)) {
+          otherLabel = label;
         }
       }
-      return best?.id ?? null;
+      let schemaGlyph: ScreenHit | null = null;
+      let otherGlyph: ScreenHit | null = null;
+      let schemaPad: ScreenHit | null = null;
+      let otherPad: ScreenHit | null = null;
+      for (const hit of hits) {
+        const onGlyph = hit.glyph > 0 && inCircle(hit.x, hit.y, hit.glyph, mx, my);
+        const onPad = inCircle(hit.x, hit.y, hit.r, mx, my);
+        if (hit.shell === 0) {
+          if (onGlyph && closer(schemaGlyph, hit)) schemaGlyph = hit;
+          if (onPad && closer(schemaPad, hit)) schemaPad = hit;
+        } else {
+          if (onGlyph && closer(otherGlyph, hit)) otherGlyph = hit;
+          if (onPad && closer(otherPad, hit)) otherPad = hit;
+        }
+      }
+      return (
+        schemaLabel?.id ??
+        schemaGlyph?.id ??
+        otherLabel?.id ??
+        otherGlyph?.id ??
+        schemaPad?.id ??
+        otherPad?.id ??
+        null
+      );
     };
 
     const hitTestGuide = (mx: number, my: number): string | null => {
@@ -1494,7 +1556,7 @@ const LineageUniverseScene = ({
       x: number,
       y: number,
       emphasis: boolean,
-      opts?: { alpha?: number; fontSize?: number }
+      opts?: { alpha?: number; fontSize?: number; id?: string; z?: number; shell?: number }
     ) => {
       const alpha = opts?.alpha ?? 1;
       const fontSize = opts?.fontSize ?? (emphasis ? 13 : 12);
@@ -1526,6 +1588,17 @@ const LineageUniverseScene = ({
       ctx.strokeText(text, x, top + boxH / 2);
       ctx.fillStyle = emphasis ? '#f8fbff' : 'rgba(248, 251, 255, 0.88)';
       ctx.fillText(text, x, top + boxH / 2);
+      if (opts?.id) {
+        labelHits.push({
+          id: opts.id,
+          left,
+          top,
+          right: left + boxW,
+          bottom: top + boxH,
+          z: opts.z ?? 0,
+          shell: opts.shell ?? -1,
+        });
+      }
       ctx.restore();
     };
 
@@ -1700,7 +1773,12 @@ const LineageUniverseScene = ({
         ctx.font = '12px "Segoe UI", system-ui, sans-serif';
         ctx.fillStyle = 'rgba(186, 210, 255, 0.72)';
         ctx.textAlign = 'center';
-        ctx.fillText('Каталог · острова по типу · клик — поток', caption.x, caption.y);
+        const schemaRoot = bodies.length > 0 && bodies.every((body) => body.type === 'SCHEMA');
+        ctx.fillText(
+          schemaRoot ? 'Схемы · острова по базе · клик — поток' : 'Каталог · острова по типу · клик — поток',
+          caption.x,
+          caption.y,
+        );
       } else {
         const zTop = fieldBounds.minZ;
         const zBottom = fieldBounds.maxZ;
@@ -1726,7 +1804,11 @@ const LineageUniverseScene = ({
           ctx.font = '11px "Segoe UI", system-ui, sans-serif';
           ctx.fillStyle = 'rgba(186, 210, 255, 0.7)';
           ctx.textAlign = 'center';
-          ctx.fillText(FLOW_STAGE_LABELS[index] ?? '', labelAt.x, labelAt.y);
+          const column = bodies.filter((body) => body.shell === index);
+          const label = index === 0 && column.length && column.every((body) => body.type === 'SCHEMA')
+            ? 'SCHEMA'
+            : FLOW_STAGE_LABELS[index] ?? '';
+          ctx.fillText(label, labelAt.x, labelAt.y);
         });
         const midZ = (fieldBounds.minZ + fieldBounds.maxZ) / 2;
         const flowFrom = projectScene(stageXs[0] ?? FLOW_STAGE_X[0], 0, midZ);
@@ -1890,9 +1972,15 @@ const LineageUniverseScene = ({
       }
 
       hits = [];
+      labelHits = [];
       const projectedBodies = bodies
         .map((body) => ({ body, p: projectScene(body.x, body.y, body.z) }))
-        .sort((left, right) => right.p.z - left.p.z);
+        .sort((left, right) => {
+          // Schema hubs paint last, so a collapsed far lane cannot cover them.
+          const shellBias = (left.body.shell === 0 ? 1 : 0) - (right.body.shell === 0 ? 1 : 0);
+          if (shellBias !== 0) return shellBias;
+          return right.p.z - left.p.z;
+        });
 
       let zNear = Infinity;
       let zFar = -Infinity;
@@ -1972,11 +2060,19 @@ const LineageUniverseScene = ({
         const nearPop =
           mode === 'roots' ? 1 + front * front * 0.72 + (inKindCohort ? 0.08 : 0) : 1;
         const radius = Math.max(
-          10,
+          body.shell === 0 ? 18 : 11,
           body.r * p.depth * (active ? 1.35 : 1.15) * nearPop
         );
-        const hitR = Math.max(mode === 'roots' ? 34 : 28, radius + (mode === 'roots' ? 22 : 18));
-        hits.push({ id: body.id, x: p.x, y: p.y, r: hitR, z: p.z });
+        const hitR = body.shell === 0 ? radius + 26 : radius + 8;
+        hits.push({
+          id: body.id,
+          x: p.x,
+          y: p.y,
+          r: hitR,
+          glyph: radius,
+          z: p.z,
+          shell: body.shell,
+        });
         const exitFade = exitId && body.id !== exitId ? 1 - exitT * 0.92 : 1;
         const depthFade = mode === 'roots' ? 0.35 + front * 0.65 : 1;
         const cohortFade =
@@ -2033,8 +2129,12 @@ const LineageUniverseScene = ({
             ctx.fillStyle = 'rgba(255,255,255,0.78)';
             ctx.fillText('клик — открыть поток', p.x, tipY);
           }
-        } else if (active || bodies.length <= 48 || zoom >= 0.75) {
-          drawLabel(body.label, p.x, p.y + radius + 10, active);
+        } else if (active || body.shell === 0 || bodies.length <= 48 || zoom >= 0.75) {
+          drawLabel(body.label, p.x, p.y + radius + 10, active, {
+            id: body.id,
+            z: p.z,
+            shell: body.shell,
+          });
           ctx.font = '10px "Segoe UI", system-ui, sans-serif';
           ctx.fillStyle = active ? 'rgba(186, 210, 255, 0.95)' : 'rgba(186, 210, 255, 0.65)';
           ctx.textAlign = 'center';
@@ -2425,29 +2525,52 @@ const LineageUniverseScene = ({
       sceneApiRef.current = controlsRef.current;
     }
 
+    const activateHit = (id: string) => {
+      focusId = id;
+      if (mode === 'roots') {
+        const body = bodyMap.get(id);
+        if (!body) {
+          return;
+        }
+        exitId = id;
+        exitStarted = performance.now();
+        exitOrigin = { x: body.x, y: body.y, z: body.z };
+        followFocus = true;
+        return;
+      }
+      onSelect?.(id);
+    };
     const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0 && event.button !== 1 && event.button !== 2) {
+        return;
+      }
       moved = false;
+      pointerActive = true;
+      suppressClick = false;
+      downX = event.clientX;
+      downY = event.clientY;
       lastX = event.clientX;
       lastY = event.clientY;
       velYaw = 0;
       velPitch = 0;
+      const point = pointerToScene(event.clientX, event.clientY);
+      downHitId = hitTest(point.x, point.y);
       const forceOrbit = event.shiftKey || event.altKey;
       const forcePan = event.button === 1 || event.button === 2;
-      if (forcePan) {
-        dragMode = 'pan';
-      } else if (forceOrbit) {
-        dragMode = 'rotate';
-      } else {
-        dragMode = toolRef.current === 'pan' ? 'pan' : 'rotate';
-      }
+      pendingDrag = forcePan || (!forceOrbit && toolRef.current === 'pan') ? 'pan' : 'rotate';
+      dragMode = null;
       canvas.setPointerCapture(event.pointerId);
     };
     const onPointerMove = (event: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = event.clientX - rect.left;
-      const my = event.clientY - rect.top;
-      hoverGuide = mode === 'roots' ? hitTestGuide(mx, my) : null;
-      hoverId = hoverGuide ? null : hitTest(mx, my);
+      const point = pointerToScene(event.clientX, event.clientY);
+      if (!dragMode) {
+        hoverGuide = mode === 'roots' ? hitTestGuide(point.x, point.y) : null;
+        hoverId = hoverGuide ? null : hitTest(point.x, point.y);
+        if (pointerActive && pendingDrag && Math.hypot(event.clientX - downX, event.clientY - downY) > CLICK_SLOP) {
+          dragMode = pendingDrag;
+          moved = true;
+        }
+      }
       const idleCursor = toolRef.current === 'pan' ? 'move' : 'grab';
       canvas.style.cursor = hoverGuide || hoverId
         ? 'pointer'
@@ -2491,7 +2614,16 @@ const LineageUniverseScene = ({
       if (mode === 'roots' && (dragMode === 'pan' || dragMode === 'rotate')) {
         holdCloudSpin();
       }
+      const id = downHitId;
+      const click = pointerActive && !moved && Boolean(id) && !exitId;
+      pointerActive = false;
+      pendingDrag = null;
       dragMode = null;
+      downHitId = null;
+      if (click && id) {
+        suppressClick = true;
+        activateHit(id);
+      }
       try {
         canvas.releasePointerCapture(event.pointerId);
       } catch {
@@ -2505,39 +2637,29 @@ const LineageUniverseScene = ({
       event.preventDefault();
     };
     const onClick = (event: MouseEvent) => {
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
       if (moved || exitId) {
         return;
       }
-      const rect = canvas.getBoundingClientRect();
-      const mx = event.clientX - rect.left;
-      const my = event.clientY - rect.top;
-      const kindLabel = mode === 'roots' ? hitTestGuide(mx, my) : null;
+      const point = pointerToScene(event.clientX, event.clientY);
+      const kindLabel = mode === 'roots' ? hitTestGuide(point.x, point.y) : null;
       if (kindLabel) {
         onFilterKind?.(kindLabel);
         return;
       }
-      const id = hitTest(mx, my);
+      const id = hitTest(point.x, point.y);
       if (!id) {
         return;
       }
-      focusId = id;
-      if (mode === 'roots') {
-        const body = bodyMap.get(id);
-        if (!body) {
-          return;
-        }
-        exitId = id;
-        exitStarted = performance.now();
-        exitOrigin = { x: body.x, y: body.y, z: body.z };
-        followFocus = true;
-        return;
-      }
-      onSelect?.(id);
+      activateHit(id);
     };
     const onDblClick = (event: MouseEvent) => {
       event.preventDefault();
-      const rect = canvas.getBoundingClientRect();
-      const id = hitTest(event.clientX - rect.left, event.clientY - rect.top);
+      const point = pointerToScene(event.clientX, event.clientY);
+      const id = hitTest(point.x, point.y);
       if (id) {
         flyToBody(id);
         return;

@@ -1,6 +1,6 @@
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
 import { Button, Popover, Space, Tabs, Typography } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import LineageInspector from './LineageInspector';
 import LineageListView from './LineageListView';
@@ -25,6 +25,9 @@ type Props = {
   rootsOverview?: boolean;
   exportSourceIds?: readonly string[];
   onToggleExportSource?: (assetId: string) => void;
+  /** Ask the graph to focus this asset. A new `seq` refocuses the same id. */
+  requestedFocus?: { id: string; seq: number } | null;
+  onFocusChange?: (assetId: string | null) => void;
 };
 
 const parseView = (raw: string | null): ViewKey => (raw === 'map' ? 'map' : 'list');
@@ -39,6 +42,8 @@ const LineageGraph = ({
   rootsOverview = false,
   exportSourceIds,
   onToggleExportSource,
+  requestedFocus = null,
+  onFocusChange,
 }: Props) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -79,10 +84,21 @@ const LineageGraph = ({
   };
 
   const [focus, setFocus] = useState<{ id: string; anchorKey?: string } | null>(null);
+  const focusChangeRef = useRef(onFocusChange);
+  focusChangeRef.current = onFocusChange;
 
   useEffect(() => {
     setFocus(null);
   }, [nodes, edges]);
+
+  useEffect(() => {
+    focusChangeRef.current?.(focus?.id ?? null);
+  }, [focus]);
+
+  useEffect(() => {
+    if (!requestedFocus) return;
+    setFocus({ id: requestedFocus.id });
+  }, [requestedFocus]);
 
   const onFocusNode = useCallback(
     (assetId: string, anchorKey?: string) => {
@@ -134,7 +150,7 @@ const LineageGraph = ({
                 </Typography.Paragraph>
                 <Typography.Text type="secondary">
                   Это ограниченный граф метаданных каталога, а не история выполнения загрузок.
-                  HTML по отмеченным источникам не включает процессы и места хранения.
+                  HTML по отмеченным источникам содержит схемы, таблицы и представления.
                 </Typography.Text>
               </div>
             }

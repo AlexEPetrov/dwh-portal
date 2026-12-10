@@ -2,8 +2,8 @@ import type { FreshnessItem, LineageEdge, LineageNode, UnresolvedTarget } from '
 import { flowEndpoints } from './components/lineageFlow';
 import type { LineageExportPayload } from './lineageSnapshot';
 
-/** Load steps omitted from the business HTML graph. */
-const HIDDEN_EXPORT_TYPES = new Set(['PROCESS', 'STORAGE_LOCATION']);
+/** Relations kept in the business HTML graph. Sources, loaders and storage drop out. */
+const RELATION_TYPES = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
 
 /** Placeholder in the viewer template. Replaced with the snapshot JSON at download time. */
 export const LINEAGE_EXPORT_TOKEN = '__LINEAGE_EXPORT_PAYLOAD__';
@@ -86,9 +86,68 @@ const reachableIds = (rootIds: readonly string[], next: Map<string, string[]>, b
   return seen;
 };
 
+const schemaNodeId = (database: string, schema: string) =>
+  database && schema ? `schema:${JSON.stringify([database, schema])}` : 'schema:unspecified';
+
 /**
- * Business HTML graph. PROCESS and STORAGE_LOCATION drop out, and the
- * extraction source connects straight on to the tables and views behind them.
+ * One schema node per explicit database.schema, plus a single bucket when a
+ * relation has no schema. Membership is never guessed from the qualified name.
+ */
+const withSchemaNodes = (
+  nodes: LineageNode[],
+  edges: LineageEdge[],
+): { nodes: LineageNode[]; edges: LineageEdge[] } => {
+  const groups = new Map<string, LineageNode[]>();
+  for (const node of nodes) {
+    if (!RELATION_TYPES.has(node.asset_type)) continue;
+    const database = node.database?.trim() ?? '';
+    const schema = node.schema_name?.trim() ?? '';
+    const id = schemaNodeId(database, schema);
+    const members = groups.get(id) ?? [];
+    members.push(node);
+    groups.set(id, members);
+  }
+  const schemaNodes: LineageNode[] = [];
+  const schemaEdges: LineageEdge[] = [];
+  for (const [id, members] of groups) {
+    const sample = members.find((node) => node.database?.trim() && node.schema_name?.trim());
+    const database = sample?.database?.trim() ?? '';
+    const schema = sample?.schema_name?.trim() ?? '';
+    const specified = Boolean(database && schema);
+    const tables = members.filter((node) => node.asset_type === 'TABLE').length;
+    const views = members.filter((node) => node.asset_type === 'VIEW' || node.asset_type === 'MATERIALIZED_VIEW').length;
+    schemaNodes.push({
+      id,
+      asset_type: 'SCHEMA',
+      qualified_name: specified ? `${database}.${schema}` : id,
+      name: specified ? schema : 'Схема не указана',
+      display_name: specified ? `${database}.${schema}` : 'Схема не указана',
+      database: specified ? database : null,
+      schema_name: specified ? schema : null,
+      kind: specified ? database : null,
+      table_count: tables,
+      view_count: views,
+    });
+    for (const member of members) {
+      schemaEdges.push({
+        id: `${id}:${member.id}`,
+        from_asset_id: id,
+        to_asset_id: member.id,
+        relationship_type: 'CONTAINS',
+      });
+    }
+  }
+  schemaNodes.sort((left, right) => {
+    if (left.id === 'schema:unspecified') return 1;
+    if (right.id === 'schema:unspecified') return -1;
+    return left.display_name.localeCompare(right.display_name, 'ru') || left.id.localeCompare(right.id);
+  });
+  return { nodes: [...nodes, ...schemaNodes], edges: [...edges, ...schemaEdges] };
+};
+
+/**
+ * Business HTML graph. Sources, processes and storage drop out. Each table and
+ * view stays, and a schema node contains the relations of that database.schema.
  * With root ids, only the downstream of those objects is kept.
  */
 export const businessLineageExport = (
@@ -101,8 +160,8 @@ export const businessLineageExport = (
   const scope = rootIds.length ? reachableIds(rootIds, flow.next, flow.byId) : new Set(nodes.map((node) => node.id));
   const scopedNodes = nodes.filter((node) => scope.has(node.id));
   const scopedEdges = edges.filter((edge) => scope.has(edge.from_asset_id) && scope.has(edge.to_asset_id));
-  const hidden = new Set(scopedNodes.filter((node) => HIDDEN_EXPORT_TYPES.has(node.asset_type)).map((node) => node.id));
-  const visible = scopedNodes.filter((node) => !hidden.has(node.id));
+  const visible = scopedNodes.filter((node) => RELATION_TYPES.has(node.asset_type));
+  const hidden = new Set(scopedNodes.filter((node) => !RELATION_TYPES.has(node.asset_type)).map((node) => node.id));
   const visibleIds = new Set(visible.map((node) => node.id));
   const scopedFlow = flowNext(scopedNodes, scopedEdges);
   const kept: LineageEdge[] = [];
@@ -137,11 +196,118 @@ export const businessLineageExport = (
       for (const child of scopedFlow.next.get(current) ?? []) queue.push(child);
     }
   }
+  const presented = withSchemaNodes(visible, kept);
+  const presentedIds = new Set(presented.nodes.map((node) => node.id));
   return {
-    nodes: visible,
-    edges: kept,
-    unresolved_targets: unresolvedTargets.filter((target) => visibleIds.has(target.asset_id)),
+    nodes: presented.nodes,
+    edges: presented.edges,
+    unresolved_targets: unresolvedTargets.filter((target) => presentedIds.has(target.asset_id)),
   };
+};
+
+export type SchemaExportRoot = {
+  database: string;
+  schema: string;
+};
+
+const emptySchemaNode = (database: string, schema: string): LineageNode => ({
+  id: schemaNodeId(database, schema),
+  asset_type: 'SCHEMA',
+  qualified_name: `${database}.${schema}`,
+  name: schema,
+  display_name: `${database}.${schema}`,
+  database,
+  schema_name: schema,
+  kind: database,
+  table_count: 0,
+  view_count: 0,
+});
+
+/**
+ * HTML graph whose roots are the chosen schemas. A schema plays the role of a
+ * data source: it contains only relations with that explicit database and schema.
+ */
+export const schemaSelectionExport = (
+  nodes: LineageNode[],
+  edges: LineageEdge[],
+  unresolvedTargets: readonly UnresolvedTarget[],
+  schemas: readonly SchemaExportRoot[],
+): Pick<LineageGraphParts, 'nodes' | 'edges' | 'unresolved_targets'> => {
+  const keys = new Set(schemas.map((schema) => JSON.stringify([schema.database.trim(), schema.schema.trim()])));
+  const keptNodes = nodes.filter((node) => {
+    if (!RELATION_TYPES.has(node.asset_type)) return true;
+    const database = node.database?.trim() ?? '';
+    const schema = node.schema_name?.trim() ?? '';
+    return keys.has(JSON.stringify([database, schema]));
+  });
+  const ids = new Set(keptNodes.map((node) => node.id));
+  const keptEdges = edges.filter((edge) => ids.has(edge.from_asset_id) && ids.has(edge.to_asset_id));
+  const business = businessLineageExport(keptNodes, keptEdges, unresolvedTargets, []);
+  const present = new Set(business.nodes.map((node) => node.id));
+  const missing = schemas
+    .map((schema) => emptySchemaNode(schema.database.trim(), schema.schema.trim()))
+    .filter((node) => !present.has(node.id));
+  return { ...business, nodes: [...business.nodes, ...missing] };
+};
+
+/** Fetch the viewer template and save one self-contained HTML file. */
+export const downloadLineageExport = async (payload: LineageExportPayload) => {
+  const response = await fetch(lineageExportTemplateUrl());
+  const template = await response.text();
+  if (!response.ok) {
+    throw new Error(template.trim() || 'Шаблон HTML-графа недоступен');
+  }
+  const html = renderLineageExportHtml(template, payload);
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = lineageExportFileName(payload.title);
+  link.click();
+  URL.revokeObjectURL(url);
+};
+
+export type SchemaCatalogGroup = {
+  key: string;
+  label: string;
+  tables: LineageNode[];
+  views: LineageNode[];
+  materializedViews: LineageNode[];
+};
+
+const byName = (left: LineageNode, right: LineageNode) =>
+  left.display_name.localeCompare(right.display_name, 'ru') || left.id.localeCompare(right.id);
+
+/** Tables and views from the export, grouped by the explicit database.schema already on the node. */
+export const schemaCatalog = (nodes: readonly LineageNode[]): SchemaCatalogGroup[] => {
+  const groups = new Map<string, SchemaCatalogGroup>();
+  const relations = nodes
+    .filter((node) => RELATION_TYPES.has(node.asset_type))
+    .sort(byName);
+  for (const node of relations) {
+    const database = node.database?.trim() ?? '';
+    const schema = node.schema_name?.trim() ?? '';
+    const specified = Boolean(database && schema);
+    const key = specified ? JSON.stringify([database, schema]) : '';
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        label: specified ? `${database}.${schema}` : 'Схема не указана',
+        tables: [],
+        views: [],
+        materializedViews: [],
+      };
+      groups.set(key, group);
+    }
+    if (node.asset_type === 'TABLE') group.tables.push(node);
+    else if (node.asset_type === 'VIEW') group.views.push(node);
+    else group.materializedViews.push(node);
+  }
+  return [...groups.values()].sort((left, right) => {
+    if (!left.key) return 1;
+    if (!right.key) return -1;
+    return left.label.localeCompare(right.label, 'ru');
+  });
 };
 
 export const lineageExportTemplateUrl = () => {

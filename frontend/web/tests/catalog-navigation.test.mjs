@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTypeUrl } from '../src/modules/catalog/assetTypes.ts';
 import { revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
-import { LINEAGE_EXPORT_TOKEN, businessLineageExport, lineageExportFileName, renderLineageExportHtml } from '../src/modules/catalog/lineageExport.ts';
+import { LINEAGE_EXPORT_TOKEN, businessLineageExport, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport } from '../src/modules/catalog/lineageExport.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
@@ -31,15 +31,19 @@ test('lineage html export writes the snapshot into one self-contained file', () 
     }));
 });
 
-test('business html export joins extraction sources to tables and drops loaders and storage', () => {
-    const node = (id, asset_type) => ({
-        id, asset_type, qualified_name: id, name: id, display_name: id,
+test('business html export keeps schemas, tables and views and drops sources, loaders and storage', () => {
+    const node = (id, asset_type, extra = {}) => ({
+        id, asset_type, qualified_name: id, name: id, display_name: id, ...extra,
     });
     const graph = businessLineageExport(
         [
             node('src', 'DATA_SOURCE'), node('ext', 'EXTRACTION_SOURCE'),
             node('store', 'STORAGE_LOCATION'), node('loader', 'PROCESS'),
-            node('table', 'TABLE'), node('view', 'VIEW'), node('other', 'DATA_SOURCE'),
+            node('table', 'TABLE', { database: 'dwh', schema_name: 'raw' }),
+            node('view', 'VIEW', { database: 'dwh', schema_name: 'mart' }),
+            node('other', 'DATA_SOURCE'),
+            node('otherTable', 'TABLE', { database: 'dwh', schema_name: 'other' }),
+            node('bare', 'TABLE'),
         ],
         [
             { id: 'e1', from_asset_id: 'src', to_asset_id: 'ext', relationship_type: 'EXTRACTS_TO' },
@@ -48,20 +52,94 @@ test('business html export joins extraction sources to tables and drops loaders 
             { id: 'e4', from_asset_id: 'loader', to_asset_id: 'table', relationship_type: 'WRITES_TO' },
             { id: 'e5', from_asset_id: 'view', to_asset_id: 'table', relationship_type: 'DERIVED_FROM' },
             { id: 'e6', from_asset_id: 'other', to_asset_id: 'ext', relationship_type: 'EXTRACTS_TO' },
+            { id: 'e7', from_asset_id: 'other', to_asset_id: 'otherTable', relationship_type: 'EXTRACTS_TO' },
+            { id: 'e8', from_asset_id: 'bare', to_asset_id: 'table', relationship_type: 'DERIVED_FROM' },
         ],
         [
             { asset_id: 'loader', qualified_name: 'process:loader' },
-            { asset_id: 'table', qualified_name: 'dwh.table' },
+            { asset_id: 'table', qualified_name: 'dwh.raw.table' },
         ],
         ['src'],
     );
-    assert.deepEqual(graph.nodes.map((item) => item.id).sort(), ['ext', 'src', 'table', 'view']);
+    const rawSchema = `schema:${JSON.stringify(['dwh', 'raw'])}`;
+    const martSchema = `schema:${JSON.stringify(['dwh', 'mart'])}`;
+    assert.deepEqual(
+        graph.nodes.map((item) => item.id).sort(),
+        [martSchema, rawSchema, 'schema:unspecified', 'bare', 'table', 'view'].sort(),
+    );
+    const schema = (id) => graph.nodes.find((item) => item.id === id);
+    assert.equal(schema(rawSchema).asset_type, 'SCHEMA');
+    assert.equal(schema(rawSchema).display_name, 'dwh.raw');
+    assert.equal(schema(rawSchema).kind, 'dwh');
+    assert.equal(schema(rawSchema).table_count, 1);
+    assert.equal(schema(martSchema).view_count, 1);
     const link = (from, to) => graph.edges.find((edge) => edge.from_asset_id === from && edge.to_asset_id === to);
-    assert.equal(link('src', 'ext').relationship_type, 'EXTRACTS_TO');
-    assert.equal(link('ext', 'table').relationship_type, 'EXTRACTS_TO');
+    assert.equal(link(rawSchema, 'table').relationship_type, 'CONTAINS');
+    assert.equal(link(martSchema, 'view').relationship_type, 'CONTAINS');
     assert.equal(link('view', 'table').relationship_type, 'DERIVED_FROM');
-    assert.equal(graph.edges.some((edge) => edge.from_asset_id === 'loader' || edge.to_asset_id === 'store' || edge.from_asset_id === 'other'), false);
+    assert.equal(link('schema:unspecified', 'bare').relationship_type, 'CONTAINS');
+    assert.equal(schema('schema:unspecified').display_name, 'Схема не указана');
+    assert.equal(schema('schema:unspecified').database ?? null, null);
+    assert.equal(graph.nodes.some((item) => ['src', 'ext', 'loader', 'store', 'other', 'otherTable'].includes(item.id)), false);
     assert.deepEqual(graph.unresolved_targets.map((item) => item.asset_id), ['table']);
+});
+
+test('selected schemas become virtual sources and ignore unrelated relations', () => {
+    const relation = (id, asset_type, database, schema_name) => ({
+        id, asset_type, qualified_name: `${database}.${schema_name}.${id}`,
+        name: id, display_name: id, database, schema_name,
+    });
+    const graph = schemaSelectionExport(
+        [
+            relation('rawTable', 'TABLE', 'dwh', 'raw'),
+            relation('rawView', 'VIEW', 'dwh', 'raw'),
+            relation('otherTable', 'TABLE', 'dwh', 'other'),
+            { id: 'dotted', asset_type: 'TABLE', qualified_name: 'dwh.raw.dotted', name: 'dotted', display_name: 'dotted' },
+            { id: 'src', asset_type: 'DATA_SOURCE', qualified_name: 'src', name: 'src', display_name: 'src' },
+            { id: 'loader', asset_type: 'PROCESS', qualified_name: 'loader', name: 'loader', display_name: 'loader' },
+        ],
+        [
+            { id: 'e1', from_asset_id: 'rawView', to_asset_id: 'rawTable', relationship_type: 'DERIVED_FROM' },
+            { id: 'e2', from_asset_id: 'src', to_asset_id: 'rawTable', relationship_type: 'EXTRACTS_TO' },
+            { id: 'e3', from_asset_id: 'loader', to_asset_id: 'otherTable', relationship_type: 'WRITES_TO' },
+        ],
+        [],
+        [{ database: 'dwh', schema: 'raw' }, { database: 'dwh', schema: 'empty' }],
+    );
+    const rawSchema = `schema:${JSON.stringify(['dwh', 'raw'])}`;
+    const emptySchema = `schema:${JSON.stringify(['dwh', 'empty'])}`;
+    assert.deepEqual(
+        graph.nodes.map((item) => item.id).sort(),
+        [rawSchema, emptySchema, 'rawTable', 'rawView'].sort(),
+    );
+    const link = (from, to) => graph.edges.find((edge) => edge.from_asset_id === from && edge.to_asset_id === to);
+    assert.equal(link(rawSchema, 'rawTable').relationship_type, 'CONTAINS');
+    assert.equal(link(rawSchema, 'rawView').relationship_type, 'CONTAINS');
+    assert.equal(link('rawView', 'rawTable').relationship_type, 'DERIVED_FROM');
+    assert.equal(graph.nodes.find((item) => item.id === emptySchema).table_count, 0);
+    assert.equal(graph.nodes.some((item) => ['otherTable', 'dotted', 'src', 'loader'].includes(item.id)), false);
+});
+
+test('html export lists tables and views under their explicit schema', () => {
+    const relation = (id, asset_type, database, schema_name, display_name = id) => ({
+        id, asset_type, qualified_name: `${database}.${schema_name}.${id}`,
+        name: id, display_name, database, schema_name,
+    });
+    const groups = schemaCatalog([
+        relation('b', 'VIEW', 'dwh', 'mart', 'beta'),
+        relation('a', 'TABLE', 'dwh', 'mart', 'alpha'),
+        relation('mv', 'MATERIALIZED_VIEW', 'dwh', 'mart', 'gamma'),
+        relation('raw', 'TABLE', 'dwh', 'raw'),
+        relation('guess', 'TABLE', '', '', 'dotted.but.unspecified'),
+        { id: 'src', asset_type: 'DATA_SOURCE', qualified_name: 'src', name: 'src', display_name: 'Источник' },
+        relation('loader', 'PROCESS', 'dwh', 'mart'),
+    ]);
+    assert.deepEqual(groups.map((group) => group.label), ['dwh.mart', 'dwh.raw', 'Схема не указана']);
+    assert.deepEqual(groups[0].tables.map((node) => node.display_name), ['alpha']);
+    assert.deepEqual(groups[0].views.map((node) => node.display_name), ['beta']);
+    assert.deepEqual(groups[0].materializedViews.map((node) => node.display_name), ['gamma']);
+    assert.deepEqual(groups[2].tables.map((node) => node.id), ['guess']);
+    assert.equal(groups.some((group) => group.tables.some((node) => node.id === 'src' || node.id === 'loader')), false);
 });
 
 test('lineage reveals the route-selected chip after layout without activating manual focus', () => {

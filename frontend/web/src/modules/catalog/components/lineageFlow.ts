@@ -10,6 +10,7 @@ export const revealOffset = (
 };
 
 export const TYPE_COLOR: Record<string, string> = {
+  SCHEMA: 'geekblue',
   DATA_SOURCE: 'purple',
   EXTRACTION_SOURCE: 'blue',
   STORAGE_LOCATION: 'gold',
@@ -21,6 +22,7 @@ export const TYPE_COLOR: Record<string, string> = {
 
 /** Accent / border colors shared by list chips and graph nodes. */
 export const TYPE_ACCENT: Record<string, string> = {
+  SCHEMA: '#2f54eb',
   DATA_SOURCE: '#722ed1',
   EXTRACTION_SOURCE: '#1677ff',
   STORAGE_LOCATION: '#d48806',
@@ -39,6 +41,7 @@ export const TYPE_WASH: Record<string, string> = {
 export const TYPE_FILL = TYPE_ACCENT;
 
 export const STAGE_ORDER = [
+  'SCHEMA',
   'DATA_SOURCE',
   'EXTRACTION_SOURCE',
   'STORAGE_LOCATION',
@@ -107,6 +110,9 @@ export const flowLabelFor = (
   leftQualifiedName?: string,
   rightQualifiedName?: string
 ): string => {
+  if (leftType === 'SCHEMA') {
+    return 'содержит';
+  }
   if (
     relationshipType === 'EXTRACTS_TO' &&
     leftType === 'DATA_SOURCE' &&

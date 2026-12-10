@@ -28,7 +28,13 @@
 }
 
 .lineage-universe-top__left,
-.lineage-universe-back {
+.lineage-universe-top__right {
+  pointer-events: none;
+}
+
+.lineage-universe-back,
+.lineage-universe-freshness,
+.lineage-universe-combobox {
   pointer-events: auto;
 }
 
@@ -91,7 +97,6 @@
 }
 
 .lineage-universe-top__right {
-  pointer-events: auto;
   display: flex;
   flex-direction: column;
   align-items: flex-end;

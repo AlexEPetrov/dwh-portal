@@ -8,7 +8,7 @@ import { ASSET_TYPE_LABELS } from '../assetTypes';
 import ExtractionLoadsPanel from './ExtractionLoadsPanel';
 import LineageGraph from './LineageGraph';
 import UnresolvedTargetsAlert from './UnresolvedTargetsAlert';
-import { businessLineageExport, lineageExportFileName, lineageExportTemplateUrl, mergeLineageGraphs, renderLineageExportHtml } from '../lineageExport';
+import { businessLineageExport, downloadLineageExport, mergeLineageGraphs } from '../lineageExport';
 import type { LineageExportPayload } from '../lineageSnapshot';
 import { useCatalogAsset, useCatalogLineage, useCatalogLineagePicker } from '../queries';
 
@@ -176,20 +176,7 @@ const LineageWorkspace = ({ assetId, embedded = false }: Props) => {
                       unresolved_targets: business.unresolved_targets,
                       collector_freshness: merged.collector_freshness,
                     };
-                    return fetch(lineageExportTemplateUrl()).then(async (response) => {
-                      const template = await response.text();
-                      if (!response.ok) throw new Error(template.trim() || 'Шаблон HTML-графа недоступен');
-                      return { template, payload };
-                    });
-                  })
-                  .then(({ template, payload }) => {
-                    const html = renderLineageExportHtml(template, payload);
-                    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-                    const link = document.createElement('a');
-                    link.href = url;
-                    link.download = lineageExportFileName(payload.title);
-                    link.click();
-                    URL.revokeObjectURL(url);
+                    return downloadLineageExport(payload);
                   })
                   .catch((error: unknown) => {
                     setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
