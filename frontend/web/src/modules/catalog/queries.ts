@@ -19,6 +19,8 @@ import {
 } from '@shared/api/generated';
 import type { CancelablePromise } from '@shared/api/generated/core/CancelablePromise';
 import { useQuery } from '@tanstack/react-query';
+import { useContext } from 'react';
+import { LineageSnapshotContext, snapshotGraph } from './lineageSnapshot';
 
 /** Consume Query's signal and cancel the generated transport, not just its observer. */
 async function requestWithSignal<T>(signal: AbortSignal, request: CancelablePromise<T>): Promise<T> {
@@ -105,14 +107,32 @@ export const useCatalogColumns = (assetId: string | undefined) => useQuery({
     },
 });
 
-export const useCatalogLineage = (assetId?: string, enabled = true) => useQuery<LineageResponse | LineageRootsResponse>({
-    ...lifecycle,
-    queryKey: catalogKeys.lineage(assetId),
-    enabled,
-    queryFn: ({ signal }) => assetId
-        ? requestWithSignal(signal, getAssetLineage({ assetId }))
-        : requestWithSignal(signal, listLineageRoots()),
-});
+export const useCatalogLineage = (assetId?: string, enabled = true) => {
+    const snapshot = useContext(LineageSnapshotContext);
+    const query = useQuery<LineageResponse | LineageRootsResponse>({
+        ...lifecycle,
+        queryKey: catalogKeys.lineage(assetId),
+        enabled: enabled && snapshot == null,
+        queryFn: ({ signal }) => assetId
+            ? requestWithSignal(signal, getAssetLineage({ assetId }))
+            : requestWithSignal(signal, listLineageRoots()),
+    });
+    if (!snapshot) {
+        return query;
+    }
+    return {
+        ...query,
+        data: snapshotGraph(snapshot),
+        error: null,
+        isError: false as const,
+        isPending: false as const,
+        isLoading: false as const,
+        isFetching: false as const,
+        isSuccess: true as const,
+        status: 'success' as const,
+        fetchStatus: 'idle' as const,
+    };
+};
 
 export const useCatalogChanges = (params: ListChangesData, enabled = true) => useQuery({
     ...lifecycle,

@@ -1,4 +1,4 @@
-import { ArrowLeftOutlined, ExportOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, DownloadOutlined, ExportOutlined } from '@ant-design/icons';
 import { FreshnessBar } from '@shared/ui/portal';
 import { Alert, Button, Select, Spin, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
@@ -7,6 +7,8 @@ import { ASSET_TYPE_LABELS } from '../assetTypes';
 import ExtractionLoadsPanel from './ExtractionLoadsPanel';
 import LineageGraph from './LineageGraph';
 import UnresolvedTargetsAlert from './UnresolvedTargetsAlert';
+import { lineageExportFileName, lineageExportTemplateUrl, renderLineageExportHtml } from '../lineageExport';
+import type { LineageExportPayload } from '../lineageSnapshot';
 import { useCatalogAsset, useCatalogLineage, useCatalogLineagePicker } from '../queries';
 
 const PICKER_DEBOUNCE_MS = 300;
@@ -25,6 +27,8 @@ const LineageWorkspace = ({ assetId, embedded = false }: Props) => {
   const [searchParams] = useSearchParams();
   const view = searchParams.get('view') === 'map' ? 'map' : 'list';
   const [searchText, setSearchText] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const searchTerm = searchText.trim();
   const searchReady = Boolean(searchTerm) && searchTerm === debouncedSearch;
@@ -134,6 +138,46 @@ const LineageWorkspace = ({ assetId, embedded = false }: Props) => {
           >
             Открыть в Universe
           </Button>
+          <Button
+            type="text"
+            icon={<DownloadOutlined />}
+            disabled={!lineage || lineage.nodes.length === 0}
+            loading={exporting}
+            onClick={() => {
+              if (!lineage) return;
+              const payload: LineageExportPayload = {
+                title: selectedAsset?.display_name || selectedAsset?.qualified_name || 'Lineage',
+                asset_id: assetId ?? null,
+                nodes: lineage.nodes,
+                edges: lineage.edges,
+                unresolved_targets: lineage.unresolved_targets,
+                collector_freshness: lineage.collector_freshness,
+              };
+              setExporting(true);
+              setExportError(null);
+              void fetch(lineageExportTemplateUrl())
+                .then(async (response) => {
+                  const template = await response.text();
+                  if (!response.ok) throw new Error(template.trim() || 'Шаблон HTML-графа недоступен');
+                  return template;
+                })
+                .then((template) => {
+                  const html = renderLineageExportHtml(template, payload);
+                  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+                  const link = document.createElement('a');
+                  link.href = url;
+                  link.download = lineageExportFileName(payload.title);
+                  link.click();
+                  URL.revokeObjectURL(url);
+                })
+                .catch((error: unknown) => {
+                  setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
+                })
+                .finally(() => setExporting(false));
+            }}
+          >
+            Скачать HTML-граф
+          </Button>
       </div>
       {lineage ? (
         <details className="lineage-page__details">
@@ -156,6 +200,7 @@ const LineageWorkspace = ({ assetId, embedded = false }: Props) => {
       {assetId && lineage?.unresolved_targets.length ? (
         <UnresolvedTargetsAlert key={assetId} targets={lineage.unresolved_targets} />
       ) : null}
+      {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {lineageQuery.isError ? (
           <Alert type="error" showIcon message="Не удалось загрузить lineage" description={lineageQuery.error.message} />

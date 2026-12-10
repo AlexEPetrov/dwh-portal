@@ -1,9 +1,10 @@
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig } from 'vite';
+import { lineageExportPlugin } from './scripts/lineage-export-plugin';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), lineageExportPlugin()],
   resolve: {
     dedupe: ['react', 'react-dom', 'antd', 'ag-grid-community', 'ag-grid-react', '@rjsf/utils'],
     alias: {

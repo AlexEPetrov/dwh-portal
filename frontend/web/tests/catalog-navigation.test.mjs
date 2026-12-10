@@ -3,10 +3,33 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTypeUrl } from '../src/modules/catalog/assetTypes.ts';
 import { revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
+import { LINEAGE_EXPORT_TOKEN, lineageExportFileName, renderLineageExportHtml } from '../src/modules/catalog/lineageExport.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
 import { matchingResultsOption, overviewSearchParams, overviewSearchUrl } from '../src/modules/catalog/search.ts';
+
+test('lineage html export writes the snapshot into one self-contained file', () => {
+    const template = `<script>window.__LINEAGE_EXPORT__ = "${LINEAGE_EXPORT_TOKEN}";</script>`;
+    const html = renderLineageExportHtml(template, {
+        title: 'Brent <table>',
+        asset_id: 'a',
+        nodes: [{
+            id: 'a', asset_type: 'TABLE', qualified_name: 'dwh.mart.brent',
+            name: 'brent', display_name: 'a<b',
+        }],
+        edges: [],
+        unresolved_targets: [],
+        collector_freshness: [],
+    });
+    assert.equal(html.includes(LINEAGE_EXPORT_TOKEN), false);
+    assert.ok(html.includes('\\u003c'));
+    assert.equal(html.includes('a<b'), false);
+    assert.equal(lineageExportFileName('Brent <table>'), 'Brent-table.html');
+    assert.throws(() => renderLineageExportHtml('<html></html>', {
+        title: 'x', asset_id: null, nodes: [], edges: [], unresolved_targets: [], collector_freshness: [],
+    }));
+});
 
 test('lineage reveals the route-selected chip after layout without activating manual focus', () => {
     const source = readFileSync(new URL('../src/modules/catalog/components/LineageListView.tsx', import.meta.url), 'utf8');
