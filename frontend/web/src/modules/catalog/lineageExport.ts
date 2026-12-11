@@ -18,20 +18,56 @@ export const withNodeDescription = (node: LineageNode, description?: string | nu
   return Object.assign({}, node, { description: text });
 };
 
-const objectKeysFrom = (raw: string): string[] =>
-  new URLSearchParams(raw.replace(/^\?/, '').replace(/^#/, ''))
-    .getAll('object')
-    .map((value) => value.trim())
-    .filter(Boolean);
+const decodeOnce = (value: string) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
 
-/** Every `object` value. Repeated parameters are one link's panorama list. */
+/** A plain name, a JSON array of names, or `{"object":[...]}`. */
+const expandObjectValue = (value: string): string[] => {
+  const text = value.trim();
+  if (!text) return [];
+  if (text.startsWith('[') || text.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.flatMap((item) => (typeof item === 'string' ? expandObjectValue(item) : []));
+      }
+      if (parsed && typeof parsed === 'object' && 'object' in parsed) {
+        const listed = (parsed as { object?: unknown }).object;
+        if (typeof listed === 'string') return expandObjectValue(listed);
+        if (Array.isArray(listed)) {
+          return listed.flatMap((item) => (typeof item === 'string' ? expandObjectValue(item) : []));
+        }
+      }
+    } catch {
+      return [text];
+    }
+  }
+  return [text];
+};
+
+const objectKeysFrom = (raw: string): string[] => {
+  const params = new URLSearchParams(raw.replace(/^\?/, '').replace(/^#/, ''));
+  return [...params.getAll('object'), ...params.getAll('object[]')].flatMap(expandObjectValue);
+};
+
+const readObjectKeys = (raw: string): string[] => {
+  const text = decodeOnce(raw.replace(/^\?/, '').replace(/^#/, '').trim());
+  if (!text || text.startsWith('/')) return [];
+  if (text.startsWith('[') || text.startsWith('{')) return expandObjectValue(text);
+  if (text.includes('=')) return objectKeysFrom(text);
+  return [text];
+};
+
+/** Every `object` value. Repeated parameters, `object[]`, or a JSON array are one link's list. */
 export const exportObjectKeys = (search: string, hash: string): string[] => {
-  const fromQuery = objectKeysFrom(search);
+  const fromQuery = readObjectKeys(search);
   if (fromQuery.length) return fromQuery;
-  const rawHash = hash.replace(/^#/, '').trim();
-  if (!rawHash || rawHash.startsWith('/')) return [];
-  if (rawHash.includes('=')) return objectKeysFrom(rawHash);
-  return [rawHash];
+  return readObjectKeys(hash);
 };
 
 /** `?object=` or `#object=` from a page that links to this file. A bare hash is the same key. */
@@ -83,7 +119,7 @@ export const exportOpenPlan = (
   const resolved = keys.map((key) => ({ key, node: findExportNode(nodes, key) }));
   const missing = resolved.filter((item) => !item.node).map((item) => item.key);
   const found = resolved.flatMap((item) => (item.node ? [item.node] : []));
-  if (found.length <= 1) {
+  if (keys.length <= 1) {
     return {
       path: exportOpenPath(nodes, found[0]?.id ?? keys[0] ?? null),
       panoramaMemberIds: null,
@@ -94,18 +130,13 @@ export const exportOpenPlan = (
   const namedSchema = found.find((node) => node.asset_type === 'SCHEMA');
   const ownerId = namedSchema?.id
     ?? (relations[0] ? schemaUniverseFocus(nodes, edges, relations[0].id) : null);
-  if (!relations.length || !ownerId) {
-    const fallback = namedSchema ?? found[0];
-    const id = encodeURIComponent(fallback.id);
-    return {
-      path: fallback.asset_type === 'SCHEMA' ? `/lineage/universe/${id}` : `/lineage/${id}`,
-      panoramaMemberIds: null,
-      missing,
-    };
+  const memberIds = relations.map((node) => node.id);
+  if (!ownerId) {
+    return { path: '/lineage/universe', panoramaMemberIds: memberIds, missing };
   }
   return {
     path: `/lineage/universe/${encodeURIComponent(ownerId)}`,
-    panoramaMemberIds: relations.map((node) => node.id),
+    panoramaMemberIds: memberIds,
     missing,
   };
 };
@@ -493,6 +524,55 @@ export const schemaUniverseSlice = (
       const ownerId = schemaOwnerId(upstream, nodes, edges, byId);
       if (ownerId) kept.add(ownerId);
     }
+  }
+  const keptNodes = nodes.filter((node) => kept.has(node.id));
+  const ids = new Set(keptNodes.map((node) => node.id));
+  return {
+    nodes: keptNodes,
+    edges: edges.filter((edge) => ids.has(edge.from_asset_id) && ids.has(edge.to_asset_id)),
+  };
+};
+
+/**
+ * Selected object, everything joined to it by a flow edge, and the schema of each.
+ * Sibling tables that only share a schema stay out.
+ */
+export const connectedLineage = (
+  nodes: readonly LineageNode[],
+  edges: readonly LineageEdge[],
+  assetId: string | null,
+) => {
+  const empty = { nodes: [] as LineageNode[], edges: [] as LineageEdge[] };
+  if (!assetId) return empty;
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  if (!byId.has(assetId)) return empty;
+  const neighbors = new Map<string, string[]>();
+  const link = (from: string, to: string) => {
+    const list = neighbors.get(from) ?? [];
+    list.push(to);
+    neighbors.set(from, list);
+  };
+  for (const edge of edges) {
+    if (edge.relationship_type === 'CONTAINS') continue;
+    if (!byId.has(edge.from_asset_id) || !byId.has(edge.to_asset_id)) continue;
+    link(edge.from_asset_id, edge.to_asset_id);
+    link(edge.to_asset_id, edge.from_asset_id);
+  }
+  const kept = new Set<string>();
+  const queue = [assetId];
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || kept.has(current)) continue;
+    kept.add(current);
+    for (const next of neighbors.get(current) ?? []) {
+      if (!kept.has(next)) queue.push(next);
+    }
+  }
+  for (const id of [...kept]) {
+    const node = byId.get(id);
+    if (!node) continue;
+    const ownerId = schemaOwnerId(node, nodes, edges, byId);
+    if (ownerId) kept.add(ownerId);
   }
   const keptNodes = nodes.filter((node) => kept.has(node.id));
   const ids = new Set(keptNodes.map((node) => node.id));

@@ -12,10 +12,12 @@ type Props = {
   assetId?: string;
   focused: boolean;
   description?: string | null;
+  /** Portal object card. The HTML explorer is already that view. */
+  showCard?: boolean;
   onFocusNode: (assetId: string) => void;
 };
 
-const LineageInspector = ({ nodes, edges, assetId, focused, description, onFocusNode }: Props) => {
+const LineageInspector = ({ nodes, edges, assetId, focused, description, showCard = true, onFocusNode }: Props) => {
   const navigate = useNavigate();
   const node = nodes.find((item) => item.id === assetId);
   const connections = useMemo(
@@ -43,7 +45,9 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, onFocus
             <Typography.Text type="danger">Объект не найден в каталоге</Typography.Text>
           ) : (
             <Space wrap size={4}>
-              <Button size="small" icon={<ExportOutlined />} onClick={() => navigate(`/objects/${node.id}`)}>Карточка</Button>
+              {showCard ? (
+                <Button size="small" icon={<ExportOutlined />} onClick={() => navigate(`/objects/${node.id}`)}>Карточка</Button>
+              ) : null}
               <Button size="small" icon={<ExperimentOutlined />} onClick={() => navigate(`/lineage/universe/${node.id}`)}>Панорама</Button>
             </Space>
           )}

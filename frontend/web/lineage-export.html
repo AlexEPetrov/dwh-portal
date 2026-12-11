@@ -19,7 +19,21 @@
       .lineage-export-tree-page__head { flex: 0 0 auto; padding: 16px 20px 8px; }
       .lineage-export-tree-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 20px; }
       .lineage-export-tree { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #fff; color: #0f172a; }
-      .lineage-export-tree--embedded { flex: 0 0 380px; width: 380px; border-right: 1px solid rgba(0, 0, 0, 0.06); }
+      .lineage-export-tree--embedded { flex: 0 0 320px; width: 320px; border-right: 1px solid rgba(0, 0, 0, 0.06); }
+      .lineage-export-explorer { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+      .lineage-export-explorer__bar {
+        flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
+        gap: 12px; padding: 8px 16px; border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+      }
+      .lineage-export-inspector {
+        flex: 0 0 340px; width: 340px; min-width: 0; min-height: 0; overflow: auto;
+        border-right: 1px solid rgba(0, 0, 0, 0.06);
+      }
+      .lineage-export-inspector .lineage-inspector { border-inline-start: 0; height: 100%; box-sizing: border-box; }
+      .lineage-export-graph { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+      .lineage-export-graph .lineage-map-pane { width: 100%; height: 100%; }
+      [data-theme='dark'] .lineage-export-explorer__bar,
+      [data-theme='dark'] .lineage-export-inspector { border-color: #1f2937; }
       .lineage-export-tree__row { display: inline-flex; align-items: baseline; gap: 8px; }
       .lineage-export-tree__open { border: 0; background: none; color: #1677ff; cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
       [data-theme='dark'] .lineage-export-tree-page,

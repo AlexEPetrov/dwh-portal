@@ -1,20 +1,18 @@
 import { ThemeModeProvider } from '@asset-management/app-shell/theme';
 import type { LineageExportPayload } from '@modules/catalog/lineageSnapshot';
 import { ExportPanoramaContext, LineageSnapshotContext } from '@modules/catalog/lineageSnapshot';
-import { ASSET_TYPE_LABELS } from '@modules/catalog/assetTypes';
-import { exportOpenPlan, schemaCatalog, type SchemaCatalogGroup } from '@modules/catalog/lineageExport';
-import LineageGraph from '@modules/catalog/components/LineageGraph';
-import { inspectorConnections } from '@modules/catalog/components/lineageInspector';
+import { connectedLineage, exportOpenPlan, nodeDescription, schemaCatalog, schemaUniverseFocus, type SchemaCatalogGroup } from '@modules/catalog/lineageExport';
+import LineageInspector from '@modules/catalog/components/LineageInspector';
+import LineageMapView from '@modules/catalog/components/LineageMapView';
 import UnresolvedTargetsAlert from '@modules/catalog/components/UnresolvedTargetsAlert';
 import LineageUniversePage from '@modules/catalog/pages/LineageUniversePage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ArrowLeftOutlined } from '@ant-design/icons';
-import { Button, ConfigProvider, Input, Tree, Typography } from 'antd';
+import { Button, ConfigProvider, Empty, Input, Tree, Typography } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import ruRU from 'antd/locale/ru_RU';
 import { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { MemoryRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 
 declare global {
   interface Window {
@@ -37,8 +35,6 @@ const showMessage = (text: string) => {
   message.textContent = text;
   root.replaceChildren(message);
 };
-
-type ExportView = 'list' | 'map';
 
 const schemaNodeId = (group: SchemaCatalogGroup) =>
   group.key ? `schema:${group.key}` : 'schema:unspecified';
@@ -120,7 +116,7 @@ const ExportSchemaTree = ({
           Схемы и таблицы
         </Typography.Title>
         <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-          Схема раскрывается. «Панорама» открывает её поток. Таблица или представление открывает связи.
+          «Панорама» открывает поток схемы. Таблица или представление открывает инспектор и граф его связей.
         </Typography.Paragraph>
         <Input
           allowClear
@@ -150,124 +146,72 @@ const ExportSchemaTree = ({
   );
 };
 
-const ExportLineageScreen = () => {
+const ExportExplorer = () => {
   const snapshot = useMemo(() => window.__LINEAGE_EXPORT__, []);
   const { assetId } = useParams<{ assetId?: string }>();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const [activeFocusId, setActiveFocusId] = useState<string | null>(assetId ?? null);
-  const [focusRequest, setFocusRequest] = useState<{ id: string; seq: number } | null>(
-    assetId ? { id: assetId, seq: 0 } : null,
-  );
-  if (!isPayload(snapshot)) {
-    return null;
-  }
-  const selectedId = assetId ?? undefined;
-  const view: ExportView = searchParams.get('view') === 'map' ? 'map' : 'list';
-  const activeId = activeFocusId ?? selectedId;
-  const openAsset = (id: string) => {
-    setActiveFocusId(id);
-    setFocusRequest((current) => ({ id, seq: (current?.seq ?? 0) + 1 }));
-    navigate(`/lineage/${id}?view=${view}`);
+  if (!isPayload(snapshot)) return null;
+  const selectedId = assetId && snapshot.nodes.some((node) => node.id === assetId) ? assetId : undefined;
+  const openAsset = (id: string) => navigate(`/lineage/${id}`);
+  const openPanorama = () => {
+    const schemaId = selectedId
+      ? schemaUniverseFocus(snapshot.nodes, snapshot.edges, selectedId) ?? selectedId
+      : null;
+    navigate(schemaId ? `/lineage/universe/${schemaId}` : '/lineage/universe');
   };
-  if (!selectedId) {
-    return (
-      <ExportSchemaTree
-        onOpenAsset={openAsset}
-        onOpenSchema={(id) => navigate(`/lineage/universe/${id}`)}
-      />
-    );
-  }
+  const graph = connectedLineage(snapshot.nodes, snapshot.edges, selectedId ?? null);
+  const inspected = snapshot.nodes.find((node) => node.id === selectedId);
   return (
-    <div className="lineage-page" style={{ height: '100%' }}>
+    <div className="lineage-export-explorer">
+      <header className="lineage-export-explorer__bar">
+        <Typography.Text strong>Проводник</Typography.Text>
+        <Button size="small" onClick={openPanorama}>Панорама</Button>
+      </header>
       {snapshot.unresolved_targets.length ? (
-        <UnresolvedTargetsAlert key={selectedId} targets={snapshot.unresolved_targets} />
+        <UnresolvedTargetsAlert key={selectedId ?? 'explorer'} targets={snapshot.unresolved_targets} />
       ) : null}
       <div className="lineage-export-body">
         <ExportSchemaTree
           embedded
-          selectedId={activeId}
+          selectedId={selectedId}
           onOpenAsset={openAsset}
           onOpenSchema={(id) => navigate(`/lineage/universe/${id}`)}
         />
-        <div className="lineage-export-graph">
-          <LineageGraph
+        <div className="lineage-export-inspector">
+          <LineageInspector
             nodes={snapshot.nodes}
             edges={snapshot.edges}
-            selectedAssetId={selectedId}
-            requestedFocus={focusRequest}
-            onFocusChange={(id) => {
-              if (id) setActiveFocusId(id);
-            }}
-            fillHeight
-            showMap={false}
+            assetId={selectedId}
+            focused={Boolean(selectedId)}
+            description={nodeDescription(inspected)}
+            showCard={false}
+            onFocusNode={openAsset}
           />
+        </div>
+        <div className="lineage-export-graph">
+          {selectedId ? (
+            <div className="lineage-map-pane is-fill">
+              <LineageMapView
+                nodes={graph.nodes}
+                edges={graph.edges}
+                selectedAssetId={selectedId}
+                inspectorAssetId={selectedId}
+                focusId={selectedId}
+                onFocusNode={openAsset}
+              />
+            </div>
+          ) : (
+            <Empty description="Выберите таблицу или представление. Граф покажет только связанные с ним объекты." />
+          )}
         </div>
       </div>
     </div>
   );
 };
 
-const ExportObjectPage = () => {
-  const snapshot = useMemo(() => window.__LINEAGE_EXPORT__, []);
+const ExportObjectRedirect = () => {
   const { assetId = '' } = useParams<{ assetId: string }>();
-  const navigate = useNavigate();
-  if (!isPayload(snapshot)) {
-    return null;
-  }
-  const node = snapshot.nodes.find((item) => item.id === assetId);
-  const connections = inspectorConnections(assetId, snapshot.nodes, snapshot.edges);
-  return (
-    <div className="lineage-export-object">
-      <div className="lineage-export-object__nav">
-        <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/lineage')}>
-          К дереву схем
-        </Button>
-      </div>
-      {node ? (
-        <>
-          <Typography.Title level={2}>{node.display_name}</Typography.Title>
-          <Typography.Paragraph type="secondary">
-            {ASSET_TYPE_LABELS[node.asset_type] ?? node.asset_type}
-          </Typography.Paragraph>
-          <Typography.Paragraph copyable>{node.qualified_name}</Typography.Paragraph>
-          {node.database || node.schema_name ? (
-            <Typography.Paragraph>
-              {[node.database, node.schema_name].filter(Boolean).join('.')}
-            </Typography.Paragraph>
-          ) : null}
-          {node.unresolved ? (
-            <Typography.Text type="danger">Объект не найден в каталоге</Typography.Text>
-          ) : null}
-          {(['incoming', 'outgoing'] as const).map((direction) => (
-            <section key={direction}>
-              <Typography.Title level={5}>
-                {direction === 'incoming' ? 'Данные поступают от' : 'Данные передаются в'}
-                {' · '}
-                {connections[direction].length}
-              </Typography.Title>
-              <ul>
-                {connections[direction].map(({ node: neighbour }) => (
-                  <li key={neighbour.id} className="lineage-export-catalog__row">
-                    <Button
-                      type="link"
-                      disabled={neighbour.unresolved}
-                      style={{ padding: 0, height: 'auto' }}
-                      onClick={() => navigate(`/lineage/${neighbour.id}`)}
-                    >
-                      {neighbour.display_name}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </>
-      ) : (
-        <Typography.Paragraph>Этого объекта нет в скачанном фрагменте.</Typography.Paragraph>
-      )}
-    </div>
-  );
+  return <Navigate to={`/lineage/${assetId}`} replace />;
 };
 
 const ExportUniverseFrame = () => (
@@ -297,11 +241,11 @@ if (!isPayload(payload)) {
                 </p>
               ) : null}
               <Routes>
-                <Route path="/lineage" element={<ExportLineageScreen />} />
+                <Route path="/lineage" element={<ExportExplorer />} />
                 <Route path="/lineage/universe" element={<ExportUniverseFrame />} />
                 <Route path="/lineage/universe/:assetId" element={<ExportUniverseFrame />} />
-                <Route path="/lineage/:assetId" element={<ExportLineageScreen />} />
-                <Route path="/objects/:assetId" element={<ExportObjectPage />} />
+                <Route path="/lineage/:assetId" element={<ExportExplorer />} />
+                <Route path="/objects/:assetId" element={<ExportObjectRedirect />} />
               </Routes>
             </MemoryRouter>
           </ConfigProvider>

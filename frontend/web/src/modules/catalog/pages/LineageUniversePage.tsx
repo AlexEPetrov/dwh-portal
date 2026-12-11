@@ -19,7 +19,7 @@ import LineageUniverseScene, {
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
 import '../components/lineageUniverse.css';
 import { schemaUniverseFocus, schemaUniverseSlice } from '../lineageExport';
-import { ExportPanoramaContext } from '../lineageSnapshot';
+import { ExportPanoramaContext, LineageSnapshotContext } from '../lineageSnapshot';
 import { useCatalogLineage } from '../queries';
 
 type LocationState = {
@@ -91,6 +91,7 @@ const LineageUniversePage = () => {
   const schemaCatalogMode = nodes.some((node) => node.asset_type === 'SCHEMA')
     && !nodes.some((node) => node.asset_type === 'DATA_SOURCE');
   const panoramaMembers = useContext(ExportPanoramaContext);
+  const exportSnapshot = useContext(LineageSnapshotContext);
   const openedSchemaId = useMemo(
     () => (schemaCatalogMode ? schemaUniverseFocus(nodes, edges, assetId ?? null) : null),
     [schemaCatalogMode, nodes, edges, assetId],
@@ -378,6 +379,15 @@ const LineageUniversePage = () => {
           >
             {assetId ? 'К панораме' : schemaCatalogMode ? 'К дереву схем' : 'Назад к Lineage'}
           </Button>
+          {exportSnapshot ? (
+            <Button
+              type="text"
+              className="lineage-universe-back"
+              onClick={() => navigate('/lineage')}
+            >
+              Проводник
+            </Button>
+          ) : null}
           <div>
             <Typography.Text className="lineage-universe-kicker">ПАНОРАМА</Typography.Text>
             <Typography.Title level={3} className="lineage-universe-title">
