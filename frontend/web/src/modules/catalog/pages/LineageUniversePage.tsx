@@ -1,7 +1,6 @@
 import { AimOutlined, ArrowLeftOutlined, SearchOutlined } from '@ant-design/icons';
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
-import { FreshnessBar } from '@shared/ui/portal';
-import { Alert, Button, Empty, Input, Popover, Spin, Typography } from 'antd';
+import { Alert, Button, Empty, Input, Spin, Typography } from 'antd';
 import {
   useCallback,
   useContext,
@@ -19,8 +18,10 @@ import LineageUniverseScene, {
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
 import '../components/lineageUniverse.css';
 import { schemaUniverseFocus, schemaUniverseSlice } from '../lineageExport';
-import { ExportPanoramaContext, LineageSnapshotContext } from '../lineageSnapshot';
-import { useCatalogLineage } from '../queries';
+import { ExportPanoramaContext } from '../lineageSnapshot';
+import { lineagePaths } from '../lineagePaths';
+import { useCatalogLineage, useCatalogSchemaPanorama } from '../queries';
+import { ruAssetLabel } from '../ruLabels';
 
 type LocationState = {
   fromRing?: UniverseOrigin;
@@ -82,16 +83,17 @@ const LineageUniversePage = () => {
   const { assetId } = useParams<{ assetId?: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const lineageQuery = useCatalogLineage(assetId);
+  // A schema, table or view opens the schema panorama; a source opens its own chain.
+  const panorama = useCatalogSchemaPanorama();
+  const inPanorama = Boolean(assetId) && Boolean(panorama.data?.nodes.some((node) => node.id === assetId));
+  const ownLineage = useCatalogLineage(assetId, Boolean(assetId) && !panorama.isPending && !inPanorama);
+  const lineageQuery = inPanorama ? panorama : ownLineage;
   const payload = lineageQuery.isError ? undefined : lineageQuery.data;
-  const freshness = payload?.collector_freshness ?? [];
-  const freshnessNotices = freshness.filter((item) => item.status !== 'SUCCESS').length;
   const nodes = payload?.nodes ?? EMPTY_NODES;
   const edges = payload?.edges ?? EMPTY_EDGES;
-  const schemaCatalogMode = nodes.some((node) => node.asset_type === 'SCHEMA')
-    && !nodes.some((node) => node.asset_type === 'DATA_SOURCE');
+  // Schemas only: the panorama of one schema, or an exported file's ring of schemas.
+  const schemaCatalogMode = inPanorama;
   const panoramaMembers = useContext(ExportPanoramaContext);
-  const exportSnapshot = useContext(LineageSnapshotContext);
   const openedSchemaId = useMemo(
     () => (schemaCatalogMode ? schemaUniverseFocus(nodes, edges, assetId ?? null) : null),
     [schemaCatalogMode, nodes, edges, assetId],
@@ -102,9 +104,7 @@ const LineageUniversePage = () => {
     ? (openedSchemaId
       ? nodes.find((node) => node.id === openedSchemaId)?.display_name || 'Схема'
       : 'Каталог схем')
-    : assetId
-      ? nodes.find((node) => node.id === assetId)?.display_name || 'Панорама'
-      : 'Каталог источников';
+    : nodes.find((node) => node.id === assetId)?.display_name || 'Панорама';
   const loading = lineageQuery.isPending;
   const error = lineageQuery.isError ? 'Не удалось загрузить панораму' : null;
   const [query, setQuery] = useState('');
@@ -114,12 +114,8 @@ const LineageUniversePage = () => {
   const filterQuery = deferredRaw.length > 1 ? deferredRaw.toLowerCase() : '';
   const [focusAssetId, setFocusAssetId] = useState<string | null>(null);
   const [kindFilter, setKindFilter] = useState<string | null>(null);
-  /** Pointer/keyboard inside the right rail — freeze parade; after a beat → full catalog. */
-  const [listEngaged, setListEngaged] = useState(false);
-  const [catalogHold, setCatalogHold] = useState(false);
-  const listEngagedRef = useRef(false);
-  /** Stable front-of-camera ids from the scene (roots idle parade). */
-  const [paradeIds, setParadeIds] = useState<string[]>([]);
+  /** Pointer/keyboard inside the results list (kept for hover bookkeeping). */
+  const [, setListEngaged] = useState(false);
   const sceneApiRef = useRef<UniverseSceneControls | null>(null);
   const resultsListRef = useRef<HTMLUListElement>(null);
   const [enterOrigin, setEnterOrigin] = useState<UniverseOrigin | null>(() => {
@@ -143,7 +139,6 @@ const LineageUniversePage = () => {
 
   useEffect(() => {
     setFocusAssetId(null);
-    setParadeIds([]);
   }, [assetId]);
 
   const hasKinds = useMemo(
@@ -188,69 +183,19 @@ const LineageUniversePage = () => {
     );
   }, [universeBase.edges, filteredNodes, filterQuery, kindFilter]);
 
-  /**
-   * List modes (compatible, priority order):
-   * 1. search (2+ chars) — filtered hits
-   * 2. catalog — chain mode, or dwell on the rail (~350ms)
-   * 3. parade — idle roots spin: nuclei in front of the camera
-   * Hovering the rail freezes parade immediately so rows stay clickable.
-   */
-  const listMode: 'search' | 'catalog' | 'parade' = filterQuery
-    ? 'search'
-    : mode === 'chain' || catalogHold
-      ? 'catalog'
-      : 'parade';
+  /** Search results while typing, otherwise the whole catalogue. */
+  const listMode: 'search' | 'catalog' = filterQuery ? 'search' : 'catalog';
 
-  useEffect(() => {
-    listEngagedRef.current = listEngaged;
-    if (!listEngaged || filterQuery || mode !== 'roots') {
-      setCatalogHold(mode === 'chain');
-      return;
-    }
-    const timer = window.setTimeout(() => setCatalogHold(true), 350);
-    return () => window.clearTimeout(timer);
-  }, [listEngaged, filterQuery, mode]);
-
-  const displayNodes = useMemo(() => {
-    if (listMode !== 'parade') {
-      return filteredNodes;
-    }
-    if (!paradeIds.length) {
-      return [];
-    }
-    const byId = new Map(filteredNodes.map((node) => [node.id, node]));
-    return paradeIds
-      .map((id) => byId.get(id))
-      .filter((node): node is LineageNode => Boolean(node));
-  }, [listMode, filteredNodes, paradeIds]);
-
-  const onFrontParade = useCallback(
-    (ids: string[]) => {
-      if (mode !== 'roots') {
-        return;
-      }
-      // Freeze while the pointer is on the rail (or search owns the list).
-      if (listEngagedRef.current || filterQuery) {
-        return;
-      }
-      setParadeIds(ids);
-    },
-    [mode, filterQuery]
-  );
+  const displayNodes = filteredNodes;
 
   useEffect(() => {
     if (!focusAssetId) {
       return;
     }
-    const pool = listMode === 'parade' ? displayNodes : filteredNodes;
-    if (!pool.some((node) => node.id === focusAssetId)) {
-      // Parade churn must not yank focus; only search/catalog realign.
-      if (listMode === 'parade') {
-        return;
-      }
-      setFocusAssetId(pool[0]?.id ?? null);
+    if (!filteredNodes.some((node) => node.id === focusAssetId)) {
+      setFocusAssetId(filteredNodes[0]?.id ?? null);
     }
-  }, [filteredNodes, displayNodes, focusAssetId, listMode]);
+  }, [filteredNodes, focusAssetId]);
 
   // 2+ chars: focus first search hit.
   useEffect(() => {
@@ -290,12 +235,12 @@ const LineageUniversePage = () => {
   const onSelect = useCallback(
     (id: string, origin?: UniverseOrigin) => {
       if (mode === 'roots') {
-        navigate(`/lineage/universe/${id}`, {
+        navigate(lineagePaths.panorama(id), {
           state: origin ? { fromRing: origin } : null,
         });
         return;
       }
-      navigate(`/lineage/${id}`);
+      navigate(lineagePaths.explorer(id));
     },
     [mode, navigate]
   );
@@ -347,8 +292,6 @@ const LineageUniversePage = () => {
     setFocusAssetId(null);
     setKindFilter(null);
     setListEngaged(false);
-    setCatalogHold(false);
-    setParadeIds([]);
   }, []);
 
   const onFilterKind = useCallback((kind: string) => {
@@ -373,17 +316,17 @@ const LineageUniversePage = () => {
             type="text"
             icon={<ArrowLeftOutlined />}
             className="lineage-universe-back"
-            onClick={() =>
-              navigate(assetId ? `/lineage/universe` : '/lineage')
-            }
+            onClick={() => navigate(lineagePaths.overview)}
           >
-            {assetId ? 'К панораме' : schemaCatalogMode ? 'К дереву схем' : 'Назад к Lineage'}
+            К обзору
           </Button>
-          {exportSnapshot ? (
+          {assetId || schemaCatalogMode ? (
             <Button
               type="text"
               className="lineage-universe-back"
-              onClick={() => navigate('/lineage')}
+              onClick={() => navigate(lineagePaths.explorer(
+                assetId && nodes.find((node) => node.id === assetId)?.asset_type !== 'SCHEMA' ? assetId : undefined,
+              ))}
             >
               Проводник
             </Button>
@@ -393,29 +336,6 @@ const LineageUniversePage = () => {
             <Typography.Title level={3} className="lineage-universe-title">
               {title}
             </Typography.Title>
-            {payload ? (
-              <Popover
-                title="Актуальность метаданных"
-                trigger="click"
-                placement="bottomLeft"
-                content={
-                  <div className="lineage-universe-freshness-details">
-                    <Typography.Paragraph type="secondary">
-                      Статусы относятся к снимкам каталога, а не к свежести самих данных или успешности загрузок.
-                    </Typography.Paragraph>
-                    <FreshnessBar items={freshness} />
-                  </div>
-                }
-              >
-                <Button type="text" size="small" className="lineage-universe-freshness">
-                  Метаданные · {freshness.length
-                    ? freshnessNotices
-                      ? `требуют внимания: ${freshnessNotices}`
-                      : 'обновлены'
-                    : 'нет снимков'}
-                </Button>
-              </Popover>
-            ) : null}
           </div>
         </div>
         <div className="lineage-universe-top__right">
@@ -434,7 +354,7 @@ const LineageUniversePage = () => {
                 className="lineage-universe-search"
                 placeholder={
                   mode === 'roots'
-                    ? (schemaCatalogMode ? 'Поиск схемы…' : 'Поиск источника…')
+                    ? (schemaCatalogMode ? 'Поиск схемы…' : 'Поиск источника или схемы…')
                     : 'Фильтр объектов в потоке…'
                 }
                 value={query}
@@ -456,22 +376,12 @@ const LineageUniversePage = () => {
               >
                 <div className="lineage-universe-dropdown__meta">
                   <Typography.Text className="lineage-universe-search-count">
-                    {listMode === 'parade'
-                      ? displayNodes.length
-                        ? `Перед камерой · ${displayNodes.length}`
-                        : 'Перед камерой · вращайте спираль'
-                      : isLetterJump
-                        ? `К букве «${deferredRaw.toLocaleUpperCase()}» · ${nodes.length} объектов`
-                        : filterQuery || kindFilter
-                          ? `${filteredNodes.length} из ${nodes.length}`
-                          : `${nodes.length} объектов`}
-                    {listMode === 'search'
-                      ? ' · поиск'
-                      : listMode === 'parade'
-                        ? ' · parade'
-                        : ' · каталог'}
-                    {' · F — подлететь'}
-                    {mode === 'roots' ? ' · Enter — открыть' : null}
+                    {isLetterJump
+                      ? `К букве «${deferredRaw.toLocaleUpperCase()}» · ${nodes.length} объектов`
+                      : filterQuery || kindFilter
+                        ? `${filteredNodes.length} из ${nodes.length}`
+                        : `${filteredNodes.length} объектов`}
+                    {listMode === 'search' ? ' · поиск' : ' · каталог'}
                   </Typography.Text>
                   {kindFilter ? (
                     <button
@@ -479,7 +389,7 @@ const LineageUniversePage = () => {
                       className="lineage-universe-kind-chip"
                       onClick={() => setKindFilter(null)}
                     >
-                      KIND · {kindFilter}
+                      Тип · {kindFilter}
                       <span aria-hidden>×</span>
                     </button>
                   ) : null}
@@ -490,13 +400,7 @@ const LineageUniversePage = () => {
                     id="lineage-universe-results"
                     className="lineage-universe-results"
                     role="listbox"
-                    aria-label={
-                      listMode === 'parade'
-                        ? 'Источники перед камерой'
-                        : mode === 'roots'
-                          ? 'Источники'
-                          : 'Объекты потока'
-                    }
+                    aria-label={mode === 'roots' ? 'Источники' : 'Объекты потока'}
                   >
                     {displayNodes.map((node) => {
                       const active = node.id === focusAssetId;
@@ -527,20 +431,20 @@ const LineageUniversePage = () => {
                             </span>
                             <span className="lineage-universe-result__meta">
                               {node.kind ? `${node.kind} · ` : ''}
-                              {node.asset_type}
+                              {ruAssetLabel(node.asset_type)}
                               {node.extraction_source_count != null
-                                ? ` · ${node.extraction_source_count} extr`
+                                ? ` · ${node.extraction_source_count} источников`
                                 : ''}
                               {node.table_count != null && node.table_count > 0
-                                ? ` · ${node.table_count} tbl`
+                                ? ` · ${node.table_count} таблиц`
                                 : ''}
                             </span>
                           </button>
                           <button
                             type="button"
                             className="lineage-universe-result__fly"
-                            title="Подлететь к ядру (F)"
-                            aria-label={`Подлететь к ${node.display_name}`}
+                            title="Приблизить выбранный объект"
+                            aria-label={`Приблизить ${node.display_name}`}
                             onMouseEnter={() => setFocusAssetId(node.id)}
                             onFocus={() => {
                               setListEngaged(true);
@@ -560,9 +464,7 @@ const LineageUniversePage = () => {
                   </ul>
                 ) : (
                   <div className="lineage-universe-dropdown__empty">
-                    {listMode === 'parade'
-                      ? 'Подождите — ядра перед камерой появятся при вращении'
-                      : 'Ничего не найдено'}
+                    Ничего не найдено
                   </div>
                 )}
               </div>
@@ -571,13 +473,13 @@ const LineageUniversePage = () => {
           <Typography.Paragraph className="lineage-universe-hint">
             {mode === 'roots'
               ? (schemaCatalogMode
-                ? 'Кольцо схем, как источники. Клик раскрывает таблицы и представления схемы.'
-                : 'Список: без наведения — ядра перед камерой; поиск — результаты; наведение на список — полный каталог. Прицел / F — подлёт. KIND — фильтр.')
+                ? 'Выберите схему, чтобы увидеть таблицы, представления и связи.'
+                : 'Выберите источник или схему из списка или найдите через поиск.')
               : schemaCatalogMode
                 ? (panoramaMembers
                   ? 'Только объекты из ссылки и то, из чего они собраны. Остальные таблицы схемы скрыты.'
                   : 'Таблицы и представления схемы. Если представление собрано из другой схемы, обе схемы слева.')
-                : 'Список: наведение — подсветка, прицел — подлёт. Поток слева направо. Жёлтый мост — VIEW/TABLE из нескольких DATA_SOURCE.'}
+                : 'Наведите курсор на объект, чтобы выделить его связи. Нажмите, чтобы открыть подробности.'}
           </Typography.Paragraph>
         </div>
       </header>
@@ -620,7 +522,6 @@ const LineageUniversePage = () => {
             onReset={onSceneReset}
             kindFilter={hasKinds ? kindFilter : null}
             onFilterKind={mode === 'roots' && hasKinds ? onFilterKind : undefined}
-            onFrontParade={mode === 'roots' ? onFrontParade : undefined}
           />
         )}
       </main>

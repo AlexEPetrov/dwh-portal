@@ -22,14 +22,14 @@ export const TYPE_COLOR: Record<string, string> = {
 
 /** Accent / border colors shared by list chips and graph nodes. */
 export const TYPE_ACCENT: Record<string, string> = {
-  SCHEMA: '#2f54eb',
-  DATA_SOURCE: '#722ed1',
-  EXTRACTION_SOURCE: '#1677ff',
-  STORAGE_LOCATION: '#d48806',
-  PROCESS: '#08979c',
-  TABLE: '#389e0d',
-  VIEW: '#389e0d',
-  MATERIALIZED_VIEW: '#237804',
+  SCHEMA: '#41658c',
+  DATA_SOURCE: '#7285a7',
+  EXTRACTION_SOURCE: '#547ba3',
+  STORAGE_LOCATION: '#8094ad',
+  PROCESS: '#5079a5',
+  TABLE: '#386ba7',
+  VIEW: '#91a9c4',
+  MATERIALIZED_VIEW: '#526e92',
 };
 
 /** Soft wash behind PROCESS / actor chips (same in list and graph). */
@@ -129,13 +129,13 @@ export const flowLabelFor = (
   }
   switch (relationshipType) {
     case 'DERIVED_FROM':
-      return 'порождает';
+      return 'служит источником';
     case 'READS_FROM':
-      return 'питает';
+      return 'передаёт данные';
     case 'WRITES_TO':
-      return 'пишет';
+      return 'записывает данные';
     case 'EXTRACTS_TO':
-      return 'извлекает';
+      return 'получает данные';
     default:
       return relationshipType.toLowerCase();
   }

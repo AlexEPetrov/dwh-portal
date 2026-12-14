@@ -10,7 +10,7 @@ from domains.catalog.models import Asset, AssetType
 
 @pytest.mark.parametrize("asset_type", list(AssetType))
 @pytest.mark.parametrize("counts", [None, {"TABLE": 3}])
-def test_membership_only_for_resolved_relations(asset_type, counts):
+def test_membership_only_for_resolved_schemas_and_relations(asset_type, counts):
     now = datetime.datetime.now(datetime.UTC)
     asset = Asset(
         asset_type=asset_type,
@@ -23,7 +23,7 @@ def test_membership_only_for_resolved_relations(asset_type, counts):
         attributes={"database": "Db.with.dot", "schema": "Schema.with.dot"},
     )
     node = lineage_node(asset, counts=counts)
-    relation = asset_type in {AssetType.TABLE, AssetType.VIEW, AssetType.MATERIALIZED_VIEW}
+    relation = asset_type in {AssetType.SCHEMA, AssetType.TABLE, AssetType.VIEW, AssetType.MATERIALIZED_VIEW}
     assert node.database == ("Db.with.dot" if relation else None)
     assert node.schema_name == ("Schema.with.dot" if relation else None)
     asset.attributes["unresolved"] = True

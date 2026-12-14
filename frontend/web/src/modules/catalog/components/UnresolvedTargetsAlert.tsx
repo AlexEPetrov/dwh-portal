@@ -21,7 +21,7 @@ const UnresolvedTargetsAlert = ({ targets }: Props) => {
           <summary style={{ cursor: 'pointer' }}>Показать список целей</summary>
           {expanded ? (
             <div>
-              <p>Цели из показанного окружения lineage не сопоставлены с объектами каталога. Они могут относиться к связанным процессам, а не только к выбранному источнику.</p>
+              <p>Некоторые связанные объекты не найдены в каталоге.</p>
               <ul style={{ maxHeight: 200, overflow: 'auto', overflowWrap: 'anywhere', paddingLeft: 20, marginBottom: 0 }}>
                 {targets.map((target) => (
                   <li key={target.asset_id}>{target.qualified_name}</li>

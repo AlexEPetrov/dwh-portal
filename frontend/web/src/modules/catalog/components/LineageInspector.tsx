@@ -4,6 +4,7 @@ import { Button, Space, Typography } from 'antd';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ASSET_TYPE_LABELS } from '../assetTypes';
+import { lineagePaths } from '../lineagePaths';
 import { inspectorConnections } from './lineageInspector';
 
 type Props = {
@@ -21,13 +22,17 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, showCar
   const navigate = useNavigate();
   const node = nodes.find((item) => item.id === assetId);
   const connections = useMemo(
-    () => inspectorConnections(assetId ?? '', nodes, edges),
+    () => inspectorConnections(
+      assetId ?? '',
+      nodes,
+      edges.filter((edge) => edge.relationship_type !== 'CONTAINS'),
+    ),
     [assetId, nodes, edges]
   );
 
   return (
-    <aside className="lineage-inspector" aria-label="Инспектор объекта">
-      <Typography.Title level={5} style={{ margin: 0 }}>Инспектор объекта</Typography.Title>
+    <aside className="lineage-inspector" aria-label="Об объекте">
+      <Typography.Title level={5} style={{ margin: 0 }}>Об объекте</Typography.Title>
       {node ? (
         <>
           <Typography.Text type="secondary">{focused ? 'Выбранный объект' : 'Объект открытой цепочки'}</Typography.Text>
@@ -48,7 +53,7 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, showCar
               {showCard ? (
                 <Button size="small" icon={<ExportOutlined />} onClick={() => navigate(`/objects/${node.id}`)}>Карточка</Button>
               ) : null}
-              <Button size="small" icon={<ExperimentOutlined />} onClick={() => navigate(`/lineage/universe/${node.id}`)}>Панорама</Button>
+              <Button size="small" icon={<ExperimentOutlined />} onClick={() => navigate(lineagePaths.panorama(node.id))}>Панорама</Button>
             </Space>
           )}
           {(['incoming', 'outgoing'] as const).map((direction) => (
@@ -69,7 +74,7 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, showCar
                         {neighbour.display_name}
                       </Button>
                       <Typography.Text type="secondary" className="lineage-inspector__relation">
-                        {edge.label} · {edge.relationshipType}
+                        {edge.label}
                         {neighbour.unresolved ? ' · объект не найден' : ''}
                       </Typography.Text>
                     </li>
@@ -79,14 +84,12 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, showCar
             </section>
           ))}
           <Typography.Paragraph type="secondary" className="lineage-inspector__note">
-            Только непосредственные связи в пределах текущего снимка и глубины обхода.
-            Это не история выполнения загрузок.
+            Показаны известные прямые связи, а не история загрузок.
           </Typography.Paragraph>
         </>
       ) : (
         <Typography.Paragraph type="secondary">
-          Выберите источник, чтобы открыть цепочку. Нажмите на объект в связях или графе,
-          чтобы увидеть здесь полное имя, свойства и соседние объекты.
+          Выберите объект на схеме или в списке, чтобы увидеть его описание и связи.
         </Typography.Paragraph>
       )}
     </aside>

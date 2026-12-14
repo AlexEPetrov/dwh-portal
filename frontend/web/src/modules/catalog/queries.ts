@@ -15,11 +15,13 @@ import {
     listAssets,
     listChanges,
     listLineageRoots,
+    listLineagePanorama,
     listRecentLoads,
 } from '@shared/api/generated';
 import type { CancelablePromise } from '@shared/api/generated/core/CancelablePromise';
 import { useQuery } from '@tanstack/react-query';
-import { useContext } from 'react';
+import { useContext, useMemo } from 'react';
+import { businessLineageExport } from './lineageExport';
 import { LineageSnapshotContext, snapshotGraph } from './lineageSnapshot';
 
 /** Consume Query's signal and cancel the generated transport, not just its observer. */
@@ -132,6 +134,47 @@ export const useCatalogLineage = (assetId?: string, enabled = true) => {
         status: 'success' as const,
         fetchStatus: 'idle' as const,
     };
+};
+
+/** The exported snapshot and online panorama have the same data contract. */
+export const useCatalogPanorama = () => {
+    const snapshot = useContext(LineageSnapshotContext);
+    const query = useQuery<LineageRootsResponse>({
+        ...lifecycle,
+        queryKey: [...catalogScope, 'lineage', 'panorama'],
+        enabled: snapshot == null,
+        queryFn: ({ signal }) => requestWithSignal(signal, listLineagePanorama()),
+    });
+    if (!snapshot) return query;
+    return {
+        ...query,
+        data: snapshotGraph(snapshot),
+        error: null,
+        isError: false as const,
+        isPending: false as const,
+        isLoading: false as const,
+        isFetching: false as const,
+        isSuccess: true as const,
+        status: 'success' as const,
+        fetchStatus: 'idle' as const,
+    };
+};
+
+/**
+ * The panorama as the schema screens see it: schemas, tables and views with
+ * their derivations. Sources, loaders and storage drop out. An exported snapshot
+ * already has this shape.
+ */
+export const useCatalogSchemaPanorama = () => {
+    const snapshot = useContext(LineageSnapshotContext);
+    const query = useCatalogPanorama();
+    const source = query.data;
+    const data = useMemo(() => {
+        if (!source || snapshot) return source;
+        const business = businessLineageExport(source.nodes, source.edges, source.unresolved_targets);
+        return { ...business, collector_freshness: source.collector_freshness };
+    }, [source, snapshot]);
+    return { ...query, data };
 };
 
 export const useCatalogChanges = (params: ListChangesData, enabled = true) => useQuery({

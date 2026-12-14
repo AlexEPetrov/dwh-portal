@@ -15,6 +15,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { downloadLineageExport } from '../lineageExport';
+import { lineagePaths } from '../lineagePaths';
 import { readCatalogFilters, updateCatalogFilters, type CatalogFilters } from '../navigation';
 import { useCatalogAssets } from '../queries';
 import { loadSchemaExportGraph, type SelectedRelation, type SelectedSchema } from '../schemaHtmlExport';
@@ -171,7 +172,7 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
         width: 220,
         render: (_, row) => (
           <Space size={4} onClick={(event) => event.stopPropagation()}>
-            <Button size="small" type="link" onClick={() => navigate(`/lineage/universe/${row.id}`)}>
+            <Button size="small" type="link" onClick={() => navigate(lineagePaths.panorama(row.id))}>
               Панорама
             </Button>
             <Button size="small" type="link" onClick={() => navigate(`/lineage/${row.id}`)}>

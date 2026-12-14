@@ -6,10 +6,12 @@ import {
     formatRows,
 } from '@shared/ui/portal';
 import { Alert, Button, Card, Descriptions, Empty, Space, Spin, Table, Tabs, Tag, Typography } from 'antd';
+import { lazy, Suspense } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ExtractionLoadsPanel from '../components/ExtractionLoadsPanel';
-import LineageWorkspace from '../components/LineageWorkspace';
 import { useCatalogAsset, useCatalogChanges, useCatalogColumns } from '../queries';
+
+const LineageObjectTab = lazy(() => import('../components/LineageObjectTab'));
 
 const nextStepHint = (assetType: string): string => {
   switch (assetType) {
@@ -111,7 +113,11 @@ const ObjectDetailPage = () => {
     {
       key: 'lineage',
       label: 'Lineage',
-      children: <LineageWorkspace key={asset.id} assetId={asset.id} embedded />,
+      children: (
+        <Suspense fallback={<Spin style={{ display: 'block', margin: '48px auto' }} />}>
+          <LineageObjectTab key={asset.id} assetId={asset.id} title={asset.display_name || asset.qualified_name} />
+        </Suspense>
+      ),
     },
     ...(showLoads
       ? [

@@ -11,6 +11,7 @@ import { Button, Segmented, Space, Tooltip } from 'antd';
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { STAGE_ORDER, TYPE_ACCENT, buildFlowEdges } from './lineageFlow';
 import './lineageUniverse.css';
+import { ruAssetLabel } from '../ruLabels';
 import { schemaGroups, schemaPatches } from './schemaNebulae';
 
 export type UniverseOrigin = { x: number; y: number; z: number };
@@ -134,18 +135,18 @@ const formatStatsLine = (stats: DownstreamStats | null | undefined) => {
   }
   const bits: string[] = [];
   if (stats.extraction) {
-    bits.push(`${stats.extraction} EXTRACTION`);
+    bits.push(`Источники: ${stats.extraction}`);
   }
   if (stats.process) {
-    bits.push(`${stats.process} PROCESS`);
+    bits.push(`Процессы: ${stats.process}`);
   }
   if (stats.table) {
-    bits.push(`${stats.table} TABLE`);
+    bits.push(`Таблицы: ${stats.table}`);
   }
   if (stats.view) {
-    bits.push(`${stats.view} VIEW`);
+    bits.push(`Представления: ${stats.view}`);
   }
-  return bits.length ? bits.join(' · ') : 'нет downstream';
+  return bits.length ? bits.join(' · ') : 'нет потребителей';
 };
 
 type Body = {
@@ -180,12 +181,10 @@ type Body = {
 
 const EXIT_MS = 720;
 const ENTER_MS = 1100;
-/** Roots catalogue: one full cloud turn (oblique view stays fixed). */
-const ROOTS_CLOUD_SPIN_MS = 180_000;
 /** Resume auto-spin this long after the last Move (pan/nudge). */
 const ROOTS_SPIN_RESUME_MS = 10_000;
 const ROOTS_VIEW_YAW = 0.72;
-const ROOTS_VIEW_PITCH = 0.48;
+const ROOTS_VIEW_PITCH = 0.82;
 /** Shift cloud left — right side has the names filter overlay. */
 const ROOTS_UI_RIGHT_PAD_PX = 168;
 /** Slight screen lift (panY down-positive → negative = higher). */
@@ -200,9 +199,22 @@ type Link = {
   source: string;
   target: string;
   label: string;
+  relationshipType?: string;
 };
 
-type Star = { x: number; y: number; z: number; s: number };
+/** Schema panorama: a framed grid of one relation kind inside one schema row. */
+type CompactRegion = {
+  name: string;
+  type: string;
+  count: number;
+  x: number;
+  z: number;
+  w: number;
+  h: number;
+  color: string;
+  primary: boolean;
+};
+
 type ScreenHit = {
   id: string;
   x: number;
@@ -222,9 +234,10 @@ type LabelHit = {
   shell: number;
 };
 
-/** Technical objects in an observatory, not interchangeable celestial bodies.
- * Screen-facing glyphs retain their meaning while the camera orbits the graph.
- * Shared by the scene and legend so type is encoded by shape as well as color.
+/**
+ * Flat steel glyphs: object kind is encoded by shape (box / diamond / disc),
+ * not by glow. Screen-facing, so the meaning survives camera orbit.
+ * Shared by the scene and legend.
  */
 const drawAssetGlyph = (
   ctx: CanvasRenderingContext2D,
@@ -238,101 +251,64 @@ const drawAssetGlyph = (
 ) => {
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(radius, radius);
-  ctx.lineWidth = (active ? 1.8 : 1.3) / radius;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = color;
-  ctx.fillStyle = '#101d32';
-  ctx.shadowColor = color;
-  ctx.shadowBlur = type === 'TABLE' || type === 'VIEW' || type === 'MATERIALIZED_VIEW'
-    ? 0
-    : active ? 12 : 3;
-
-  const line = (points: number[][], close = false, fill = false) => {
+  const z = Math.max(2, radius);
+  const w = type === 'SCHEMA' ? z * 2.15 : z * 1.6;
+  const h = type === 'SCHEMA' ? z * 1.3 : z * 1.23;
+  const round = (rx: number, ry: number, rw: number, rh: number, rad: number) => {
     ctx.beginPath();
-    points.forEach(([px, py], index) => {
-      if (index === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    });
-    if (close) ctx.closePath();
-    if (fill) ctx.fill();
-    ctx.stroke();
+    ctx.roundRect(rx, ry, rw, rh, Math.min(rad, rw / 2, rh / 2));
   };
-  if (type === 'TABLE') {
-    // Spreadsheet: header bar and a column split. No disk, no glow.
-    line([[-0.92, -0.78], [0.92, -0.78], [0.92, 0.78], [-0.92, 0.78]], true);
-    ctx.fillStyle = color;
-    ctx.fillRect(-0.92, -0.78, 1.84, 0.28);
-    line([[-0.92, -0.5], [0.92, -0.5]]);
-    line([[-0.92, 0.02], [0.92, 0.02]]);
-    line([[-0.92, 0.4], [0.92, 0.4]]);
-    line([[0, -0.5], [0, 0.78]]);
-  } else if (type === 'VIEW' || type === 'MATERIALIZED_VIEW') {
-    // Same frame, hollow, with a straight eye: a window onto rows, not a stored grid.
-    line([[-0.92, -0.78], [0.92, -0.78], [0.92, 0.78], [-0.92, 0.78]], true);
-    line([[-0.46, 0.02], [0, -0.34], [0.46, 0.02], [0, 0.38]], true);
-    ctx.beginPath();
-    ctx.arc(0, 0.02, 0.1, 0, Math.PI * 2);
-    ctx.fillStyle = color;
+  ctx.lineWidth = active ? 1.6 : Math.max(0.7, Math.min(1, z / 8));
+  ctx.strokeStyle = active ? '#245b9b' : color;
+  ctx.fillStyle = active ? '#245b9b' : type === 'VIEW' ? '#c2d5ea' : color;
+  if (type === 'MATERIALIZED_VIEW') {
+    // Stacked pair of frames: a stored copy behind the view.
+    round(-w / 2 + 1.8, -h / 2 - 2, w, h, 2);
+    ctx.fillStyle = '#d7e3f0';
     ctx.fill();
-    if (type === 'MATERIALIZED_VIEW') {
-      ctx.fillRect(-0.55, 0.92, 1.1, 0.12);
-    }
-  } else if (type === 'PROCESS') {
-    line([[0, -1], [0.95, 0], [0, 1], [-0.95, 0]], true, true);
-    line([[-0.48, 0], [0.48, 0]]);
-    line([[0.12, -0.35], [0.48, 0], [0.12, 0.35]]);
-  } else if (type === 'EXTRACTION_SOURCE') {
-    line([[-0.9, -0.75], [0.9, -0.75], [0.28, 0.1], [0.28, 0.65],
-      [-0.28, 0.85], [-0.28, 0.1]], true, true);
-    line([[-0.48, -0.38], [0.48, -0.38]]);
-  } else if (type === 'SCHEMA') {
-    line([[-0.85, -0.9], [0.85, -0.9], [0.85, 0.9], [-0.85, 0.9]], true, true);
-    line([[-0.85, -0.45], [0.85, -0.45]]);
-    line([[-0.5, 0], [0.5, 0]]);
-    line([[-0.5, 0.4], [0.5, 0.4]]);
-  } else if (type === 'STORAGE_LOCATION') {
+    ctx.stroke();
+    ctx.fillStyle = active ? '#245b9b' : '#91a9c4';
+  }
+  if (type === 'PROCESS' || type === 'EXTRACTION_SOURCE') {
     ctx.beginPath();
-    ctx.ellipse(0, -0.55, 0.82, 0.32, 0, Math.PI, 0);
-    ctx.lineTo(0.82, 0.55);
-    ctx.ellipse(0, 0.55, 0.82, 0.32, 0, 0, Math.PI);
+    ctx.moveTo(0, -z * 0.8);
+    ctx.lineTo(z * 0.8, 0);
+    ctx.lineTo(0, z * 0.8);
+    ctx.lineTo(-z * 0.8, 0);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  } else if (type === 'DATA_SOURCE' || type === 'STORAGE_LOCATION') {
     ctx.beginPath();
-    ctx.ellipse(0, -0.55, 0.82, 0.32, 0, 0, Math.PI * 2);
+    ctx.arc(0, 0, z * 0.68, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
   } else {
-    // Source station (or neutral unknown object), not a luminous sphere.
-    line([[-0.48, -0.85], [0.48, -0.85], [0.96, 0], [0.48, 0.85],
-      [-0.48, 0.85], [-0.96, 0]], true, true);
-    if (type === 'DATA_SOURCE') {
-      line([[-0.45, -0.25], [0.28, -0.25], [0.28, 0.25], [-0.45, 0.25]], true);
-      line([[0.28, 0], [0.72, 0]]);
-    } else {
-      line([[-0.3, 0], [0.3, 0]]);
-    }
-  }
-
-  if (active) {
-    // Instrument-style corner brackets instead of a planetary selection halo.
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 1.5 / radius;
-    for (const sx of [-1, 1]) {
-      for (const sy of [-1, 1]) {
-        line([[sx * 0.85, sy * 1.18], [sx * 1.18, sy * 1.18], [sx * 1.18, sy * 0.85]]);
+    round(-w / 2, -h / 2, w, h, Math.max(1, z * 0.16));
+    ctx.fill();
+    ctx.stroke();
+    if (type === 'SCHEMA' && z > 9) {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.2;
+      for (let j = 0; j < 2; j += 1) {
+        for (let l = 0; l < 3; l += 1) {
+          ctx.beginPath();
+          ctx.roundRect(-w * 0.33 + l * w * 0.25, -h * 0.27 + j * h * 0.34, w * 0.15, h * 0.18, 1);
+          ctx.stroke();
+        }
       }
     }
   }
+  if (active) {
+    ctx.strokeStyle = '#245b9b';
+    ctx.lineWidth = 1.3;
+    round(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8, 4);
+    ctx.stroke();
+  }
   if (unresolved) {
-    ctx.shadowBlur = 0;
-    ctx.font = `700 ${Math.max(11, radius * 0.65) / radius}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillText('?', 1, -0.9);
+    ctx.fillStyle = '#a16207';
+    ctx.font = 'bold 12px system-ui';
+    ctx.fillText('?', w / 2, -h / 2);
   }
   ctx.restore();
 };
@@ -376,14 +352,6 @@ const shellForType = (type: string): number => {
   if (type === 'VIEW') return 5;
   if (type === 'MATERIALIZED_VIEW') return 6;
   return 4;
-};
-
-const seeded = (seed: number) => {
-  let s = seed || 1;
-  return () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
 };
 
 const nearestHub = (
@@ -494,6 +462,7 @@ const LineageUniverseScene = ({
       source: edge.source,
       target: edge.target,
       label: edge.label,
+      relationshipType: edge.relationshipType,
     }));
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const adj = new Map<string, string[]>();
@@ -929,6 +898,133 @@ const LineageUniverseScene = ({
       }
     }
 
+    // Schema panorama: a compact "region" grid per schema and relation kind
+    // (tables / views / materialized views as columns), instead of lane flow.
+    const compactSchema =
+      mode === 'chain' &&
+      bodies.some((body) => body.type === 'SCHEMA') &&
+      bodies.every((body) => ['SCHEMA', 'TABLE', 'VIEW', 'MATERIALIZED_VIEW'].includes(body.type));
+    const compactRegions: CompactRegion[] = [];
+    const compactRegionById = new Map<string, CompactRegion>();
+    if (compactSchema) {
+      const pitch = 84;
+      const padding = 48;
+      const types = ['TABLE', 'VIEW', 'MATERIALIZED_VIEW'] as const;
+      type RelationType = (typeof types)[number];
+      type SchemaRow = {
+        key: string;
+        name: string;
+        schema: Body[];
+      } & Record<RelationType, Body[]>;
+      const groups = new Map<string, SchemaRow>();
+      const keyOf = (body: Body) => {
+        const node = byId.get(body.id);
+        return JSON.stringify([node?.database || '', node?.schema_name || '']);
+      };
+      for (const body of bodies) {
+        const key = keyOf(body);
+        if (!groups.has(key)) {
+          groups.set(key, {
+            key,
+            name: byId.get(body.id)?.schema_name || 'Без схемы',
+            schema: [],
+            TABLE: [],
+            VIEW: [],
+            MATERIALIZED_VIEW: [],
+          });
+        }
+        const group = groups.get(key)!;
+        if (body.type === 'SCHEMA') {
+          group.schema.push(body);
+        } else {
+          group[body.type as RelationType].push(body);
+        }
+      }
+      const rows = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name));
+      const primaryIndex = rows.findIndex((group) =>
+        group.schema.some((body) => body.id === selectedAssetId));
+      if (primaryIndex >= 0) {
+        const primary = rows.splice(primaryIndex, 1)[0];
+        rows.splice(Math.floor(rows.length / 2), 0, primary);
+      }
+      const shape = (count: number) => {
+        const cols = Math.max(1, Math.ceil(Math.sqrt(count * 1.25)));
+        const rowCount = Math.max(1, Math.ceil(count / cols));
+        return { cols, rows: rowCount, w: cols * pitch + padding * 2, h: rowCount * pitch + padding * 2 };
+      };
+      const present = types.filter((type) => rows.some((group) => group[type].length));
+      const widths = new Map(present.map((type) => [
+        type,
+        Math.max(...rows.map((group) => (group[type].length ? shape(group[type].length).w : 0))),
+      ]));
+      let cursor = 260;
+      const lanes = new Map<RelationType, number>();
+      for (const type of present) {
+        lanes.set(type, cursor + (widths.get(type) ?? 0) / 2);
+        cursor += (widths.get(type) ?? 0) + 125;
+      }
+      let zCursor = 0;
+      const place = (body: Body, x: number, y: number, z: number) => {
+        body.x = body.homeX = x;
+        body.y = body.homeY = y;
+        body.z = body.homeZ = z;
+        body.vx = body.vy = body.vz = 0;
+      };
+      for (const group of rows) {
+        const height = Math.max(
+          180,
+          ...present.map((type) => (group[type].length ? shape(group[type].length).h : 0)),
+        );
+        const mid = zCursor + height / 2;
+        for (const body of group.schema) {
+          place(body, 0, 0, mid);
+          body.stats = {
+            extraction: 0,
+            process: 0,
+            table: group.TABLE.length,
+            view: group.VIEW.length + group.MATERIALIZED_VIEW.length,
+          };
+        }
+        for (const type of present) {
+          const items = group[type];
+          if (!items.length) {
+            continue;
+          }
+          items.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+          const box = shape(items.length);
+          const x = lanes.get(type) ?? 0;
+          const region: CompactRegion = {
+            name: group.name,
+            type,
+            count: items.length,
+            x,
+            z: mid,
+            w: box.w,
+            h: box.h,
+            color: TYPE_ACCENT[type],
+            primary: group.schema.some((body) => body.id === selectedAssetId),
+          };
+          compactRegions.push(region);
+          items.forEach((body, index) => {
+            body.color = body.unresolved ? '#ff4d4f' : TYPE_ACCENT[type];
+            compactRegionById.set(body.id, region);
+            const row = Math.floor(index / box.cols);
+            const col = index % box.cols;
+            const rowCount = Math.min(box.cols, items.length - row * box.cols);
+            place(body, x + (col - (rowCount - 1) / 2) * pitch, 0, mid + ((box.rows - 1) / 2 - row) * pitch);
+          });
+        }
+        zCursor += height + 130;
+      }
+      for (const body of bodies) {
+        body.z -= zCursor / 2;
+        body.homeZ = body.z;
+      }
+      for (const region of compactRegions) {
+        region.z -= zCursor / 2;
+      }
+    }
+
     const fieldBounds = (() => {
       let minX = Infinity;
       let maxX = -Infinity;
@@ -977,23 +1073,12 @@ const LineageUniverseScene = ({
       coreX: guide.coreX,
       coreZ: guide.coreZ,
     }));
-    const stars: Star[] = Array.from({ length: 180 }, (_, index) => {
-      const rnd = seeded(9000 + index * 97);
-      return {
-        x: (rnd() - 0.5) * 2600,
-        y: (rnd() - 0.5) * 1700,
-        z: (rnd() - 0.5) * 2600,
-        s: 0.4 + rnd() * 1.6,
-      };
-    });
-
     let width = 0;
     let height = 0;
     let dpr = 1;
     let yaw = mode === 'roots' ? ROOTS_VIEW_YAW : 0.02;
     let pitch = mode === 'roots' ? ROOTS_VIEW_PITCH : 0.82;
     let cloudSpin = 0;
-    let lastSpinNow = 0;
     let spinHoldUntil = 0;
     const holdCloudSpin = (ms = ROOTS_SPIN_RESUME_MS) => {
       spinHoldUntil = Math.max(spinHoldUntil, performance.now() + ms);
@@ -1234,6 +1319,52 @@ const LineageUniverseScene = ({
         return;
       }
 
+      if (compactSchema) {
+        // Schema panorama: fit the framed regions, nearly top-down.
+        yaw = 0;
+        pitch = 0.94;
+        const pts: Array<[number, number]> = bodies.map((body) => [body.homeX, body.homeZ]);
+        for (const region of compactRegions) {
+          pts.push(
+            [region.x - region.w / 2, region.z - region.h / 2],
+            [region.x + region.w / 2, region.z + region.h / 2],
+          );
+        }
+        const xs = pts.map((point) => point[0]);
+        const zs = pts.map((point) => point[1]);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minZ = Math.min(...zs);
+        const maxZ = Math.max(...zs);
+        const fitZoom = clamp(
+          Math.min(
+            Math.max(120, width - Math.min(420, width * 0.3) - 100) / Math.max(100, maxX - minX + 140),
+            (height - 220) / Math.max(100, (maxZ - minZ + 150) * Math.sin(pitch) * 0.92),
+          ),
+          0.015,
+          2.1,
+        );
+        targetLookX = (minX + maxX) / 2;
+        targetLookY = 0;
+        targetLookZ = (minZ + maxZ) / 2;
+        targetZoom = fitZoom;
+        panX = -Math.min(190, width * 0.12);
+        panY = 5;
+        endLookX = targetLookX;
+        endLookY = targetLookY;
+        endLookZ = targetLookZ;
+        endZoom = fitZoom;
+        endYaw = yaw;
+        endPitch = pitch;
+        if (snap && !enterMorph) {
+          lookX = targetLookX;
+          lookY = targetLookY;
+          lookZ = targetLookZ;
+          zoom = fitZoom;
+        }
+        return;
+      }
+
       // Chain: contain in viewport (labels need side margins). Left-biased, never clip right.
       yaw = 0;
       pitch = 0.7;
@@ -1429,7 +1560,7 @@ const LineageUniverseScene = ({
       const z1 = lx * sy + lz * cy;
       const y1 = ly * cp - z1 * sp;
       const z2 = ly * sp + z1 * cp;
-      const depth = focal / (focal + z2 * zoom);
+      const depth = mode === 'chain' ? 1 : focal / (focal + z2 * zoom);
       return {
         x: width / 2 + panX + x1 * depth * zoom,
         y: height / 2 + panY + y1 * depth * zoom * 0.92,
@@ -1596,31 +1727,25 @@ const LineageUniverseScene = ({
       const fontSize = opts?.fontSize ?? (emphasis ? 13 : 12);
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-      ctx.font = `${emphasis ? 600 : 500} ${fontSize}px "Segoe UI", system-ui, sans-serif`;
+      ctx.font = `${emphasis ? 500 : 400} ${fontSize}px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif`;
       const widthText = ctx.measureText(text).width;
       const padX = 8;
       const boxW = widthText + padX * 2;
       const boxH = Math.max(22, fontSize + 10);
       const left = x - boxW / 2;
       const top = y;
-      ctx.fillStyle = emphasis ? 'rgba(15, 23, 42, 0.55)' : 'rgba(8, 12, 24, 0.22)';
-      ctx.strokeStyle = emphasis ? 'rgba(125, 211, 252, 0.45)' : 'rgba(255,255,255,0.08)';
-      ctx.lineWidth = 1;
-      if (typeof ctx.roundRect === 'function') {
+      if (emphasis) {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#cfdeef';
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(left, top, boxW, boxH, 8);
-      } else {
-        ctx.beginPath();
-        ctx.rect(left, top, boxW, boxH);
+        ctx.roundRect(left, top, boxW, boxH, 4);
+        ctx.fill();
+        ctx.stroke();
       }
-      ctx.fill();
-      ctx.stroke();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(5, 7, 15, 0.55)';
-      ctx.strokeText(text, x, top + boxH / 2);
-      ctx.fillStyle = emphasis ? '#f8fbff' : 'rgba(248, 251, 255, 0.88)';
+      ctx.fillStyle = emphasis ? '#173e71' : '#53677d';
       ctx.fillText(text, x, top + boxH / 2);
       if (opts?.id) {
         labelHits.push({
@@ -1712,26 +1837,7 @@ const LineageUniverseScene = ({
         }
       }
 
-      // Roots: slow cloud turntable; after Move/Orbit, resume when spinHoldUntil elapses.
-      if (
-        mode === 'roots' &&
-        !reduced &&
-        !dragMode &&
-        !followFocus &&
-        !exitId &&
-        !hoverGuide &&
-        now >= spinHoldUntil
-      ) {
-        if (!lastSpinNow) {
-          lastSpinNow = now;
-        }
-        const dt = Math.min(48, Math.max(0, now - lastSpinNow));
-        lastSpinNow = now;
-        cloudSpin += (dt / ROOTS_CLOUD_SPIN_MS) * Math.PI * 2;
-        applyCloudSpin(cloudSpin);
-      } else {
-        lastSpinNow = now;
-      }
+      // Steel catalogue keeps the roots cloud still (no turntable).
 
       // Orbit inertia only in chain view.
       if (!dragMode && !reduced && !hoverId && mode === 'chain' && enterDone) {
@@ -1747,40 +1853,20 @@ const LineageUniverseScene = ({
         }
       }
 
-      if (!reduced && enterDone && !exitId) {
+      if (!compactSchema && !reduced && enterDone && !exitId) {
         stepPhysics();
       }
 
-      const sky = ctx.createRadialGradient(
-        width * 0.5,
-        height * 0.4,
-        20,
-        width * 0.5,
-        height * 0.5,
-        Math.max(width, height) * 0.8
-      );
-      sky.addColorStop(0, '#1a2744');
-      sky.addColorStop(0.45, '#0b1224');
-      sky.addColorStop(1, '#05070f');
-      ctx.fillStyle = sky;
+      ctx.fillStyle = '#f5f8fc';
       ctx.fillRect(0, 0, width, height);
-
-      const nebula = ctx.createRadialGradient(width * 0.18, height * 0.22, 10, width * 0.18, height * 0.22, width * 0.42);
-      nebula.addColorStop(0, 'rgba(88, 28, 135, 0.2)');
-      nebula.addColorStop(1, 'rgba(88, 28, 135, 0)');
-      ctx.fillStyle = nebula;
-      ctx.fillRect(0, 0, width, height);
-
-      for (const star of stars) {
-        const p = projectScene(star.x, star.y, star.z);
-        if (p.depth <= 0.02) {
-          continue;
+      ctx.save();
+      ctx.fillStyle = '#dbe5ef';
+      for (let gx = 16; gx < width; gx += 24) {
+        for (let gy = 16; gy < height; gy += 24) {
+          ctx.fillRect(gx, gy, 1, 1);
         }
-        ctx.fillStyle = `rgba(255,255,255,${Math.min(1, 0.2 + p.depth * 0.75)})`;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, star.s * p.depth, 0, Math.PI * 2);
-        ctx.fill();
       }
+      ctx.restore();
 
       ctx.save();
       if (mode === 'roots') {
@@ -1798,22 +1884,11 @@ const LineageUniverseScene = ({
             ctx.lineTo(p.x, p.y);
           }
         }
-        ctx.strokeStyle = 'rgba(125, 211, 252, 0.22)';
+        ctx.strokeStyle = 'rgba(88, 122, 150, 0.22)';
         ctx.lineWidth = 1.2;
         ctx.setLineDash([6, 12]);
         ctx.stroke();
-        const caption = projectScene(0, 0, -ringR - 48);
-        ctx.setLineDash([]);
-        ctx.font = '12px "Segoe UI", system-ui, sans-serif';
-        ctx.fillStyle = 'rgba(186, 210, 255, 0.72)';
-        ctx.textAlign = 'center';
-        const schemaRoot = bodies.length > 0 && bodies.every((body) => body.type === 'SCHEMA');
-        ctx.fillText(
-          schemaRoot ? 'Схемы · острова по базе · клик — поток' : 'Каталог · острова по типу · клик — поток',
-          caption.x,
-          caption.y,
-        );
-      } else {
+      } else if (!compactSchema) {
         const zTop = fieldBounds.minZ;
         const zBottom = fieldBounds.maxZ;
         const stageXs = FLOW_STAGE_X.map((fallback, shell) => {
@@ -1824,50 +1899,100 @@ const LineageUniverseScene = ({
           return xs.reduce((sum, value) => sum + value, 0) / xs.length;
         });
         stageXs.forEach((stageX, index) => {
+          if (!bodies.some((body) => body.shell === index)) {
+            return;
+          }
           const a = projectScene(stageX, 0, zTop);
           const b = projectScene(stageX, 0, zBottom);
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(b.x, b.y);
           ctx.strokeStyle =
-            index === 0 ? 'rgba(125, 211, 252, 0.28)' : 'rgba(148, 163, 184, 0.14)';
+            index === 0 ? 'rgba(88, 122, 150, 0.28)' : 'rgba(148, 163, 184, 0.14)';
           ctx.lineWidth = index === 0 || index === stageXs.length - 1 ? 1.4 : 1;
           ctx.setLineDash(index === 0 ? [] : [5, 10]);
           ctx.stroke();
           const labelAt = projectScene(stageX, 0, zTop - 36);
-          ctx.font = '11px "Segoe UI", system-ui, sans-serif';
-          ctx.fillStyle = 'rgba(186, 210, 255, 0.7)';
+          ctx.font = '11px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
+          ctx.fillStyle = 'rgba(76, 96, 119, 0.7)';
           ctx.textAlign = 'center';
           const column = bodies.filter((body) => body.shell === index);
           const label = index === 0 && column.length && column.every((body) => body.type === 'SCHEMA')
             ? 'SCHEMA'
             : FLOW_STAGE_LABELS[index] ?? '';
-          ctx.fillText(label, labelAt.x, labelAt.y);
+          ctx.fillText(ruAssetLabel(label), labelAt.x, labelAt.y);
         });
         const midZ = (fieldBounds.minZ + fieldBounds.maxZ) / 2;
         const flowFrom = projectScene(stageXs[0] ?? FLOW_STAGE_X[0], 0, midZ);
         const flowTo = projectScene(stageXs[LAST_STAGE] ?? FLOW_STAGE_X[LAST_STAGE], 0, midZ);
         ctx.setLineDash([]);
-        ctx.strokeStyle = 'rgba(125, 211, 252, 0.22)';
+        ctx.strokeStyle = 'rgba(88, 122, 150, 0.22)';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.moveTo(flowFrom.x, flowFrom.y);
         ctx.lineTo(flowTo.x, flowTo.y);
         ctx.stroke();
-        drawArrow(flowFrom.x, flowFrom.y, flowTo.x, flowTo.y, 'rgba(125, 211, 252, 0.55)');
+        drawArrow(flowFrom.x, flowFrom.y, flowTo.x, flowTo.y, 'rgba(88, 122, 150, 0.55)');
         for (const lane of hubLane.values()) {
           const left = projectScene(fieldBounds.minX, 0, lane.z - lane.half + 8);
           const right = projectScene(fieldBounds.maxX, 0, lane.z - lane.half + 8);
           ctx.beginPath();
           ctx.moveTo(left.x, left.y);
           ctx.lineTo(right.x, right.y);
-          ctx.strokeStyle = 'rgba(134, 239, 172, 0.1)';
+          ctx.strokeStyle = 'rgba(91, 135, 112, 0.1)';
           ctx.setLineDash([3, 12]);
           ctx.stroke();
         }
       }
       ctx.restore();
       ctx.setLineDash([]);
+
+      // Schema panorama: raised plates, one per schema row and relation kind.
+      if (compactSchema && !enterMorph) {
+        for (const region of compactRegions) {
+          const corners = (
+            [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const
+          ).map(([sx, sz]) =>
+            projectScene(region.x + (sx * region.w) / 2, 0, region.z + (sz * region.h) / 2));
+          const bottom = corners
+            .slice()
+            .sort((left, right) => right.y - left.y)
+            .slice(0, 2)
+            .sort((left, right) => left.x - right.x);
+          const rise = Math.min(4, Math.max(1.4, zoom * 10));
+          ctx.beginPath();
+          ctx.moveTo(bottom[0].x, bottom[0].y);
+          ctx.lineTo(bottom[1].x, bottom[1].y);
+          ctx.lineTo(bottom[1].x, bottom[1].y + rise);
+          ctx.lineTo(bottom[0].x, bottom[0].y + rise);
+          ctx.closePath();
+          ctx.fillStyle = region.primary ? '#bacfe8' : '#dce6f1';
+          ctx.fill();
+          ctx.beginPath();
+          corners.forEach((corner, index) =>
+            index ? ctx.lineTo(corner.x, corner.y) : ctx.moveTo(corner.x, corner.y));
+          ctx.closePath();
+          ctx.fillStyle = region.primary ? '#e0ecfa' : '#eef3f9';
+          ctx.fill();
+          ctx.strokeStyle = region.primary ? '#7b9fca' : '#cedbea';
+          ctx.lineWidth = region.primary ? 1.4 : 1;
+          ctx.stroke();
+          const anchor = projectScene(region.x, 0, region.z + region.h / 2);
+          const title = `${region.count} · ${
+            region.type === 'TABLE' ? 'таблицы' : region.type === 'VIEW' ? 'представления' : 'мат. представления'
+          }`;
+          ctx.font = '500 11px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          if (region.w * zoom > ctx.measureText(title).width + 5) {
+            ctx.fillStyle = '#48617f';
+            ctx.fillText(title, anchor.x, anchor.y - 5);
+          } else if (region.w * zoom > 20) {
+            ctx.fillStyle = '#48617f';
+            ctx.fillText(String(region.count), anchor.x, anchor.y - 4);
+          }
+        }
+      }
 
       // Context only: bounded world-space clouds behind every lineage stroke.
       // No animation, hull, force, synthetic relationship or type recoloring.
@@ -1891,7 +2016,7 @@ const LineageUniverseScene = ({
             || p.y + radius < 0 || p.y - radius > height) continue;
           const hot = patch.group.key === activeSchema;
           ctx.save();
-          ctx.globalAlpha = hot ? 0.25 : activeSchema ? 0.035 : 0.10;
+          ctx.globalAlpha = hot ? 0.1 : activeSchema ? 0.015 : 0.045;
           const fog = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius);
           fog.addColorStop(0, patch.group.color);
           fog.addColorStop(0.45, patch.group.color);
@@ -1904,13 +2029,13 @@ const LineageUniverseScene = ({
             || labelBoxes.length >= (hot ? 7 : 6)) continue;
           const text = `${patch.group.label} · ${patch.group.ids.size} в цепочке`;
           ctx.save();
-          ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+          ctx.font = '11px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
           const w = ctx.measureText(text).width + 12;
           const x = p.x - w / 2, y = p.y - radius * 0.8 - 20;
           if (x < 8 || x + w > width - 8 || y < 12 || y > height - 100
             || labelBoxes.some((box) => x < box.x + box.w + 8 && x + w + 8 > box.x
               && Math.abs(y - box.y) < 26)) { ctx.restore(); continue; }
-          ctx.fillStyle = 'rgba(8, 15, 30, 0.86)';
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
           ctx.fillRect(x, y, w, 19);
           ctx.fillStyle = patch.group.color;
           ctx.textAlign = 'left';
@@ -1922,6 +2047,7 @@ const LineageUniverseScene = ({
       }
 
       const projectedLinks = links
+        .filter((link) => !compactSchema || link.relationshipType !== 'CONTAINS')
         .map((link) => {
           const a = bodyMap.get(link.source);
           const b = bodyMap.get(link.target);
@@ -1939,41 +2065,93 @@ const LineageUniverseScene = ({
         .filter((item): item is NonNullable<typeof item> => Boolean(item))
         .sort((left, right) => (left.pa.z + left.pb.z) / 2 - (right.pa.z + right.pb.z) / 2);
 
+      // Dense schema panorama: collapse relation edges into weighted region-to-region flows.
+      if (compactSchema && projectedLinks.length > 75) {
+        const aggregated = new Map<string, { a: CompactRegion; b: CompactRegion; count: number }>();
+        for (const edge of projectedLinks) {
+          const regionA = compactRegionById.get(edge.a.id);
+          const regionB = compactRegionById.get(edge.b.id);
+          if (!regionA || !regionB || regionA === regionB) {
+            continue;
+          }
+          const key = JSON.stringify([regionA.name, regionA.type, regionB.name, regionB.type]);
+          const entry = aggregated.get(key) ?? { a: regionA, b: regionB, count: 0 };
+          entry.count += 1;
+          aggregated.set(key, entry);
+        }
+        const boundary = (region: CompactRegion, other: CompactRegion) => {
+          const vx = other.x - region.x;
+          const vz = other.z - region.z;
+          const factor = Math.min(
+            Math.abs(vx) > 1e-8 ? region.w / 2 / Math.abs(vx) : Infinity,
+            Math.abs(vz) > 1e-8 ? region.h / 2 / Math.abs(vz) : Infinity,
+          );
+          return projectScene(region.x + vx * factor, 0, region.z + vz * factor);
+        };
+        for (const { a: regionA, b: regionB, count } of aggregated.values()) {
+          const pa = projectScene(regionA.x, 0, regionA.z);
+          const pb = projectScene(regionB.x, 0, regionB.z);
+          if (Math.hypot(pa.x - pb.x, pa.y - pb.y) < 10) {
+            continue;
+          }
+          const start = boundary(regionA, regionB);
+          const end = boundary(regionB, regionA);
+          ctx.strokeStyle = 'rgba(74,112,159,.38)';
+          ctx.lineWidth = Math.min(4, 0.65 + Math.sqrt(count) * 0.46);
+          ctx.beginPath();
+          ctx.moveTo(start.x, start.y);
+          ctx.bezierCurveTo((start.x + end.x) / 2, start.y, (start.x + end.x) / 2, end.y, end.x, end.y);
+          ctx.stroke();
+          drawArrow((start.x + end.x) / 2, end.y, end.x, end.y, 'rgba(74,112,159,.55)');
+        }
+      }
+
       for (const item of projectedLinks) {
+        const touches = (id: string | null) =>
+          id !== null && (item.a.id === id || item.b.id === id);
+        if (
+          compactSchema &&
+          projectedLinks.length > 75 &&
+          !touches(focusId) &&
+          !touches(hoverId) &&
+          !touches(listHighlight)
+        ) {
+          continue;
+        }
         const hot =
-          item.a.id === focusId ||
-          item.b.id === focusId ||
-          item.a.id === hoverId ||
-          item.b.id === hoverId ||
-          item.a.id === listHighlight ||
-          item.b.id === listHighlight;
+          (item.a.id === focusId && item.a.shell !== 0) ||
+          (item.b.id === focusId && item.b.shell !== 0) ||
+          (item.a.id === hoverId && item.a.shell !== 0) ||
+          (item.b.id === hoverId && item.b.shell !== 0) ||
+          (item.a.id === listHighlight && item.a.shell !== 0) ||
+          (item.b.id === listHighlight && item.b.shell !== 0) ||
+          (links.length < 18 && (item.a.id === focusId || item.b.id === focusId));
         const midX = (item.pa.x + item.pb.x) / 2;
         const midY = (item.pa.y + item.pb.y) / 2 - (hot ? 34 : 22);
-        const grad = ctx.createLinearGradient(item.pa.x, item.pa.y, item.pb.x, item.pb.y);
-        grad.addColorStop(0, item.a.color);
-        grad.addColorStop(1, item.b.color);
         const exitFade =
           exitId && item.a.id !== exitId && item.b.id !== exitId ? 1 - exitT * 0.9 : 1;
-        ctx.globalAlpha = (hot ? 0.95 : 0.55) * exitFade;
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = hot ? 3 : 1.8;
+        ctx.globalAlpha = (hot ? 0.9 : links.length > 50 ? 0.18 : 0.38) * exitFade;
+        ctx.strokeStyle = hot ? '#245b9b' : '#8ba5c1';
+        ctx.lineWidth = hot ? 2.1 : links.length > 50 ? 0.8 : 1.25;
         ctx.beginPath();
         ctx.moveTo(item.pa.x, item.pa.y);
         ctx.quadraticCurveTo(midX, midY, item.pb.x, item.pb.y);
         ctx.stroke();
-        drawArrow(midX, midY, item.pb.x, item.pb.y, hot ? '#ffffff' : item.b.color);
-        if (hot) {
+        if (hot || links.length < 50) {
+          drawArrow(midX, midY, item.pb.x, item.pb.y, hot ? '#64748b' : item.b.color);
+        }
+        if (hot && links.length < 50) {
           ctx.setLineDash([8, 14]);
-          ctx.lineDashOffset = -pulse * 16;
-          ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+          ctx.lineDashOffset = 0;
+          ctx.strokeStyle = 'rgba(71,85,105,0.7)';
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.moveTo(item.pa.x, item.pa.y);
           ctx.quadraticCurveTo(midX, midY, item.pb.x, item.pb.y);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.font = '11px "Segoe UI", system-ui, sans-serif';
-          ctx.fillStyle = 'rgba(255,255,255,0.9)';
+          ctx.font = '11px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
+          ctx.fillStyle = 'rgba(71,85,105,0.9)';
           ctx.textAlign = 'center';
           ctx.fillText(item.link.label, midX, midY - 8);
         }
@@ -1981,7 +2159,7 @@ const LineageUniverseScene = ({
       }
 
       // Bridge cues: dashed spokes from multi-source VIEW/TABLE to each DATA_SOURCE.
-      if (mode === 'chain') {
+      if (mode === 'chain' && !compactSchema) {
         for (const body of bodies) {
           if (!body.bridgeHubIds?.length) {
             continue;
@@ -1994,7 +2172,7 @@ const LineageUniverseScene = ({
             }
             const ph = projectScene(hub.x, hub.y, hub.z);
             ctx.setLineDash([5, 8]);
-            ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+            ctx.strokeStyle = 'rgba(161, 98, 7, 0.55)';
             ctx.lineWidth = 1.4;
             ctx.beginPath();
             ctx.moveTo(ph.x, ph.y);
@@ -2075,7 +2253,7 @@ const LineageUniverseScene = ({
           body.id === listHighlight;
         if (activeSchema && schemaByNode.get(body.id) === activeSchema) {
           ctx.save();
-          ctx.strokeStyle = activeSchemaColor ?? '#e8eefc';
+          ctx.strokeStyle = activeSchemaColor ?? '#64748b';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(p.x, p.y, Math.max(8, body.r * p.depth * zoom) + 5, 0, Math.PI * 2);
@@ -2092,12 +2270,28 @@ const LineageUniverseScene = ({
           isCurrentKind && (Boolean(kindFilterRef.current) || front >= 0.35);
         // Keep asset-type color on the glyph; cyan is only a kind marker ring.
         const nearPop =
-          mode === 'roots' ? 1 + front * front * 0.72 + (inKindCohort ? 0.08 : 0) : 1;
-        const radius = Math.max(
-          body.shell === 0 ? 18 : 11,
-          body.r * p.depth * (active ? 1.35 : 1.15) * nearPop
-        );
-        const hitR = body.shell === 0 ? radius + 26 : radius + 8;
+          mode === 'roots' ? 1 + front * front * 0.24 + (inKindCohort ? 0.04 : 0) : 1;
+        const radius = compactSchema
+          ? Math.max(
+              body.shell === 0 ? 12 : 2,
+              Math.min(
+                body.shell === 0 ? 27 : 19,
+                (body.shell === 0 ? 28 : 19) * zoom * (active ? 1.15 : 1)
+              )
+            )
+          : Math.max(
+              body.shell === 0 ? 18 : active ? 12 : bodies.length > 70 ? 2.6 : 8,
+              Math.min(
+                mode === 'roots' ? 66 : 92,
+                body.r * p.depth * (active ? 1.12 : 1) * nearPop * 0.76 *
+                  (mode === 'chain' && body.shell !== 0 ? Math.min(1, zoom) : 1)
+              )
+            );
+        const hitR = compactSchema
+          ? radius + 3
+          : body.shell === 0
+            ? radius + 12
+            : radius + 8;
         hits.push({
           id: body.id,
           x: p.x,
@@ -2122,21 +2316,21 @@ const LineageUniverseScene = ({
         drawAssetGlyph(ctx, body.type, body.color, p.x, p.y, radius, active, body.unresolved);
 
         if (isCurrentKind) {
-          // Kind marker: hairline only — no cyan smoke cloud.
-          ctx.strokeStyle = 'rgba(186, 210, 255, 0.22)';
+          // Kind marker: hairline only.
+          ctx.strokeStyle = 'rgba(76, 96, 119, 0.22)';
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.arc(p.x, p.y, radius + 6, 0, Math.PI * 2);
           ctx.stroke();
-        } else if (body.shell === 0) {
-          ctx.strokeStyle = `rgba(148, 163, 184,${0.16 + Math.sin(pulse * 2) * 0.05})`;
+        } else if (!compactSchema && body.shell === 0) {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
           ctx.lineWidth = 1.1;
           ctx.beginPath();
           ctx.arc(p.x, p.y, radius + 7, 0, Math.PI * 2);
           ctx.stroke();
         }
-        if (body.bridgeHubIds?.length) {
-          ctx.strokeStyle = `rgba(251, 191, 36,${0.45 + Math.sin(pulse * 2) * 0.2})`;
+        if (!compactSchema && body.bridgeHubIds?.length) {
+          ctx.strokeStyle = 'rgba(161, 98, 7, 0.45)';
           ctx.lineWidth = 1.6;
           ctx.setLineDash([4, 5]);
           ctx.beginPath();
@@ -2150,8 +2344,8 @@ const LineageUniverseScene = ({
           if (active) {
             drawLabel(body.label, p.x, p.y + radius + 8, true, { alpha: 1, fontSize: 14 });
             const statsLine = formatStatsLine(body.stats);
-            ctx.font = '11px "Segoe UI", system-ui, sans-serif';
-            ctx.fillStyle = 'rgba(125, 211, 252, 0.95)';
+            ctx.font = '11px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
+            ctx.fillStyle = 'rgba(88, 122, 150, 0.95)';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'top';
             let tipY = p.y + radius + 34;
@@ -2159,39 +2353,112 @@ const LineageUniverseScene = ({
               ctx.fillText(statsLine, p.x, tipY);
               tipY += 16;
             }
-            ctx.font = '10px "Segoe UI", system-ui, sans-serif';
-            ctx.fillStyle = 'rgba(255,255,255,0.78)';
-            ctx.fillText('клик — открыть поток', p.x, tipY);
+            ctx.font = '10px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
+            ctx.fillStyle = 'rgba(71,85,105,0.78)';
+            ctx.fillText('открыть схему', p.x, tipY);
           }
-        } else if (active || body.shell === 0 || bodies.length <= 48 || zoom >= 0.75) {
+        } else if (!compactSchema && (active || body.shell === 0 || bodies.length <= 48 || zoom >= 0.95)) {
           drawLabel(body.label, p.x, p.y + radius + 10, active, {
             id: body.id,
             z: p.z,
             shell: body.shell,
           });
-          ctx.font = '10px "Segoe UI", system-ui, sans-serif';
-          ctx.fillStyle = active ? 'rgba(186, 210, 255, 0.95)' : 'rgba(186, 210, 255, 0.65)';
+          ctx.font = '10px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
+          ctx.fillStyle = active ? 'rgba(76, 96, 119, 0.95)' : 'rgba(76, 96, 119, 0.65)';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
           const typeLine = body.bridgeHubIds?.length
-            ? `${body.type} · bridge×${body.bridgeHubIds.length}`
-            : body.type;
+            ? `${ruAssetLabel(body.type)} · источников: ${body.bridgeHubIds.length}`
+            : ruAssetLabel(body.type);
           ctx.fillText(typeLine, p.x, p.y + radius + 36);
           let tipY = p.y + radius + 50;
           if (active && body.shell === 0) {
             const statsLine = formatStatsLine(body.stats);
             if (statsLine) {
-              ctx.fillStyle = 'rgba(125, 211, 252, 0.95)';
+              ctx.fillStyle = 'rgba(88, 122, 150, 0.95)';
               ctx.fillText(statsLine, p.x, tipY);
               tipY += 14;
             }
           }
           if (active) {
-            ctx.fillStyle = 'rgba(255,255,255,0.78)';
-            ctx.fillText('клик — Lineage · двойной — сюда', p.x, tipY);
+            ctx.fillStyle = 'rgba(71,85,105,0.78)';
+            ctx.fillText('Нажмите, чтобы увидеть связи', p.x, tipY);
           }
         }
         ctx.globalAlpha = 1;
+      }
+
+      // Schema panorama: names are placed greedily so they never stack on glyphs.
+      if (compactSchema) {
+        type Rect = { l: number; r: number; t: number; b: number };
+        const occupied: Rect[] = [];
+        const markers = hits.map((hit) => ({
+          id: hit.id,
+          l: hit.x - hit.glyph - 2,
+          r: hit.x + hit.glyph + 2,
+          t: hit.y - hit.glyph - 2,
+          b: hit.y + hit.glyph + 2,
+        }));
+        const overlaps = (left: Rect, right: Rect) =>
+          left.l < right.r && left.r > right.l && left.t < right.b && left.b > right.t;
+        const rank = (item: (typeof projectedBodies)[number]) =>
+          item.body.id === hoverId
+            ? 0
+            : item.body.id === focusId ||
+                item.body.id === selectedAssetId ||
+                item.body.id === listHighlight
+              ? 1
+              : item.body.type === 'SCHEMA'
+                ? 2
+                : 3;
+        const priorities = projectedBodies
+          .slice()
+          .sort((a, b) => rank(a) - rank(b) || a.body.label.localeCompare(b.body.label));
+        for (const { body, p } of priorities) {
+          const hot =
+            body.id === hoverId ||
+            body.id === focusId ||
+            body.id === selectedAssetId ||
+            body.id === listHighlight;
+          const root = body.type === 'SCHEMA';
+          if (!hot && !root && zoom < 1.15) {
+            continue;
+          }
+          const icon = hits.find((hit) => hit.id === body.id);
+          if (!icon) {
+            continue;
+          }
+          ctx.font = `${hot || root ? 500 : 400} 12px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif`;
+          const boxW = ctx.measureText(body.label).width + 18;
+          const boxH = 24;
+          const spots: Array<[number, number]> = [
+            [p.x, p.y + icon.glyph + 5],
+            [p.x, p.y - icon.glyph - boxH - 5],
+            [p.x + icon.glyph + 6 + boxW / 2, p.y - boxH / 2],
+            [p.x - icon.glyph - 6 - boxW / 2, p.y - boxH / 2],
+          ];
+          for (const [x, y] of spots) {
+            const rect = { l: x - boxW / 2, r: x + boxW / 2, t: y, b: y + boxH };
+            if (
+              rect.l < 4 ||
+              rect.r > width - 4 ||
+              rect.t < 4 ||
+              rect.b > height - 60 ||
+              occupied.some((other) => overlaps(other, rect)) ||
+              markers.some((marker) => marker.id !== body.id && overlaps(marker, rect))
+            ) {
+              continue;
+            }
+            drawLabel(body.label, x, y, hot, {
+              id: body.id,
+              z: p.z,
+              shell: body.shell,
+              fontSize: 12,
+            });
+            occupied.push(rect);
+            break;
+          }
+        }
       }
 
       // Near-camera labels + stable parade ids for the right rail.
@@ -2230,7 +2497,7 @@ const LineageUniverseScene = ({
           const inCohort = Boolean(cohortKind) && nodeKind === cohortKind;
           const radius = Math.max(
             10,
-            body.r * p.depth * 1.15 * (1 + front * front * 0.72)
+            Math.min(66, body.r * p.depth * 0.76 * (1 + front * front * 0.24))
           );
           candidates.push({
             body,
@@ -2327,7 +2594,10 @@ const LineageUniverseScene = ({
             const otherFront = frontnessOf(other.p.z);
             const otherR = Math.max(
               10,
-              other.body.r * other.p.depth * 1.15 * (1 + otherFront * otherFront * 0.72)
+              Math.min(
+                66,
+                other.body.r * other.p.depth * 0.76 * (1 + otherFront * otherFront * 0.24)
+              )
             );
             const dist = Math.hypot(other.p.x - item.p.x, other.p.y - item.p.y);
             if (dist < otherR + item.radius * 0.55) {
@@ -2336,7 +2606,34 @@ const LineageUniverseScene = ({
             }
           }
         }
-        const labelObs = obs.filter((item) => !item.alreadyLabeled);
+        // Tiny catalogues label every body; larger ones only the front cone.
+        const labelObs: ObsItem[] =
+          bodies.length <= 12
+            ? projectedBodies
+                .filter(
+                  ({ body, p }) =>
+                    p.depth > 0.04 &&
+                    body.id !== focusId &&
+                    body.id !== hoverId &&
+                    body.id !== selectedAssetId &&
+                    body.id !== listHighlight
+                )
+                .map(({ body, p }) => ({
+                  body,
+                  p,
+                  radius: Math.max(
+                    18,
+                    Math.min(
+                      66,
+                      body.r * p.depth * 0.76 * (1 + frontnessOf(p.z) ** 2 * 0.24)
+                    )
+                  ),
+                  front: frontnessOf(p.z),
+                  inCohort: false,
+                  occluded: false,
+                  alreadyLabeled: false,
+                }))
+            : obs.filter((item) => !item.alreadyLabeled);
         labelObs.sort((a, b) => b.p.z - a.p.z);
         for (const item of labelObs) {
           const fontSize = item.inCohort
@@ -2360,7 +2657,7 @@ const LineageUniverseScene = ({
             ctx.save();
             ctx.globalAlpha = item.inCohort ? 0.28 : 0.4;
             ctx.strokeStyle = item.inCohort
-              ? 'rgba(186, 210, 255, 0.28)'
+              ? 'rgba(76, 96, 119, 0.28)'
               : 'rgba(148, 163, 184, 0.35)';
             ctx.lineWidth = 1;
             ctx.setLineDash(item.inCohort ? [] : [3, 4]);
@@ -2385,12 +2682,12 @@ const LineageUniverseScene = ({
           const filtered = activeKind === guide.label;
           const lit = filtered || spotlightKind === guide.label;
           const hovered = hoverGuide === guide.label;
-          const tag = 'KIND';
+          const tag = 'ТИП';
           const title = guide.count ? `${guide.label} · ${guide.count}` : guide.label;
           const size = Math.max(12, Math.min(filtered ? 17 : lit ? 16 : 14, 15 * p.depth));
-          ctx.font = `700 ${size}px "Segoe UI", system-ui, sans-serif`;
+          ctx.font = `500 ${size}px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif`;
           const titleW = ctx.measureText(title).width;
-          ctx.font = `700 ${Math.max(9, size - 3)}px "Segoe UI", system-ui, sans-serif`;
+          ctx.font = `500 ${Math.max(9, size - 3)}px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif`;
           const tagW = ctx.measureText(tag).width;
           const gap = 8;
           const padX = 10;
@@ -2413,16 +2710,16 @@ const LineageUniverseScene = ({
             (filtered ? 0.88 : lit ? 0.7 : 0.42) * (hovered ? 1.1 : 1)
           );
           ctx.fillStyle = filtered
-            ? 'rgba(30, 64, 90, 0.78)'
+            ? 'rgba(214, 228, 237, 0.95)'
             : lit
-              ? 'rgba(30, 58, 95, 0.68)'
-              : 'rgba(15, 23, 42, 0.55)';
+              ? 'rgba(227, 235, 242, 0.96)'
+              : 'rgba(255, 255, 255, 0.96)';
           ctx.strokeStyle = filtered
             ? 'rgba(148, 163, 184, 0.45)'
             : lit
               ? 'rgba(148, 163, 184, 0.4)'
               : hovered
-                ? 'rgba(186, 210, 255, 0.45)'
+                ? 'rgba(76, 96, 119, 0.45)'
                 : 'rgba(100, 116, 139, 0.35)';
           ctx.lineWidth = filtered ? 1.5 : lit ? 1.4 : 1.2;
           if (typeof ctx.roundRect === 'function') {
@@ -2442,31 +2739,40 @@ const LineageUniverseScene = ({
           const textX = left + padX + 6;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.font = `700 ${Math.max(9, size - 3)}px "Segoe UI", system-ui, sans-serif`;
-          ctx.fillStyle = 'rgba(186, 210, 255, 0.85)';
+          ctx.font = `500 ${Math.max(9, size - 3)}px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif`;
+          ctx.fillStyle = 'rgba(76, 96, 119, 0.85)';
           ctx.fillText(tag, textX, p.y);
-          ctx.font = `700 ${size}px "Segoe UI", system-ui, sans-serif`;
+          ctx.font = `500 ${size}px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif`;
           ctx.fillStyle = filtered
-            ? 'rgba(255, 255, 255, 0.98)'
-            : 'rgba(240, 253, 250, 0.92)';
+            ? 'rgba(30, 49, 67, 0.98)'
+            : 'rgba(51, 65, 85, 0.96)';
           ctx.fillText(title, textX + tagW + gap, p.y);
           ctx.restore();
         }
       }
 
       // legend + controls
-      const legendX = 20;
+      const legendX = 22;
       const visibleTypes = STAGE_ORDER.filter((type) => nodes.some((node) => node.asset_type === type));
-      let legendY = height - 22 - visibleTypes.length * 24;
-      ctx.font = '11px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      let legendY = height - 175 - visibleTypes.length * 24;
+      ctx.font = '11px Inter, "IBM Plex Sans", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(71,85,105,0.55)';
       ctx.textAlign = 'left';
-      ctx.fillText(links.length ? `Связей: ${links.length}` : 'Связей в этом виде нет — это каталог корней', legendX, legendY - 18);
+      const dependencyCount = links.filter((link) => link.relationshipType !== 'CONTAINS').length;
+      ctx.fillText(
+        compactSchema
+          ? `Зависимостей: ${dependencyCount}${dependencyCount > 75 ? ' · агрегировано' : ''}`
+          : links.length
+            ? `Связей: ${links.length}`
+            : 'Показан список схем',
+        legendX,
+        legendY - 18
+      );
       for (const type of visibleTypes) {
         const color = TYPE_ACCENT[type] || '#8c8c8c';
         drawAssetGlyph(ctx, type, color, legendX + 8, legendY, 8);
-        ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
-        ctx.fillText(type, legendX + 24, legendY + 4);
+        ctx.fillStyle = 'rgba(51, 65, 85, 0.85)';
+        ctx.fillText(ruAssetLabel(type), legendX + 24, legendY + 4);
         legendY += 24;
       }
 
@@ -2474,7 +2780,7 @@ const LineageUniverseScene = ({
         const guide = sectionGuides.find((item) => item.label === hoverGuide);
         const active = kindFilterRef.current === hoverGuide;
         overlay.dataset.visible = '1';
-        overlay.innerHTML = `<strong>${hoverGuide}</strong><span>KIND · ${
+        overlay.innerHTML = `<strong>${hoverGuide}</strong><span>Тип · ${
           guide?.count ?? '—'
         } источников</span><em>фильтр каталога</em><small>${
           active ? 'Клик — снять фильтр по типу' : 'Клик — фильтр только по этому типу'
@@ -2493,10 +2799,10 @@ const LineageUniverseScene = ({
             formatStatsLine(statsFromNode(tip));
           const action =
             mode === 'roots'
-              ? 'Кликните, чтобы раскрыть поток источника слева направо'
+              ? 'Выберите схему, чтобы открыть её связи'
               : tipBody?.bridgeHubIds?.length
                 ? `Мост между источниками: ${bridgeNames}`
-                : 'Кликните, чтобы открыть Lineage объекта';
+                : 'Кликните, чтобы открыть связи объекта';
           const kindBit = tip.kind?.trim() ? ` · ${tip.kind.trim()}` : '';
           const statsBit = statsLine
             ? `<em class="lineage-universe-hud-stats">${statsLine}</em>`
@@ -2504,8 +2810,8 @@ const LineageUniverseScene = ({
           const qnBit = statsLine
             ? `<em>${tip.qualified_name || tip.id}</em>`
             : '';
-          overlay.innerHTML = `<strong>${tip.display_name}</strong><span>${tip.asset_type}${kindBit}${
-            tipBody?.bridgeHubIds?.length ? ' · BRIDGE' : ''
+          overlay.innerHTML = `<strong>${tip.display_name}</strong><span>${ruAssetLabel(tip.asset_type)}${kindBit}${
+            tipBody?.bridgeHubIds?.length ? ' · несколько источников' : ''
           }</span>${statsBit}${qnBit}<small>${action}</small>`;
         } else {
           overlay.dataset.visible = '0';
@@ -2527,14 +2833,13 @@ const LineageUniverseScene = ({
       exitId = null;
       userAdjustedView = false;
       spinHoldUntil = 0;
-      lastSpinNow = 0;
       cloudSpin = 0;
       applyCloudSpin(0);
       fitScene(true);
       onReset?.();
     };
 
-    const minZoom = mode === 'roots' ? 0.18 : 0.45;
+    const minZoom = mode === 'roots' ? 0.18 : 0.08;
 
     controlsRef.current = {
       zoomIn: () => {
@@ -2800,8 +3105,8 @@ const LineageUniverseScene = ({
       <div ref={overlayRef} className="lineage-universe-hud-card" data-visible="0" />
       {mode === 'chain' && schemasEnabled && (
         <section className="lineage-universe-schemas" aria-label="Схемы текущей цепочки">
-          <strong>Схемы · только текущая цепочка</strong>
-          <p>Наведение или фокус — подсветить; нажатие — закрепить; Esc — снять.</p>
+          <strong>Схемы в выбранной цепочке</strong>
+          <p>Наведите курсор для подсветки, нажмите для выбора.</p>
           {schemas.length ? schemas.map((group) => (
             <button key={group.key} type="button" aria-pressed={pinnedSchema === group.key}
               onMouseEnter={() => setHoveredSchema(group.key)}
@@ -2834,9 +3139,9 @@ const LineageUniverseScene = ({
             {
               value: 'pan',
               icon: (
-                <Tooltip title="Перемещение — перетаскивание сдвигает сцену">
+                <Tooltip title="Перемещение карты">
                   <span className="lineage-universe-toolbar__seg">
-                    <DragOutlined /> Move
+                    <DragOutlined /> Сдвиг
                   </span>
                 </Tooltip>
               ),
@@ -2844,9 +3149,9 @@ const LineageUniverseScene = ({
             {
               value: 'orbit',
               icon: (
-                <Tooltip title="Вращение — в каталоге крутит галактику, в потоке — камеру">
+                <Tooltip title="Вращение карты">
                   <span className="lineage-universe-toolbar__seg">
-                    <RetweetOutlined /> Orbit
+                    <RetweetOutlined /> Поворот
                   </span>
                 </Tooltip>
               ),
@@ -2901,7 +3206,7 @@ const LineageUniverseScene = ({
             Сбросить
           </Button>
         </Tooltip>
-        <Tooltip title="Двойной клик по узлу — центр камеры на нём">
+        <Tooltip title="Двойное нажатие — приблизить объект">
           <span className="lineage-universe-toolbar__hint">
             <AimOutlined /> 2× клик = центр
           </span>

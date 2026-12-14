@@ -1,5 +1,6 @@
 import type { FreshnessItem, LineageEdge, LineageNode, UnresolvedTarget } from '@shared/api/generated';
 import { flowEndpoints } from './components/lineageFlow';
+import { lineagePaths } from './lineagePaths';
 import type { LineageExportPayload } from './lineageSnapshot';
 
 /** Relations kept in the business HTML graph. Sources, loaders and storage drop out. */
@@ -86,13 +87,13 @@ export const findExportNode = (nodes: readonly LineageNode[], objectKey: string)
     ?? null;
 };
 
-/** Where the file opens. A schema opens its Universe flow; a table or view opens that object. */
+/** Where the file opens. A schema opens its panorama; a table or view opens that object. */
 export const exportOpenPath = (nodes: readonly LineageNode[], objectKey: string | null): string => {
-  if (!objectKey?.trim()) return '/lineage/universe';
+  if (!objectKey?.trim()) return lineagePaths.overview;
   const node = findExportNode(nodes, objectKey);
-  if (!node) return '/lineage/universe';
+  if (!node) return lineagePaths.overview;
   const id = encodeURIComponent(node.id);
-  return node.asset_type === 'SCHEMA' ? `/lineage/universe/${id}` : `/lineage/${id}`;
+  return node.asset_type === 'SCHEMA' ? `/lineage/panorama/${id}` : `/lineage/${id}`;
 };
 
 export type ExportOpenPlan = {
@@ -114,7 +115,7 @@ export const exportOpenPlan = (
 ): ExportOpenPlan => {
   const keys = exportObjectKeys(search, hash);
   if (!keys.length) {
-    return { path: '/lineage/universe', panoramaMemberIds: null, missing: [] };
+    return { path: lineagePaths.overview, panoramaMemberIds: null, missing: [] };
   }
   const resolved = keys.map((key) => ({ key, node: findExportNode(nodes, key) }));
   const missing = resolved.filter((item) => !item.node).map((item) => item.key);
@@ -132,13 +133,38 @@ export const exportOpenPlan = (
     ?? (relations[0] ? schemaUniverseFocus(nodes, edges, relations[0].id) : null);
   const memberIds = relations.map((node) => node.id);
   if (!ownerId) {
-    return { path: '/lineage/universe', panoramaMemberIds: memberIds, missing };
+    return { path: lineagePaths.overview, panoramaMemberIds: memberIds, missing };
   }
   return {
-    path: `/lineage/universe/${encodeURIComponent(ownerId)}`,
+    path: lineagePaths.panorama(ownerId),
     panoramaMemberIds: memberIds,
     missing,
   };
+};
+
+/**
+ * Where the downloaded file lands for the URL it was opened with.
+ * No parameters open the schema overview, `native` the panorama of all schemas,
+ * `panorama=<database.schema>` that schema, and `object` the object plan above.
+ */
+export const exportEntryPlan = (
+  nodes: readonly LineageNode[],
+  edges: readonly LineageEdge[],
+  search: string,
+  hash: string,
+): ExportOpenPlan => {
+  const params = new URLSearchParams(search.replace(/^\?/, ''));
+  const panorama = params.get('panorama');
+  const schema = panorama
+    ? nodes.find((node) => node.asset_type === 'SCHEMA' && node.qualified_name === panorama)
+    : undefined;
+  if (schema) {
+    return { path: lineagePaths.panorama(schema.id), panoramaMemberIds: null, missing: [] };
+  }
+  const overview = !hash
+    && !['object', 'object[]', 'native', 'panorama'].some((name) => params.has(name));
+  if (overview) return { path: lineagePaths.overview, panoramaMemberIds: null, missing: [] };
+  return exportOpenPlan(nodes, edges, search, hash);
 };
 
 /** Placeholder in the viewer template. Replaced with the snapshot JSON at download time. */
@@ -452,6 +478,10 @@ const schemaOwnerId = (
     && (item.schema_name?.trim() ?? '') === schema
   )?.id ?? null;
 };
+
+/** Id the schema panorama gives to the schema of a table or view. */
+export const relationSchemaId = (node: LineageNode): string =>
+  schemaNodeId(node.database?.trim() ?? '', node.schema_name?.trim() ?? '');
 
 /** Schema to open from a ring click or from a table or view inside it. */
 export const schemaUniverseFocus = (

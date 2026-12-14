@@ -399,6 +399,8 @@ export type ListRecentLoadsResponse = RecentLoadFileListResponse;
 
 export type ListLineageRootsResponse = LineageRootsResponse;
 
+export type ListLineagePanoramaResponse = LineageRootsResponse;
+
 export type ListAssetsData = {
     changedSince?: string | null;
     database?: string | null;

@@ -88,6 +88,24 @@ def list_lineage_roots(
     )
 
 
+@assets_router.get(
+    "/lineage/panorama", response_model=LineageRootsResponse, operation_id="listLineagePanorama"
+)
+def list_lineage_panorama(
+    service: Annotated[LineageService, Depends(get_lineage_service)],
+    status_service: Annotated[CollectionStatusService, Depends(get_collection_status_service)],
+) -> LineageRootsResponse:
+    payload = service.list_panorama()
+    return LineageRootsResponse(
+        nodes=[lineage_node(node) for node in payload["nodes"]],
+        edges=[lineage_edge(edge) for edge in payload["edges"]],
+        unresolved_targets=[
+            UnresolvedTarget.model_validate(item) for item in payload["unresolved_targets"]
+        ],
+        collector_freshness=freshness_items(status_service.list_status()),
+    )
+
+
 @assets_router.get("/assets", response_model=AssetListResponse, operation_id="listAssets")
 def list_assets(
     service: Annotated[AssetService, Depends(get_asset_service)],

@@ -326,6 +326,27 @@
         }
       }
     },
+    "/api/v1/lineage/panorama": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "List Lineage Panorama",
+        "operationId": "listLineagePanorama",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineageRootsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assets": {
       "get": {
         "tags": [

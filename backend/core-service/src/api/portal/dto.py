@@ -391,6 +391,7 @@ def lineage_node(
     # Membership is snapshot evidence, never inferred from a dotted display name.
     membership: dict[str, str | None] = {"database": None, "schema_name": None}
     if not asset.attributes.get("unresolved") and asset.asset_type.value in {
+        "SCHEMA",
         "TABLE",
         "VIEW",
         "MATERIALIZED_VIEW",

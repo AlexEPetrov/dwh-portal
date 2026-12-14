@@ -1,0 +1,1309 @@
+diff --git a/backend/core-service/src/domains/catalog/services/lineage_service.py b/backend/core-service/src/domains/catalog/services/lineage_service.py
+--- a/backend/core-service/src/domains/catalog/services/lineage_service.py
++++ b/backend/core-service/src/domains/catalog/services/lineage_service.py
+@@ -38,7 +38,7 @@
+         nodes.sort(
+             key=lambda asset: (asset.asset_type.value, asset.name.lower(), asset.qualified_name)
+         )
+-        # Bounded downstream tallies for Universe sizing / HUD (edges stay empty).
++        # Bounded downstream tallies for the source list (edges stay empty).
+         counts = {
+             asset.id: self._downstream_type_counts(asset.id, index, assets) for asset in nodes
+         }
+@@ -47,6 +47,34 @@
+             "edges": [],
+             "unresolved_targets": [],
+             "counts": counts,
++        }
++
++    def list_panorama(self) -> dict:
++        """Complete active catalog snapshot, with one data-flow edge read."""
++        assets = {
++            asset.id: asset
++            for asset_type in AssetType
++            if asset_type != AssetType.DATABASE
++            for asset in self._list_active(asset_type)
++        }
++        edges = [
++            edge for edge in self._store.list_relationships(types=set(LINEAGE_RELATIONSHIP_TYPES))
++            if edge.from_asset_id in assets and edge.to_asset_id in assets
++        ]
++        nodes = sorted(assets.values(), key=lambda asset: (
++            asset.asset_type.value, asset.qualified_name, str(asset.id)
++        ))
++        return {
++            "nodes": nodes,
++            "edges": sorted(edges, key=lambda edge: str(edge.id)),
++            "unresolved_targets": [
++                {
++                    "asset_id": str(asset.id),
++                    "qualified_name": asset.qualified_name,
++                    "target_ref": asset.attributes.get("target_ref", {}),
++                }
++                for asset in nodes if asset.attributes.get("unresolved")
++            ],
+         }
+ 
+     def _downstream_type_counts(
+diff --git a/backend/core-service/src/api/portal/assets.py b/backend/core-service/src/api/portal/assets.py
+--- a/backend/core-service/src/api/portal/assets.py
++++ b/backend/core-service/src/api/portal/assets.py
+@@ -88,6 +88,24 @@
+     )
+ 
+ 
++@assets_router.get(
++    "/lineage/panorama", response_model=LineageRootsResponse, operation_id="listLineagePanorama"
++)
++def list_lineage_panorama(
++    service: Annotated[LineageService, Depends(get_lineage_service)],
++    status_service: Annotated[CollectionStatusService, Depends(get_collection_status_service)],
++) -> LineageRootsResponse:
++    payload = service.list_panorama()
++    return LineageRootsResponse(
++        nodes=[lineage_node(node) for node in payload["nodes"]],
++        edges=[lineage_edge(edge) for edge in payload["edges"]],
++        unresolved_targets=[
++            UnresolvedTarget.model_validate(item) for item in payload["unresolved_targets"]
++        ],
++        collector_freshness=freshness_items(status_service.list_status()),
++    )
++
++
+ @assets_router.get("/assets", response_model=AssetListResponse, operation_id="listAssets")
+ def list_assets(
+     service: Annotated[AssetService, Depends(get_asset_service)],
+diff --git a/backend/core-service/src/api/portal/dto.py b/backend/core-service/src/api/portal/dto.py
+--- a/backend/core-service/src/api/portal/dto.py
++++ b/backend/core-service/src/api/portal/dto.py
+@@ -391,6 +391,7 @@
+     # Membership is snapshot evidence, never inferred from a dotted display name.
+     membership: dict[str, str | None] = {"database": None, "schema_name": None}
+     if not asset.attributes.get("unresolved") and asset.asset_type.value in {
++        "SCHEMA",
+         "TABLE",
+         "VIEW",
+         "MATERIALIZED_VIEW",
+diff --git a/backend/core-service/tests/unit/test_catalog/test_lineage_schema_context.py b/backend/core-service/tests/unit/test_catalog/test_lineage_schema_context.py
+--- a/backend/core-service/tests/unit/test_catalog/test_lineage_schema_context.py
++++ b/backend/core-service/tests/unit/test_catalog/test_lineage_schema_context.py
+@@ -10,7 +10,7 @@
+ 
+ @pytest.mark.parametrize("asset_type", list(AssetType))
+ @pytest.mark.parametrize("counts", [None, {"TABLE": 3}])
+-def test_membership_only_for_resolved_relations(asset_type, counts):
++def test_membership_only_for_resolved_schemas_and_relations(asset_type, counts):
+     now = datetime.datetime.now(datetime.UTC)
+     asset = Asset(
+         asset_type=asset_type,
+@@ -23,7 +23,7 @@
+         attributes={"database": "Db.with.dot", "schema": "Schema.with.dot"},
+     )
+     node = lineage_node(asset, counts=counts)
+-    relation = asset_type in {AssetType.TABLE, AssetType.VIEW, AssetType.MATERIALIZED_VIEW}
++    relation = asset_type in {AssetType.SCHEMA, AssetType.TABLE, AssetType.VIEW, AssetType.MATERIALIZED_VIEW}
+     assert node.database == ("Db.with.dot" if relation else None)
+     assert node.schema_name == ("Schema.with.dot" if relation else None)
+     asset.attributes["unresolved"] = True
+diff --git a/frontend/web/src/shared/api/generated/services.gen.ts b/frontend/web/src/shared/api/generated/services.gen.ts
+--- a/frontend/web/src/shared/api/generated/services.gen.ts
++++ b/frontend/web/src/shared/api/generated/services.gen.ts
+@@ -3,7 +3,7 @@
+ import type { CancelablePromise } from './core/CancelablePromise';
+ import { OpenAPI } from './core/OpenAPI';
+ import { request as __request } from './core/request';
+-import type { HealthCheckHealthGetResponse, LoginApiAuthLoginPostData, LoginApiAuthLoginPostResponse, LogoutApiAuthLogoutPostResponse, GetSessionApiAuthSessionGetData, GetSessionApiAuthSessionGetResponse, ChatWithAiApiAiChatPostData, ChatWithAiApiAiChatPostResponse, ChatWithAiStreamApiAiChatStreamPostData, ChatWithAiStreamApiAiChatStreamPostResponse, GetVersionApiSystemVersionGetResponse, GetOverviewResponse, ListRecentLoadsData, ListRecentLoadsResponse, ListLineageRootsResponse, ListAssetsData, ListAssetsResponse, GetAssetData, GetAssetResponse, GetAssetColumnsData, GetAssetColumnsResponse, GetAssetLineageData, GetAssetLineageResponse, ListAssetLoadsData, ListAssetLoadsResponse, GetStorageResponse, GetStorageHistoryData, GetStorageHistoryResponse, ListChangesData, ListChangesResponse, GetChangeData, GetChangeResponse, GetCollectionStatusResponse, RunPortalCollectData, RunPortalCollectResponse } from './types.gen';
++import type { HealthCheckHealthGetResponse, LoginApiAuthLoginPostData, LoginApiAuthLoginPostResponse, LogoutApiAuthLogoutPostResponse, GetSessionApiAuthSessionGetData, GetSessionApiAuthSessionGetResponse, ChatWithAiApiAiChatPostData, ChatWithAiApiAiChatPostResponse, ChatWithAiStreamApiAiChatStreamPostData, ChatWithAiStreamApiAiChatStreamPostResponse, GetVersionApiSystemVersionGetResponse, GetOverviewResponse, ListRecentLoadsData, ListRecentLoadsResponse, ListLineageRootsResponse, ListLineagePanoramaResponse, ListAssetsData, ListAssetsResponse, GetAssetData, GetAssetResponse, GetAssetColumnsData, GetAssetColumnsResponse, GetAssetLineageData, GetAssetLineageResponse, ListAssetLoadsData, ListAssetLoadsResponse, GetStorageResponse, GetStorageHistoryData, GetStorageHistoryResponse, ListChangesData, ListChangesResponse, GetChangeData, GetChangeResponse, GetCollectionStatusResponse, RunPortalCollectData, RunPortalCollectResponse } from './types.gen';
+ 
+ /**
+  * Health Check
+@@ -142,6 +142,16 @@
+ export const listLineageRoots = (): CancelablePromise<ListLineageRootsResponse> => { return __request(OpenAPI, {
+     method: 'GET',
+     url: '/api/v1/lineage/roots'
++}); };
++
++/**
++ * List Lineage Panorama
++ * @returns LineageRootsResponse Successful Response
++ * @throws ApiError
++ */
++export const listLineagePanorama = (): CancelablePromise<ListLineagePanoramaResponse> => { return __request(OpenAPI, {
++    method: 'GET',
++    url: '/api/v1/lineage/panorama'
+ }); };
+ 
+ /**
+diff --git a/frontend/web/src/shared/api/generated/types.gen.ts b/frontend/web/src/shared/api/generated/types.gen.ts
+--- a/frontend/web/src/shared/api/generated/types.gen.ts
++++ b/frontend/web/src/shared/api/generated/types.gen.ts
+@@ -399,6 +399,8 @@
+ 
+ export type ListLineageRootsResponse = LineageRootsResponse;
+ 
++export type ListLineagePanoramaResponse = LineageRootsResponse;
++
+ export type ListAssetsData = {
+     changedSince?: string | null;
+     database?: string | null;
+diff --git a/common/contracts/openapi/openapi.json b/common/contracts/openapi/openapi.json
+--- a/common/contracts/openapi/openapi.json
++++ b/common/contracts/openapi/openapi.json
+@@ -326,6 +326,27 @@
+         }
+       }
+     },
++    "/api/v1/lineage/panorama": {
++      "get": {
++        "tags": [
++          "catalog"
++        ],
++        "summary": "List Lineage Panorama",
++        "operationId": "listLineagePanorama",
++        "responses": {
++          "200": {
++            "description": "Successful Response",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/LineageRootsResponse"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
+     "/api/v1/assets": {
+       "get": {
+         "tags": [
+diff --git a/frontend/web/src/modules/catalog/queries.ts b/frontend/web/src/modules/catalog/queries.ts
+--- a/frontend/web/src/modules/catalog/queries.ts
++++ b/frontend/web/src/modules/catalog/queries.ts
+@@ -15,6 +15,7 @@
+     listAssets,
+     listChanges,
+     listLineageRoots,
++    listLineagePanorama,
+     listRecentLoads,
+ } from '@shared/api/generated';
+ import type { CancelablePromise } from '@shared/api/generated/core/CancelablePromise';
+@@ -120,6 +121,30 @@
+     if (!snapshot) {
+         return query;
+     }
++    return {
++        ...query,
++        data: snapshotGraph(snapshot),
++        error: null,
++        isError: false as const,
++        isPending: false as const,
++        isLoading: false as const,
++        isFetching: false as const,
++        isSuccess: true as const,
++        status: 'success' as const,
++        fetchStatus: 'idle' as const,
++    };
++};
++
++/** The exported snapshot and online panorama have the same data contract. */
++export const useCatalogPanorama = () => {
++    const snapshot = useContext(LineageSnapshotContext);
++    const query = useQuery<LineageRootsResponse>({
++        ...lifecycle,
++        queryKey: [...catalogScope, 'lineage', 'panorama'],
++        enabled: snapshot == null,
++        queryFn: ({ signal }) => requestWithSignal(signal, listLineagePanorama()),
++    });
++    if (!snapshot) return query;
+     return {
+         ...query,
+         data: snapshotGraph(snapshot),
+diff --git a/frontend/web/src/modules/catalog/index.tsx b/frontend/web/src/modules/catalog/index.tsx
+--- a/frontend/web/src/modules/catalog/index.tsx
++++ b/frontend/web/src/modules/catalog/index.tsx
+@@ -9,7 +9,8 @@
+ const ObjectDetailPage = lazy(() => import('./pages/ObjectDetailPage'));
+ const StoragePage = lazy(() => import('./pages/StoragePage'));
+ const LineagePage = lazy(() => import('./pages/LineagePage'));
+-const LineageUniversePage = lazy(() => import('./pages/LineageUniversePage'));
++const LineagePanoramaPage = lazy(() => import('./pages/LineagePanoramaPage'));
++const LineageLegacyRedirect = lazy(() => import('./pages/LineageLegacyRedirect'));
+ const ChangesPage = lazy(() => import('./pages/ChangesPage'));
+ 
+ /** Public catalog landing page; consumers need not import catalog internals. */
+@@ -24,9 +25,12 @@
+   { path: '/objects', element: wrap(<ObjectsPage />) },
+   { path: '/objects/:assetId', element: wrap(<ObjectDetailPage />) },
+   { path: '/storage', element: wrap(<StoragePage />) },
+-  { path: '/lineage', element: wrap(<LineagePage />) },
+-  { path: '/lineage/universe', element: wrap(<LineageUniversePage />) },
+-  { path: '/lineage/universe/:assetId', element: wrap(<LineageUniversePage />) },
++  { path: '/lineage', element: wrap(<LineagePanoramaPage />) },
++  { path: '/lineage/panorama', element: wrap(<LineagePanoramaPage />) },
++  { path: '/lineage/panorama/:assetId', element: wrap(<LineagePanoramaPage />) },
++  { path: '/lineage/sources', element: wrap(<LineagePage />) },
++  { path: '/lineage/universe', element: wrap(<LineageLegacyRedirect />) },
++  { path: '/lineage/universe/:assetId', element: wrap(<LineageLegacyRedirect />) },
+   { path: '/lineage/:assetId', element: wrap(<LineagePage />) },
+   { path: '/changes', element: wrap(<ChangesPage />) },
+ ];
+@@ -38,9 +42,9 @@
+   menu,
+   routes,
+   registerContributions(registry) {
+-    registerHeaderNavigation(registry, 'catalog.universe', {
++    registerHeaderNavigation(registry, 'catalog.panorama', {
+       label: 'Панорама',
+-      path: '/lineage/universe',
++      path: '/lineage/panorama',
+       order: 10,
+     });
+   },
+diff --git a/frontend/web/src/modules/catalog/menu.tsx b/frontend/web/src/modules/catalog/menu.tsx
+--- a/frontend/web/src/modules/catalog/menu.tsx
++++ b/frontend/web/src/modules/catalog/menu.tsx
+@@ -10,7 +10,7 @@
+       { path: '/', label: 'Обзор' },
+       { path: '/objects', label: 'Все объекты' },
+       { path: '/storage', label: 'Хранение' },
+-      { path: '/lineage', label: 'Lineage' },
++      { path: '/lineage', label: 'Происхождение данных' },
+       { path: '/changes', label: 'Изменения' },
+     ],
+   },
+diff --git a/frontend/web/src/modules/catalog/lineageExport.ts b/frontend/web/src/modules/catalog/lineageExport.ts
+--- a/frontend/web/src/modules/catalog/lineageExport.ts
++++ b/frontend/web/src/modules/catalog/lineageExport.ts
+@@ -86,13 +86,13 @@
+     ?? null;
+ };
+ 
+-/** Where the file opens. A schema opens its Universe flow; a table or view opens that object. */
++/** Where the file opens. A schema opens its panorama; a table or view opens that object. */
+ export const exportOpenPath = (nodes: readonly LineageNode[], objectKey: string | null): string => {
+-  if (!objectKey?.trim()) return '/lineage/universe';
++  if (!objectKey?.trim()) return '/lineage/panorama';
+   const node = findExportNode(nodes, objectKey);
+-  if (!node) return '/lineage/universe';
++  if (!node) return '/lineage/panorama';
+   const id = encodeURIComponent(node.id);
+-  return node.asset_type === 'SCHEMA' ? `/lineage/universe/${id}` : `/lineage/${id}`;
++  return node.asset_type === 'SCHEMA' ? `/lineage/panorama/${id}` : `/lineage/${id}`;
+ };
+ 
+ export type ExportOpenPlan = {
+@@ -114,7 +114,7 @@
+ ): ExportOpenPlan => {
+   const keys = exportObjectKeys(search, hash);
+   if (!keys.length) {
+-    return { path: '/lineage/universe', panoramaMemberIds: null, missing: [] };
++    return { path: '/lineage/panorama', panoramaMemberIds: null, missing: [] };
+   }
+   const resolved = keys.map((key) => ({ key, node: findExportNode(nodes, key) }));
+   const missing = resolved.filter((item) => !item.node).map((item) => item.key);
+@@ -132,10 +132,10 @@
+     ?? (relations[0] ? schemaUniverseFocus(nodes, edges, relations[0].id) : null);
+   const memberIds = relations.map((node) => node.id);
+   if (!ownerId) {
+-    return { path: '/lineage/universe', panoramaMemberIds: memberIds, missing };
++    return { path: '/lineage/panorama', panoramaMemberIds: memberIds, missing };
+   }
+   return {
+-    path: `/lineage/universe/${encodeURIComponent(ownerId)}`,
++    path: `/lineage/panorama/${encodeURIComponent(ownerId)}`,
+     panoramaMemberIds: memberIds,
+     missing,
+   };
+@@ -453,7 +453,7 @@
+   )?.id ?? null;
+ };
+ 
+-/** Schema to open from a ring click or from a table or view inside it. */
++/** Schema to open from a schema click or from a table or view inside it. */
+ export const schemaUniverseFocus = (
+   nodes: readonly LineageNode[],
+   edges: readonly LineageEdge[],
+diff --git a/frontend/web/src/modules/catalog/components/LineageWorkspace.tsx b/frontend/web/src/modules/catalog/components/LineageWorkspace.tsx
+--- a/frontend/web/src/modules/catalog/components/LineageWorkspace.tsx
++++ b/frontend/web/src/modules/catalog/components/LineageWorkspace.tsx
+@@ -1,12 +1,11 @@
+ import { ArrowLeftOutlined, DownloadOutlined, ExportOutlined } from '@ant-design/icons';
+-import { FreshnessBar } from '@shared/ui/portal';
+ import { getAssetLineage } from '@shared/api/generated';
+ import { Alert, Button, Select, Spin, Tooltip, Typography } from 'antd';
+-import { useEffect, useMemo, useState } from 'react';
+-import { useNavigate, useSearchParams } from 'react-router-dom';
++import { useEffect, useState } from 'react';
++import { useNavigate } from 'react-router-dom';
+ import { ASSET_TYPE_LABELS } from '../assetTypes';
+ import ExtractionLoadsPanel from './ExtractionLoadsPanel';
+-import LineageGraph from './LineageGraph';
++import LineagePresentation from './LineagePresentation';
+ import UnresolvedTargetsAlert from './UnresolvedTargetsAlert';
+ import { businessLineageExport, downloadLineageExport, mergeLineageGraphs } from '../lineageExport';
+ import type { LineageExportPayload } from '../lineageSnapshot';
+@@ -25,8 +24,6 @@
+ /** One lineage screen for the standalone route and the object card tab. */
+ const LineageWorkspace = ({ assetId, embedded = false }: Props) => {
+   const navigate = useNavigate();
+-  const [searchParams] = useSearchParams();
+-  const view = searchParams.get('view') === 'map' ? 'map' : 'list';
+   const [searchText, setSearchText] = useState('');
+   const [exporting, setExporting] = useState(false);
+   const [exportError, setExportError] = useState<string | null>(null);
+@@ -55,28 +52,6 @@
+     label: selectedAsset ? pickerLabel(selectedAsset.qualified_name, selectedAsset.asset_type) : assetId,
+   } : undefined;
+ 
+-  const chainHint = useMemo(() => {
+-    if (!assetId || !lineage) {
+-      return null;
+-    }
+-    const types = new Set(lineage.nodes.map((node) => node.asset_type));
+-    const hasSource = types.has('DATA_SOURCE');
+-    const hasExtraction = types.has('EXTRACTION_SOURCE');
+-    const hasTable = types.has('TABLE') || types.has('VIEW') || types.has('MATERIALIZED_VIEW');
+-    const hasProcess = types.has('PROCESS');
+-    if (hasSource && hasExtraction && hasProcess && hasTable) {
+-      return null;
+-    }
+-    const missing: string[] = [];
+-    if (!hasSource) missing.push('источники данных');
+-    if (!hasExtraction) missing.push('источники извлечения');
+-    if (!hasProcess) missing.push('процессы');
+-    if (!hasTable) missing.push('таблицы и представления');
+-    return missing;
+-  }, [assetId, lineage]);
+-
+-  const freshness = lineage?.collector_freshness ?? [];
+-  const freshnessNotices = freshness.filter((item) => item.status !== 'SUCCESS').length;
+   const selectedIsExtraction = selectedAssetQuery.data?.asset_type === 'EXTRACTION_SOURCE'
+     && selectedAssetQuery.data.source_provider === 'extraction_registry';
+ 
+@@ -84,7 +59,7 @@
+     <div className={embedded ? 'lineage-page lineage-page--embedded' : 'lineage-page'}>
+       {!embedded ? <header className="lineage-page__header">
+         <Typography.Title level={2} style={{ margin: 0 }}>
+-          Lineage
++          Происхождение данных
+         </Typography.Title>
+         <Typography.Text type="secondary">Откуда поступают данные и куда передаются</Typography.Text>
+       </header> : null}
+@@ -111,7 +86,7 @@
+             }
+             onChange={(selection: typeof pickerValue) => {
+               setSearchText('');
+-              navigate(`${selection ? `/lineage/${selection.value}` : '/lineage'}?view=${view}`);
++              navigate(selection ? `/lineage/${encodeURIComponent(selection.value)}` : '/lineage/sources');
+             }}
+           />
+           {searchResult && searchResult.total > searchResult.items.length ? (
+@@ -121,21 +96,21 @@
+           ) : null}
+         </div> : null}
+         {!embedded && assetId ? (
+-          <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(`/lineage?view=${view}`)}>
++          <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/lineage/sources')}>
+             Все источники
+           </Button>
+         ) : null}
+         {embedded ? (
+-          <Button type="link" onClick={() => navigate(`/lineage/${assetId}?view=${view}`)}>
+-            Открыть на странице Lineage
++          <Button type="link" onClick={() => navigate(`/lineage/${encodeURIComponent(assetId)}`)}>
++            Открыть происхождение данных
+           </Button>
+         ) : null}
+           <Button
+             type="text"
+             icon={<ExportOutlined />}
+-            className="lineage-universe-entry"
++            className="lineage-panorama-entry"
+             onClick={() =>
+-              navigate(assetId ? `/lineage/universe/${assetId}` : '/lineage/universe')
++              navigate(assetId ? `/lineage/panorama/${encodeURIComponent(assetId)}` : '/lineage/panorama')
+             }
+           >
+             Открыть в панораме
+@@ -169,7 +144,7 @@
+                     const payload: LineageExportPayload = {
+                       title: names.length
+                         ? names.join(', ')
+-                        : selectedAsset?.display_name || selectedAsset?.qualified_name || 'Lineage',
++                        : selectedAsset?.display_name || selectedAsset?.qualified_name || 'Происхождение данных',
+                       asset_id: sourceIds[0] ?? assetId ?? null,
+                       nodes: business.nodes,
+                       edges: business.edges,
+@@ -189,21 +164,6 @@
+             </span>
+           </Tooltip>
+       </div>
+-      {lineage ? (
+-        <details className="lineage-page__details">
+-          <summary>
+-            Актуальность метаданных · {freshness.length
+-              ? freshnessNotices
+-                ? `требуют внимания: ${freshnessNotices} из ${freshness.length} коллекторов`
+-                : 'все коллекторы обновлены'
+-              : 'снимки ещё не публиковались'}
+-          </summary>
+-          <Typography.Paragraph type="secondary">
+-            Статусы относятся к снимкам каталога, а не к свежести самих данных или успешности загрузок.
+-          </Typography.Paragraph>
+-          <FreshnessBar items={freshness} />
+-        </details>
+-      ) : null}
+       {selectedAssetQuery.isError ? <Alert type="error" showIcon message="Не удалось загрузить сведения выбранного объекта и доступность загрузок" description={selectedAssetQuery.error.message} /> : null}
+       {assetId && selectedAssetQuery.isPending ? <Typography.Text type="secondary">Загрузка сведений выбранного объекта…</Typography.Text> : null}
+       {lineageQuery.isFetching ? <Spin size="small" /> : null}
+@@ -213,15 +173,14 @@
+       {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
+       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+         {lineageQuery.isError ? (
+-          <Alert type="error" showIcon message="Не удалось загрузить lineage" description={lineageQuery.error.message} />
++          <Alert type="error" showIcon message="Не удалось загрузить связи данных" description={lineageQuery.error.message} />
+         ) : lineage ? (
+-          <LineageGraph
++          <LineagePresentation
+             key={assetId ?? 'roots'}
+             nodes={lineage.nodes}
+             edges={lineage.edges}
+             selectedAssetId={assetId}
+-            fillHeight
+-            syncViewInUrl
++            embedded={embedded}
+             rootsOverview={!assetId}
+             exportSourceIds={exportSourceIds}
+             onToggleExportSource={assetId ? undefined : (id) => {
+@@ -231,19 +190,9 @@
+             }}
+           />
+         ) : (
+-          <Spin tip="Загрузка lineage…"><div style={{ minHeight: 160 }} /></Spin>
++          <Spin tip="Загрузка связей данных…"><div style={{ minHeight: 160 }} /></Spin>
+         )}
+       </div>
+-      {chainHint ? (
+-        <details key={assetId} className="lineage-page__details">
+-          <summary>Некоторые этапы не представлены · Диагностика</summary>
+-          <Typography.Paragraph type="secondary">
+-            В доступном графе не найдены: {chainHint.join(', ')}. Показаны известные связи
+-            в пределах глубины обхода. Отсутствие этапа не означает ошибку: состав цепочки
+-            зависит от объекта и доступных метаданных.
+-          </Typography.Paragraph>
+-        </details>
+-      ) : null}
+       {selectedIsExtraction && assetId ? (
+         <ExtractionLoadsPanel key={assetId} assetId={assetId} hideWhenUnavailable compact />
+       ) : null}
+diff --git a/frontend/web/src/modules/catalog/pages/ObjectsPage.tsx b/frontend/web/src/modules/catalog/pages/ObjectsPage.tsx
+--- a/frontend/web/src/modules/catalog/pages/ObjectsPage.tsx
++++ b/frontend/web/src/modules/catalog/pages/ObjectsPage.tsx
+@@ -171,11 +171,11 @@
+         width: 220,
+         render: (_, row) => (
+           <Space size={4} onClick={(event) => event.stopPropagation()}>
+-            <Button size="small" type="link" onClick={() => navigate(`/lineage/universe/${row.id}`)}>
++            <Button size="small" type="link" onClick={() => navigate(`/lineage/panorama/${row.id}`)}>
+               Панорама
+             </Button>
+             <Button size="small" type="link" onClick={() => navigate(`/lineage/${row.id}`)}>
+-              Lineage
++              Происхождение данных
+             </Button>
+           </Space>
+         ),
+diff --git a/frontend/web/src/modules/catalog/pages/ObjectDetailPage.tsx b/frontend/web/src/modules/catalog/pages/ObjectDetailPage.tsx
+--- a/frontend/web/src/modules/catalog/pages/ObjectDetailPage.tsx
++++ b/frontend/web/src/modules/catalog/pages/ObjectDetailPage.tsx
+@@ -14,17 +14,17 @@
+ const nextStepHint = (assetType: string): string => {
+   switch (assetType) {
+     case 'DATA_SOURCE':
+-      return 'Дальше: откройте Lineage — увидите extraction sources и путь до таблиц.';
++      return 'Дальше: откройте происхождение данных — увидите источники извлечения и путь до таблиц.';
+     case 'EXTRACTION_SOURCE':
+-      return 'Дальше: Lineage покажет место хранения и PROCESS; в списке объектов можно открыть связанный loader.';
++      return 'Дальше: граф покажет место хранения и процесс; в списке объектов можно открыть связанный загрузчик.';
+     case 'PROCESS':
+-      return 'Дальше: Lineage — READS_FROM места хранения и WRITES_TO таблицы (если get_metadata отработал).';
++      return 'Дальше: граф покажет чтение из места хранения и запись в таблицы, если эти связи известны.';
+     case 'TABLE':
+     case 'VIEW':
+     case 'MATERIALIZED_VIEW':
+-      return 'Дальше: Lineage вверх по цепочке — откуда пришли данные.';
++      return 'Дальше: посмотрите связи с источниками — откуда пришли данные.';
+     default:
+-      return 'Дальше: карточка соседних объектов или Lineage, если есть data-flow рёбра.';
++      return 'Дальше: карточка соседних объектов или граф, если известны зависимости данных.';
+   }
+ };
+ 
+@@ -110,7 +110,7 @@
+     },
+     {
+       key: 'lineage',
+-      label: 'Lineage',
++      label: 'Происхождение данных',
+       children: <LineageWorkspace key={asset.id} assetId={asset.id} embedded />,
+     },
+     ...(showLoads
+@@ -181,7 +181,7 @@
+           <Tag>{asset.asset_type}</Tag>
+           <Tag color={asset.status === 'deleted' ? 'red' : 'green'}>{asset.status}</Tag>
+           <Button type="primary" onClick={() => navigate(`/lineage/${asset.id}`)}>
+-            Открыть Lineage
++            Происхождение данных
+           </Button>
+           <Button onClick={() => navigate('/objects')}>К списку</Button>
+         </Space>
+diff --git a/frontend/web/src/modules/catalog/components/UnresolvedTargetsAlert.tsx b/frontend/web/src/modules/catalog/components/UnresolvedTargetsAlert.tsx
+--- a/frontend/web/src/modules/catalog/components/UnresolvedTargetsAlert.tsx
++++ b/frontend/web/src/modules/catalog/components/UnresolvedTargetsAlert.tsx
+@@ -21,7 +21,7 @@
+           <summary style={{ cursor: 'pointer' }}>Показать список целей</summary>
+           {expanded ? (
+             <div>
+-              <p>Цели из показанного окружения lineage не сопоставлены с объектами каталога. Они могут относиться к связанным процессам, а не только к выбранному источнику.</p>
++              <p>Цели из показанного окружения объекта не сопоставлены с объектами каталога. Они могут относиться к связанным процессам, а не только к выбранному источнику.</p>
+               <ul style={{ maxHeight: 200, overflow: 'auto', overflowWrap: 'anywhere', paddingLeft: 20, marginBottom: 0 }}>
+                 {targets.map((target) => (
+                   <li key={target.asset_id}>{target.qualified_name}</li>
+diff --git a/frontend/web/lineage-export.html b/frontend/web/lineage-export.html
+--- a/frontend/web/lineage-export.html
++++ b/frontend/web/lineage-export.html
+@@ -3,80 +3,16 @@
+   <head>
+     <meta charset="UTF-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+-    <title>Lineage</title>
++    <title>Происхождение данных</title>
+     <style>
+-      html, body, #root { height: 100%; margin: 0; background: #fff; color: #0f172a; }
+-      [data-theme='dark'] html,
+-      [data-theme='dark'] body,
+-      [data-theme='dark'] #root { background: #020617; color: #e2e8f0; }
+-      .lineage-export-miss { margin: 0; padding: 8px 16px; background: #fff7e6; color: #874d00; }
+-      [data-theme='dark'] .lineage-export-miss { background: #4a3410; color: #ffe7ba; }
++      html, body, #root { height: 100%; margin: 0; background: #f4f7fb; color: #19314d; }
+       #root { min-height: 0; }
+-      .lineage-export-universe { height: 100%; display: flex; flex-direction: column; box-sizing: border-box; background: #05070f; }
+-      .lineage-export-universe .lineage-universe-page { flex: 1; min-height: 0; margin: 0; }
+-      .lineage-export-object { box-sizing: border-box; max-width: 720px; padding: 24px; }
+-      .lineage-export-tree-page { height: 100%; display: flex; flex-direction: column; min-height: 0; background: #fff; color: #0f172a; }
+-      .lineage-export-tree-page__head { flex: 0 0 auto; padding: 16px 20px 8px; }
+-      .lineage-export-tree-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 20px; }
+-      .lineage-export-tree { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #fff; color: #0f172a; }
+-      .lineage-export-tree--embedded { flex: 0 0 320px; width: 320px; border-right: 1px solid rgba(0, 0, 0, 0.06); }
+-      .lineage-export-explorer { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+-      .lineage-export-explorer__bar {
+-        flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
+-        gap: 12px; padding: 8px 16px; border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+-      }
+-      .lineage-export-inspector {
+-        flex: 0 0 340px; width: 340px; min-width: 0; min-height: 0; overflow: auto;
+-        border-right: 1px solid rgba(0, 0, 0, 0.06);
+-      }
+-      .lineage-export-inspector .lineage-inspector { border-inline-start: 0; height: 100%; box-sizing: border-box; }
+-      .lineage-export-graph { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+-      .lineage-export-graph .lineage-map-pane { width: 100%; height: 100%; }
+-      [data-theme='dark'] .lineage-export-explorer__bar,
+-      [data-theme='dark'] .lineage-export-inspector { border-color: #1f2937; }
+-      .lineage-export-tree__row { display: inline-flex; align-items: baseline; gap: 8px; }
+-      .lineage-export-tree__open { border: 0; background: none; color: #1677ff; cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
+-      [data-theme='dark'] .lineage-export-tree-page,
+-      [data-theme='dark'] .lineage-export-tree { background: #0f172a; color: #e2e8f0; }
+-      [data-theme='dark'] .lineage-export-tree--embedded { border-right-color: #1f2937; }
+-      [data-theme='dark'] .lineage-export-tree__open { color: #93c5fd; }
+-      .lineage-export-body { flex: 1; min-height: 0; display: flex; gap: 0; }
+-      .lineage-export-catalog {
+-        flex: 0 0 340px; width: 340px; min-width: 0; min-height: 0; overflow: auto;
+-        padding: 0 8px 12px 0; box-sizing: border-box;
+-      }
+-      .lineage-export-catalog__schema { margin: 0 0 16px; }
+-      .lineage-export-catalog__schema-open {
+-        display: block; width: 100%; margin: 0 0 6px; padding: 0; border: 0; background: none;
+-        color: inherit; cursor: pointer; text-align: left; font: inherit; font-size: 14px; font-weight: 600;
+-        overflow-wrap: anywhere;
+-      }
+-      .lineage-export-catalog__list { margin: 2px 0 8px; padding: 0; list-style: none; }
+-      .lineage-export-catalog__row {
+-        display: block; margin: 0 0 8px; padding: 4px 6px; border-radius: 6px;
+-      }
+-      .lineage-export-catalog__row.is-current { background: rgba(22, 119, 255, 0.14); }
+-      .lineage-export-catalog__name {
+-        display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none;
+-        color: #1677ff; text-align: left; cursor: pointer; font: inherit; line-height: 1.35;
+-        overflow-wrap: anywhere;
+-      }
+-      .lineage-export-catalog__actions { display: flex; gap: 12px; margin-top: 2px; }
+-      .lineage-export-catalog__jump {
+-        padding: 0; border: 0; background: none;
+-        color: inherit; opacity: 0.65; cursor: pointer; font: inherit; font-size: 12px;
+-      }
+-      .lineage-export-object__nav { display: flex; gap: 4px; margin: 0 0 8px; }
+-      .lineage-export-graph { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+-      @media (max-width: 800px) {
+-        .lineage-export-body { flex-direction: column; }
+-        .lineage-export-catalog { flex: 0 1 40%; }
+-      }
++      .lineage-export-miss { margin: 0; padding: 8px 16px; background: #fff7e6; color: #874d00; }
+     </style>
+   </head>
+   <body>
+     <div id="root"></div>
+     <script>window.__LINEAGE_EXPORT__ = "__LINEAGE_EXPORT_PAYLOAD__";</script>
+-    <script type="module" src="/src/lineage-export/main.tsx"></script>
++    <script type="module" src="/src/lineage-export/presentation.tsx"></script>
+   </body>
+ </html>
+
+diff --git a/frontend/web/tests/catalog-navigation.test.mjs b/frontend/web/tests/catalog-navigation.test.mjs
+index 9f89c3debbd7a2685f36314da668fd8b6e6f39d6..e24e1f50f38550636f63a45d57083a26e5a82db0 100644
+GIT binary patch
+delta 1414
+zcmV;11$p}Y-2#XE0kFIRvmOJCF<W$Hb95*tVQwIAVrpe$bRckHa$#*{bY*fNZ*XO9
+zb0BnRVRRsLVPb4$EFfWSWFTQ6b7N>_ZDAm9aAj_DAZc`SAaG%BZ*pO6VIXE~Z+9mw
+zASfvyJw70N3bO?@c>_csARr)Nb8}^KbS`Cabzy8MWq5FJa&%8{Wo}SmbZ97UZ)9b2
+zEFf-mY-}kkASW+uX>Mg<XJs#NVQz17VQpb2DLV>DARr(hVRLh3a&#_badlyAC}ntX
+zZ*p``aAj^#VRUFHZf|5|b1WbyZE16JX>MmHDJ&o-FKlUUWnpJ!FK}UQZ*pO6VJ9g&
+z3X=;tp>H4{ARu9Lb7gXLE@g3bVQeU6cyMoWbWd<)Zct%#Xee%PWMy+KASYyZXfAVd
+zV_#u%XLWNYDJ&phFKlUUWnpJ!FK}UQZ*pO6VJ{?mWo~0{WMx%SNkeaKaBps9ZgePf
+zV`yb<VM$~uePAg&3bPwJivv_3ARr)Nb8}^KbS`Cabzy8MY-w|JWn?aJVRUFLAYd<S
+zX>Mg<XJs#NVQz17VQpbABzt9UV{c?-RZ>YqZ*6dIZe?zCD05?IWo=<eWGQ`MDLV?Y
+z`aLfJS0ErDAYpTJWpZ>bWpQ<3Y$$JZXk~ItX>MySaA9<4EFfSnY-w&~VP|D8aA9t5
+za$#*@FC=?qZewp`WmQs1LvL+xZ*FC7bSQIUXk~3-Nn|N~U@1Eavw%Mm0aYL%ARu9L
+zb7gXLE@g3bVQeU2b3t-)VR<faVRUFLAYd<SX>Mg<XJs#NVQz17VQpbABzt9UV{c?-
+zRZ>YqZ*6dIZe?zCD05?IWo=<eWGQ`MDLV?2=RoaLARr(hVRLh3a&#_badlyAC}DF-
+zb8l`gaA9<4EFfSnY-w&~VP|D8aA9t5a$#*@FC=?qZewp`WmQs1LvL+xZ*FC7bSQIU
+zXk~3-Nn|N~U@1EavnWF51+%eB0|B#KUdtd~bY*jNC?|7ea&~2MAZ}rHX=h<{X>V>I
+zWMy-7X>MV3X>V?GAY*TGa%FRHZ*F8DbZ;PXWoKz~bY*g7WFSy)a&%#AAaG%BZ*pO6
+zVIXpEb#!HOCoCW+DIh&QAbSdvhJUp_ARr(hARr(hCogPiZe?L-WiN1HZf|m7ZDA)Y
+zASW+uX>Mg<XJs#NVQz17VQpbAI$?8jWpqhoCtWEZdkT|zfMv6LiH!kSbY*jNC?{iY
+zZE#^@bRcYLZe?L-Wgv28bYW?3b0B4SaBOK~X>=fUZgORFZ)|pDWFT~5a%W|9b0A@E
+zWFTdDbaG*1bZKvHAZ%}8WOFAhASfvyJw70N3X^k-dods&ARu9Lb7gXLE^linA#h=5
+zWiDxMV{CO~WpgMeJVtV5b7*d5b8|vrawjP%J0J?Pe~cRelk1I_v(1nh1X>^<ARu9L
+zb7gXLE^lincW-iQb8ul}WiDxMV{CO~WpgMeZeez5XJK?@C}1yaX>Mg<XJs!Wdu488
+zZ)9avQb|K^ZE$aHWo~pRVRLh3bV+0>ePAgkDJeS&J0Kt+AYpTJWpZ>bZ)+%bZ*psM
+zaA9L*E@^IKY;|O1b0{Y~OlfXqVP|Dfa%FR6ZggREX>V>PDJeS&lZ%x)av&feAY*TC
+zb95kMb8{d)AaZ44WJYOhWm9=>V<>KAcOX?#OeiNVE-!O(V=rxQWOZz1b1!3IbYX07
+zXD?%KZE$aHWo~qHFK}UQZ*pO6VJ>5Hb0;hyX>D+Ca&#_jWprUKb#iPeEFdR!bY?gw
+zDLV={ARr(hVRLh3a&#_lYbaxLb1rFaV{CO~WpgMeE^KLTWnpJ!EpTCHWi2gbZDM6)
+UWMyP0DJeS&lXaE_v*nq42qg^i?*IS*
+
+
+diff --git a/frontend/web/src/lineage-export/presentation.tsx b/frontend/web/src/lineage-export/presentation.tsx
+new file mode 100644
+index 0000000..3b6fc64
+--- /dev/null
++++ b/frontend/web/src/lineage-export/presentation.tsx
+@@ -0,0 +1,31 @@
++import type { LineageExportPayload } from '@modules/catalog/lineageSnapshot';
++import { ExportPanoramaContext, LineageSnapshotContext } from '@modules/catalog/lineageSnapshot';
++import { exportOpenPlan } from '@modules/catalog/lineageExport';
++import DataLineage from '@modules/catalog/components/DataLineage';
++import LineagePanoramaPage from '@modules/catalog/pages/LineagePanoramaPage';
++import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
++import { ConfigProvider, theme } from 'antd';
++import ruRU from 'antd/locale/ru_RU';
++import { createRoot } from 'react-dom/client';
++import { MemoryRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
++
++declare global { interface Window { __LINEAGE_EXPORT__?: LineageExportPayload|string; } }
++const isPayload=(value:Window['__LINEAGE_EXPORT__']):value is LineageExportPayload=>Boolean(value)&&typeof value==='object'&&Array.isArray(value.nodes)&&Array.isArray(value.edges);
++const queryClient=new QueryClient({defaultOptions:{queries:{retry:false}}});
++const ExportDetail=({payload}:{payload:LineageExportPayload})=>{
++  const {assetId}=useParams<{assetId?:string}>();
++  return <DataLineage key={assetId??'detail'} nodes={payload.nodes} edges={payload.edges} selectedAssetId={assetId}/>;
++};
++const LegacyPanorama=()=>{const {assetId}=useParams<{assetId?:string}>();return <Navigate replace to={assetId?`/lineage/panorama/${encodeURIComponent(assetId)}`:'/lineage/panorama'}/>;};
++const LegacyObject=()=>{const {assetId}=useParams<{assetId?:string}>();return <Navigate replace to={assetId?`/lineage/${encodeURIComponent(assetId)}`:'/lineage/panorama'}/>;};
++const root=document.getElementById('root');
++const payload=window.__LINEAGE_EXPORT__;
++if(root){
++  if(!isPayload(payload)){const p=document.createElement('p');p.setAttribute('role','alert');p.textContent='В этом файле нет данных о происхождении данных.';root.replaceChildren(p);}
++  else {
++    document.title=payload.title||'Происхождение данных';
++    const opened=exportOpenPlan(payload.nodes,payload.edges,location.search,location.hash);
++    const members=opened.panoramaMemberIds?new Set(opened.panoramaMemberIds):null;
++    createRoot(root).render(<QueryClientProvider client={queryClient}><LineageSnapshotContext.Provider value={payload}><ExportPanoramaContext.Provider value={members}><ConfigProvider locale={ruRU} theme={{algorithm:theme.defaultAlgorithm,token:{colorPrimary:'#235b9e',fontFamily:'Inter, "IBM Plex Sans", system-ui, sans-serif',borderRadius:6}}}><MemoryRouter initialEntries={[opened.path]}><div style={{height:'100%',minHeight:0,display:'flex',flexDirection:'column'}}>{opened.missing.length>0&&<p role="alert" className="lineage-export-miss">В файле нет объектов: {opened.missing.join(', ')}</p>}<Routes><Route path="/lineage" element={<Navigate replace to="/lineage/panorama"/>}/><Route path="/lineage/panorama" element={<LineagePanoramaPage/>}/><Route path="/lineage/panorama/:assetId" element={<LineagePanoramaPage/>}/><Route path="/lineage/:assetId" element={<ExportDetail payload={payload}/>}/><Route path="/lineage/universe" element={<LegacyPanorama/>}/><Route path="/lineage/universe/:assetId" element={<LegacyPanorama/>}/><Route path="/objects/:assetId" element={<LegacyObject/>}/><Route path="*" element={<Navigate replace to="/lineage/panorama"/>}/></Routes></div></MemoryRouter></ConfigProvider></ExportPanoramaContext.Provider></LineageSnapshotContext.Provider></QueryClientProvider>);
++  }
++}
+
+diff --git a/frontend/web/src/modules/catalog/components/DataLineage.tsx b/frontend/web/src/modules/catalog/components/DataLineage.tsx
+new file mode 100644
+index 0000000..322ab6b
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/DataLineage.tsx
+@@ -0,0 +1,64 @@
++import type { LineageEdge, LineageNode } from '@shared/api/generated';
++import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
++import { useNavigate } from 'react-router-dom';
++import { ASSET_TYPE_LABELS } from '../assetTypes';
++import { nodeDescription } from '../lineageExport';
++import { LineageSnapshotContext } from '../lineageSnapshot';
++import { useCatalogAsset } from '../queries';
++import { dataLinks, neighbourhood, schemaGroups, type Direction } from './panoramaModel';
++import './panorama.css';
++
++function DependencySheet({nodes,edges,root,depth,direction,onFocus}: {nodes:LineageNode[];edges:LineageEdge[];root:string;depth:number;direction:Direction;onFocus:(id:string)=>void}) {
++  const graph=useMemo(()=>neighbourhood(nodes,dataLinks(nodes,edges),root,depth,direction),[nodes,edges,root,depth,direction]);
++  const sheet=useRef<HTMLDivElement>(null), refs=useRef(new Map<string,HTMLButtonElement>()), marker=useId().replace(/:/g,'');
++  const [paths,setPaths]=useState<{id:string;d:string}[]>([]);
++  const [extent,setExtent]=useState({width:0,height:0});
++  useLayoutEffect(()=>{
++    const el=sheet.current;if(!el)return;
++    const update=()=>{
++      const bounds=el.getBoundingClientRect();
++      const rects=new Map([...refs.current].map(([id,node])=>[id,node.getBoundingClientRect()]));
++      const next=graph.arcs.flatMap(a=>{
++        const p=rects.get(a.from),q=rects.get(a.to);if(!p||!q)return [];
++        const forward=q.left>=p.right, x=(forward?p.right:p.left)-bounds.left,tx=(forward?q.left:q.right)-bounds.left,y=(p.top+p.height/2)-bounds.top,ty=(q.top+q.height/2)-bounds.top,m=(x+tx)/2;
++        return [{id:a.id,d:`M${x} ${y} C${m} ${y},${m} ${ty},${tx} ${ty}`}];
++      });
++      setPaths(next);setExtent({width:el.scrollWidth,height:el.scrollHeight});
++    };
++    update();const ro=typeof ResizeObserver==='undefined'?null:new ResizeObserver(update);ro?.observe(el);for(const n of refs.current.values())ro?.observe(n);window.addEventListener('resize',update);return()=>{ro?.disconnect();window.removeEventListener('resize',update);};
++  },[graph]);
++  const min=direction==='down'?0:-Math.max(1,...graph.hops.map(h=>-h.column)),max=direction==='up'?0:Math.max(1,...graph.hops.map(h=>h.column));
++  const columns=Array.from({length:max-min+1},(_,i)=>min+i);
++  return <div className="dp-viewport" aria-label="Граф зависимостей"><div ref={sheet} className="dl-sheet" style={{'--cols':columns.length} as CSSProperties}>
++    <svg className="dl-lines" width={extent.width} height={extent.height} aria-hidden="true"><defs><marker id={marker} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#6386ab"/></marker></defs>{paths.map(p=><path key={p.id} d={p.d} fill="none" stroke="#6386ab" strokeWidth="1.5" markerEnd={`url(#${marker})`}/>)}</svg>
++    {columns.map(c=>{const hops=graph.hops.filter(h=>h.column===c);return <div className="dl-column" key={c}><h4><span className="dp-caption">{c<0?'ОТКУДА':c>0?'КУДА':'ВЫБРАНО'}</span><br/>{c===0?'Выбранный объект':`${c<0?'Источники':'Потребители'} · ${Math.abs(c)}`} <span className="dp-muted">({hops.length})</span></h4>{hops.length?hops.map(({node,key})=><button key={key} ref={el=>{if(el)refs.current.set(key,el);else refs.current.delete(key);}} className="dl-node" aria-current={node.id===root} onClick={()=>onFocus(node.id)} title={node.qualified_name}><small><i className={`dp-dot ${node.asset_type}`}/> {ASSET_TYPE_LABELS[node.asset_type]??'Объект'}</small><strong>{node.qualified_name}</strong>{node.unresolved&&<small>Объект не найден в каталоге</small>}</button>):<div className="dl-empty">Нет известных связей</div>}</div>;})}
++  </div></div>;
++}
++
++export default function DataLineage({nodes,edges,selectedAssetId,embedded=false,description:givenDescription,onFocusObject}: {nodes:LineageNode[];edges:LineageEdge[];selectedAssetId?:string;embedded?:boolean;description?:string|null;onFocusObject?:(id:string)=>void}) {
++  const navigate=useNavigate(),snapshot=useContext(LineageSnapshotContext);
++  const [focus,setFocus]=useState<string|undefined>(selectedAssetId),[depth,setDepth]=useState(1),[direction,setDirection]=useState<Direction>('all'),[wide,setWide]=useState(false),[query,setQuery]=useState('');
++  useEffect(()=>{setFocus(selectedAssetId);setDepth(1);setDirection('all');},[selectedAssetId]);
++  const root=focus??selectedAssetId, node=nodes.find(n=>n.id===root);
++  const selected=useCatalogAsset(!snapshot&&node&&!node.unresolved?node.id:undefined);
++  const description=nodeDescription(node)??selected.data?.description??(root===selectedAssetId?givenDescription:null);
++  const links=useMemo(()=>dataLinks(nodes,edges),[nodes,edges]), groups=useMemo(()=>schemaGroups(nodes),[nodes]);
++  const graph=useMemo(()=>root?neighbourhood(nodes,links,root,depth,direction):{hops:[],arcs:[]},[nodes,links,root,depth,direction]);
++  const focusOn=(id:string)=>{setFocus(id);onFocusObject?.(id);};
++  const filtered=(ns:LineageNode[])=>ns.filter(n=>`${n.qualified_name} ${n.display_name}`.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
++  const grouped=new Set(groups.flatMap(g=>g.nodes.map(n=>n.id))),others=nodes.filter(n=>!grouped.has(n.id)&&n.asset_type!=='SCHEMA');
++  const direct=(side:'from'|'to')=>{
++    const list=links.filter(l=>l[side]===root), other=side==='to'?'from':'to';
++    return [...new Set(list.map(l=>l[other]))].map(id=>nodes.find(n=>n.id===id)).filter((n):n is LineageNode=>!!n);
++  };
++  return <section className={`data-lineage ${wide?'dl-wide':''}`} style={embedded?{height:'min(740px,80vh)'}:undefined}>
++    <header className="dl-top"><div><small>Связи данных</small><strong>{node?.qualified_name??'Выберите объект'}</strong></div><div className="dp-actions"><button className="dp-button" onClick={()=>navigate('/lineage/panorama')}>Общая схема данных</button>{node&&<button className="dp-button" onClick={()=>navigate(`/lineage/panorama/${encodeURIComponent(node.id)}`)}>Панорама</button>}</div></header>
++    <div className="dl-body"><aside className="dl-tree"><h3>Схемы и таблицы</h3><input aria-label="Поиск по каталогу" placeholder="Поиск по каталогу…" value={query} onChange={e=>setQuery(e.target.value)}/>{groups.map(g=>{
++      const ns=filtered(g.nodes);return ns.length?<details key={`${g.id}:${!!query}`} open={query?true:undefined}><summary>{g.label} · {ns.length}</summary>{ns.map(n=><button key={n.id} className="dp-link" aria-current={n.id===root} title={n.qualified_name} onClick={()=>focusOn(n.id)}>{n.qualified_name}</button>)}</details>:null;
++    })}{filtered(others).length>0&&<details open><summary>Другие объекты</summary>{filtered(others).map(n=><button key={n.id} className="dp-link" aria-current={n.id===root} onClick={()=>focusOn(n.id)}>{n.qualified_name}</button>)}</details>}</aside>
++    <div className="dl-graph"><div className="dl-toolbar"><div className="dp-actions"><span className="dp-muted">Глубина</span>{[1,2,3,4].map(d=><button className="dp-button" key={d} aria-pressed={depth===d} onClick={()=>setDepth(d)}>{d}</button>)}</div><div className="dp-actions">{([['all','Все'],['up','Источники'],['down','Потребители']] as const).map(([d,label])=><button className="dp-button" key={d} aria-pressed={direction===d} onClick={()=>setDirection(d)}>{label}</button>)}</div><div className="dp-actions"><span className="dp-muted">{new Set(graph.hops.map(h=>h.node.id)).size} объектов · {new Set(graph.arcs.map(a=>a.id.slice(a.id.indexOf(':')+1))).size} связей</span>{root!==selectedAssetId&&<button className="dp-button" onClick={()=>setFocus(selectedAssetId)}>Сбросить фокус</button>}<button className="dp-button" onClick={()=>setWide(v=>!v)} aria-pressed={wide}>{wide?'Вернуть панели':'Развернуть граф'}</button></div></div>
++    {root?<DependencySheet nodes={nodes} edges={edges} root={root} depth={depth} direction={direction} onFocus={focusOn}/>:<div className="dl-empty">Выберите объект, чтобы увидеть его связи</div>}
++    </div><aside className="dl-inspector"><h3>Об объекте</h3>{node?<><div className="dp-muted">Выбранный объект</div><h3 style={{marginTop:12,overflowWrap:'anywhere'}}>{node.qualified_name}</h3><dl><dt className="dp-muted">Тип</dt><dd style={{margin:'4px 0 12px'}}>{ASSET_TYPE_LABELS[node.asset_type]??'Объект'}</dd><dt className="dp-muted">Описание</dt><dd style={{margin:'4px 0 12px',overflowWrap:'anywhere'}}>{description||'—'}</dd></dl>{!snapshot&&!node.unresolved&&<button className="dp-button" onClick={()=>navigate(`/objects/${encodeURIComponent(node.id)}`)}>Карточка объекта</button>}{(['to','from'] as const).map(side=><section key={side} style={{marginTop:16,borderTop:'1px solid var(--p-line)',paddingTop:12}}><strong style={{fontWeight:500}}>{side==='to'?'Данные поступают от':'Данные передаются в'} · {direct(side).length}</strong>{direct(side).length?direct(side).map(n=><button key={n.id} className="dp-link" onClick={()=>focusOn(n.id)}>{n.qualified_name}</button>):<p className="dp-muted">Нет связей в текущем графе</p>}</section>)}</>:<p className="dp-muted">Выберите объект, чтобы увидеть свойства и непосредственные связи.</p>}</aside></div>
++    <div className="dl-note">Глубина — число шагов от выбранного объекта. Показаны известные зависимости в пределах загруженного снимка.</div>
++  </section>;
++}
+
+diff --git a/frontend/web/src/modules/catalog/components/DataPanorama.tsx b/frontend/web/src/modules/catalog/components/DataPanorama.tsx
+new file mode 100644
+index 0000000..8f74ac3
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/DataPanorama.tsx
+@@ -0,0 +1,112 @@
++import type { LineageEdge, LineageNode } from '@shared/api/generated';
++import { useContext, useId, useMemo, useState } from 'react';
++import { ASSET_TYPE_LABELS } from '../assetTypes';
++import { ExportPanoramaContext } from '../lineageSnapshot';
++import { aggregateLinks, dataLinks, groupRanks, schemaGroups, schemaKey, type Group, type GroupLink } from './panoramaModel';
++import './panorama.css';
++
++const color: Record<string,string> = { TABLE:'#527fae', VIEW:'#b7cce3', MATERIALIZED_VIEW:'#91a9c4' };
++const fmt = (n:number) => n.toLocaleString('ru-RU');
++const shortTypes: Record<string,string> = {TABLE:'Таблицы',VIEW:'Представления',MATERIALIZED_VIEW:'Материализованные представления'};
++const groupPath = (group:Group) => group.schemaId ?? `schema:${group.id}`;
++const matches = (n:LineageNode, query:string) => `${n.qualified_name} ${n.display_name} ${ASSET_TYPE_LABELS[n.asset_type]??''}`.toLocaleLowerCase('ru').includes(query);
++
++function AtlasMap({ groups, links, selected, onSelect, onOpen, onObject, detailed }: {
++  groups:Group[]; links:GroupLink[]; selected:string|null; onSelect:(id:string)=>void;
++  onOpen:(id:string)=>void; onObject:(id:string)=>void; detailed:boolean;
++}) {
++  const markerId=useId().replace(/:/g,'');
++  const [zoom,setZoom]=useState(1);
++  const layout=useMemo(()=>{
++    const ranks=groupRanks(groups,links), columns=new Map<number,Group[]>();
++    for(const g of groups) { const rank=ranks.get(g.id)??0;const list=columns.get(rank)??[];list.push(g);columns.set(rank,list); }
++    const rows=[...columns.entries()].sort((a,b)=>a[0]-b[0]);
++    const sizes=new Map(groups.map(g=>{
++      const count=Math.min(g.nodes.length,900), cols=Math.max(3,Math.ceil(Math.sqrt(count*1.65))), rows=Math.max(1,Math.ceil(count/cols));
++      const tile= detailed ? 11 : 4;
++      return [g.id,{cols,rows,tile,width:Math.max(detailed?150:188,cols*tile+28),height:Math.max(detailed?80:70,rows*tile+(detailed?44:48))}] as const;
++    }));
++    const maxHeight=Math.max(500,...rows.map(([,gs])=>gs.reduce((n,g)=>n+sizes.get(g.id)!.height+14,0)+40));
++    const pos=new Map<string,{x:number;y:number;width:number;height:number;cols:number;rows:number;tile:number}>();
++    let x=32;
++    for(const [,gs] of rows) {
++      const width=Math.max(...gs.map(g=>sizes.get(g.id)!.width));
++      let y=(maxHeight-gs.reduce((n,g)=>n+sizes.get(g.id)!.height+14,0)+14)/2;
++      for(const g of gs) {const s=sizes.get(g.id)!;pos.set(g.id,{...s,x:x+(width-s.width)/2,y});y+=s.height+14;}
++      x+=width+90;
++    }
++    return {pos,width:Math.max(660,x-58),height:maxHeight};
++  },[groups,links,detailed]);
++  const connected=new Set(links.filter(l=>l.from===selected||l.to===selected).flatMap(l=>[l.from,l.to]));
++  const active=(id:string)=>!selected||selected===id||connected.has(id);
++  const port=(id:string,other:string,out:boolean)=>{
++    const peers=links.filter(l=>out?l.from===id:l.to===id).sort((a,b)=>(layout.pos.get(out?a.to:a.from)?.y??0)-(layout.pos.get(out?b.to:b.from)?.y??0));
++    const i=peers.findIndex(l=>(out?l.to:l.from)===other);
++    return (i-(peers.length-1)/2)*Math.min(9,44/Math.max(1,peers.length-1));
++  };
++  return <div className="dp-map">
++    <div className="dp-map-header"><span>Источник → потребитель</span><div className="dp-legend">{Object.entries(shortTypes).map(([type,label])=><span key={type}><i className={`dp-dot ${type}`}/>{label}</span>)}</div></div>
++    <div className="dp-viewport" aria-label="Панорама зависимостей">
++      <svg viewBox={`0 0 ${layout.width} ${layout.height}`} style={{width:`${zoom*100}%`,minWidth:Math.min(layout.width,660),height:'auto',minHeight:'100%'}} role="group" aria-label="Схемы и связи">
++        <defs><marker id={markerId} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#7c98b8"/></marker></defs>
++        {links.map(l=>{
++          const p=layout.pos.get(l.from),q=layout.pos.get(l.to);if(!p||!q)return null;
++          const x=p.x+p.width, y=p.y+p.height/2+port(l.from,l.to,true), tx=q.x, ty=q.y+q.height/2+port(l.to,l.from,false), m=(x+tx)/2;
++          // Same-stage / cyclic flow is routed around the cards, never implied as an extra stage.
++          const path=tx>x?`M${x} ${y} C${m} ${y},${m} ${ty},${tx} ${ty}`:`M${x} ${y} C${x+45} ${y},${x+45} ${Math.max(6,Math.min(y,ty)-42)},${x} ${Math.max(6,Math.min(y,ty)-42)} L${tx-22} ${Math.max(6,Math.min(y,ty)-42)} Q${tx-22} ${ty},${tx} ${ty}`;
++          return <path key={JSON.stringify([l.from,l.to])} d={path} className={`dp-edge ${selected?(l.from===selected||l.to===selected?'is-active':'is-dim'):''}`} strokeWidth={1+Math.min(6,Math.sqrt(l.count)*.85)} markerEnd={`url(#${markerId})`}><title>{groups.find(g=>g.id===l.from)?.label} → {groups.find(g=>g.id===l.to)?.label}: {l.count} зависимостей</title></path>;
++        })}
++        {groups.map(g=>{
++          const p=layout.pos.get(g.id)!;const tileWidth=p.tile-2, startX=p.x+p.width-p.cols*p.tile-12,startY=p.y+(detailed?34:38);
++          const shortName=detailed?g.label:String(JSON.parse(g.id)[1]);
++          return <g key={g.id} className={`dp-group ${selected===g.id?'is-active':''} ${!active(g.id)?'is-dim':''}`} tabIndex={0} role="button" aria-label={`${g.label}, ${g.nodes.length} объектов`} onClick={()=>onSelect(g.id)} onDoubleClick={()=>onOpen(g.id)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();onOpen(g.id);}else if(e.key===' '){e.preventDefault();onSelect(g.id);}}}>
++            <title>{g.label}</title><rect x={p.x} y={p.y} width={p.width} height={p.height} rx="6"/>
++            <text x={p.x+12} y={p.y+19} fontSize={detailed?12:14} fontWeight="500">{shortName.length>24?`${shortName.slice(0,22)}…`:shortName}</text>
++            <text x={p.x+12} y={p.y+33} fontSize="11" className="dp-group-caption">{fmt(g.nodes.length)} объектов</text>
++            {g.nodes.slice(0,900).map((n,i)=><rect key={n.id} className="dp-tile" x={startX+(i%p.cols)*p.tile} y={startY+Math.floor(i/p.cols)*p.tile} width={tileWidth} height={tileWidth} rx="1" fill={color[n.asset_type]??'#91a9c4'} tabIndex={detailed?0:undefined} role={detailed?'button':undefined} aria-label={detailed?n.qualified_name:undefined} onClick={detailed?e=>{e.stopPropagation();onObject(n.id);}:undefined} onDoubleClick={e=>e.stopPropagation()} onKeyDown={detailed?e=>{if(e.key==='Enter'||e.key===' '){e.stopPropagation();e.preventDefault();onObject(n.id);}}:undefined}><title>{n.qualified_name}</title></rect>)}
++          </g>;
++        })}
++      </svg>
++    </div>
++    <div className="dp-map-header"><span className="dp-muted">Толщина линии — число зависимостей{groups.some(g=>g.nodes.length>900)?' · большие группы показаны выборочно':''}</span><div className="dp-actions"><button className="dp-button" aria-label="Уменьшить" onClick={()=>setZoom(z=>Math.max(.65,z-.2))}>−</button><button className="dp-button" aria-label="Увеличить" onClick={()=>setZoom(z=>Math.min(3,z+.2))}>+</button><button className="dp-button" onClick={()=>setZoom(1)}>Сбросить</button></div></div>
++  </div>;
++}
++
++export default function DataPanorama({nodes,edges,assetId,onOpenSchema,onOpenObject,onOverview,onSources,onDownload}: {
++  nodes:LineageNode[];edges:LineageEdge[];assetId?:string;onOpenSchema:(id:string)=>void;onOpenObject:(id:string)=>void;onOverview:()=>void;onSources?:()=>void;onDownload?:()=>void;
++}) {
++  const members=useContext(ExportPanoramaContext);
++  const model=useMemo(()=>{
++    const all=schemaGroups(nodes), links=dataLinks(nodes,edges), selectedNode=nodes.find(n=>n.id===assetId);
++    const current=assetId?all.find(g=>g.schemaId===assetId || groupPath(g)===assetId || (selectedNode && schemaKey(selectedNode)===g.id)):undefined;
++    const relationIds=new Set(all.flatMap(g=>g.nodes.map(n=>n.id)));
++    const relations=links.filter(l=>relationIds.has(l.from)&&relationIds.has(l.to));
++    const cross=aggregateLinks(all,relations);
++    if(!current) return {all,current,groups:all,links:cross,relations,cross};
++    // All members of the selected schema plus their actual relation ancestors, not a CONTAINS fan-out.
++    const visible=new Set(current.nodes.filter(n=>!members||members.has(n.id)).map(n=>n.id));
++    const parents=new Map<string,string[]>();
++    for(const l of relations){const a=parents.get(l.to)??[];a.push(l.from);parents.set(l.to,a);}
++    const queue=[...visible];for(let i=0;i<queue.length;i++)for(const parent of parents.get(queue[i])??[])if(!visible.has(parent)){visible.add(parent);queue.push(parent);}
++    const groups=all.flatMap(g=>Object.keys(shortTypes).flatMap(type=>{
++      const ns=g.nodes.filter(n=>visible.has(n.id)&&n.asset_type===type);
++      return ns.length?[{id:JSON.stringify([g.id,type]),label:`${g.label} · ${shortTypes[type]}`,nodes:ns,schemaId:g.schemaId}]:[];
++    }));
++    return {all,current,groups,links:aggregateLinks(groups,relations),relations,cross};
++  },[nodes,edges,assetId,members]);
++  const [selected,setSelected]=useState<string|null>(null),[query,setQuery]=useState('');
++  const selectedGroup=model.groups.find(g=>g.id===selected)??(!model.current?model.groups[0]:undefined);
++  const incoming=model.links.filter(l=>l.to===selectedGroup?.id),outgoing=model.links.filter(l=>l.from===selectedGroup?.id);
++  const linked=(list:GroupLink[],side:'from'|'to')=>list.map(l=>({group:model.groups.find(g=>g.id===l[side]),count:l.count})).sort((a,b)=>b.count-a.count);
++  const open=(id:string)=>{const g=model.groups.find(g=>g.id===id);if(g){if(model.current&&g.nodes.length===1)onOpenObject(g.nodes[0].id);else if(model.current){const owner=model.all.find(a=>a.nodes.some(n=>n.id===g.nodes[0]?.id));if(owner)onOpenSchema(groupPath(owner));}else onOpenSchema(groupPath(g));}};
++  const count=model.all.reduce((n,g)=>n+g.nodes.length,0),crossCount=model.cross.reduce((n,l)=>n+l.count,0);
++  return <section className="data-panorama">
++    <header className="dp-heading"><div><div className="dp-caption">ПРОИСХОЖДЕНИЕ ДАННЫХ</div><h2>{model.current?.label??'Откуда поступают данные'}</h2><div className="dp-caption">{model.current?'Таблицы, представления и их источники':'Карта зависимостей между схемами'}</div></div><div className="dp-actions">{model.current&&<button className="dp-button" onClick={onOverview}>Общая схема данных</button>}{onSources&&<button className="dp-button" onClick={onSources}>Источники данных</button>}{onDownload&&<button className="dp-button" onClick={onDownload}>Скачать HTML</button>}</div></header>
++    <div className="dp-metrics">{[[count,'объектов'],[model.all.length,'схем'],[model.relations.length,'зависимостей'],[crossCount,'межсхемных зависимостей']].map(([value,label])=><div className="dp-metric" key={label}><strong>{fmt(Number(value))}</strong><span>{label}</span></div>)}</div>
++    <div className="dp-body">{model.groups.length?<AtlasMap key={assetId??'overview'} groups={model.groups} links={model.links} selected={selected} onSelect={setSelected} onOpen={open} onObject={onOpenObject} detailed={!!model.current}/>:<div className="dl-empty">Нет схем с известной принадлежностью объектов</div>}
++      <aside className="dp-side" aria-label="Состав и зависимости">
++        {model.current?<><input placeholder="Поиск объектов в схеме" value={query} onChange={e=>setQuery(e.target.value)}/><h4>Объекты в потоке</h4>{model.groups.flatMap(g=>g.nodes).filter(n=>matches(n,query.trim().toLocaleLowerCase('ru'))).map(n=><button key={n.id} className="dp-link" onClick={()=>onOpenObject(n.id)} title={n.qualified_name}><span>{n.qualified_name}<br/><small className="dp-muted">{ASSET_TYPE_LABELS[n.asset_type]}</small></span></button>)}</>:<><div className="dp-caption">ВЫБРАННАЯ СХЕМА</div>{selectedGroup&&<><h3>{selectedGroup.label}</h3><p>Состав схемы и известные связи с другими схемами.</p><dl>{Object.entries(shortTypes).map(([type,label])=><div key={type}><dt>{label}</dt><dd>{fmt(selectedGroup.nodes.filter(n=>n.asset_type===type).length)}</dd></div>)}<div><dt>Входящие из других схем</dt><dd>{fmt(incoming.reduce((n,l)=>n+l.count,0))}</dd></div><div><dt>Исходящие в другие схемы</dt><dd>{fmt(outgoing.reduce((n,l)=>n+l.count,0))}</dd></div></dl>{([[incoming,'from','Источники'],[outgoing,'to','Потребители']] as const).map(([list,side,label])=><section key={side}><h4>{label}</h4>{list.length?linked(list,side).map(({group,count})=>group&&<button key={group.id} className="dp-link" onClick={()=>setSelected(group.id)}><span>{group.label}</span><span>{fmt(count)}</span></button>):<p>Нет межсхемных связей</p>}</section>)}<button className="dp-button" onClick={()=>open(selectedGroup.id)}>Открыть схему</button></>}</>}
++      </aside>
++    </div><div className="dp-caption">Показаны известные зависимости данных, а не история выполнения загрузок. Принадлежность к схеме не является зависимостью.</div>
++  </section>;
++}
+
+diff --git a/frontend/web/src/modules/catalog/components/LineagePresentation.tsx b/frontend/web/src/modules/catalog/components/LineagePresentation.tsx
+new file mode 100644
+index 0000000..25b2027
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/LineagePresentation.tsx
+@@ -0,0 +1,15 @@
++import type { LineageEdge, LineageNode } from '@shared/api/generated';
++import { useNavigate } from 'react-router-dom';
++import { useState } from 'react';
++import { ASSET_TYPE_LABELS } from '../assetTypes';
++import DataLineage from './DataLineage';
++import './panorama.css';
++
++type Props={nodes:LineageNode[];edges:LineageEdge[];selectedAssetId?:string;embedded?:boolean;rootsOverview?:boolean;exportSourceIds?:readonly string[];onToggleExportSource?:(id:string)=>void};
++/** Source selection is a list for export, not another graph layout. */
++export default function LineagePresentation({nodes,edges,selectedAssetId,embedded,rootsOverview,exportSourceIds=[],onToggleExportSource}:Props){
++  const navigate=useNavigate(),[query,setQuery]=useState('');
++  if(!rootsOverview) return <DataLineage nodes={nodes} edges={edges} selectedAssetId={selectedAssetId} embedded={embedded}/>;
++  const items=nodes.filter(n=>`${n.qualified_name} ${n.display_name}`.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))).sort((a,b)=>a.qualified_name.localeCompare(b.qualified_name,'ru'));
++  return <section className="data-lineage"><header className="dl-top"><div><small>Исходные данные</small><strong>Источники данных</strong></div><button className="dp-button" onClick={()=>navigate('/lineage/panorama')}>Панорама</button></header><div className="dl-tree" style={{flex:1}}><p className="dp-muted">Выберите источник для просмотра его связей. Отметьте источники для выгрузки HTML.</p><input placeholder="Фильтр источников…" aria-label="Фильтр источников" value={query} onChange={e=>setQuery(e.target.value)}/><div className="dp-source-list">{items.map(n=><div className="dp-source-row" key={n.id}>{n.asset_type==='DATA_SOURCE'&&onToggleExportSource&&<input type="checkbox" aria-label={`Включить в HTML: ${n.display_name}`} checked={exportSourceIds.includes(n.id)} onChange={()=>onToggleExportSource(n.id)}/>}<button className="dp-link" onClick={()=>navigate(`/lineage/${encodeURIComponent(n.id)}`)}><span>{n.qualified_name}<br/><small className="dp-muted">{ASSET_TYPE_LABELS[n.asset_type]??'Объект'}</small></span></button></div>)}</div>{!items.length&&<div className="dl-empty">Нет источников</div>}</div></section>;
++}
+
+diff --git a/frontend/web/src/modules/catalog/components/panorama.css b/frontend/web/src/modules/catalog/components/panorama.css
+new file mode 100644
+index 0000000..faad648
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/panorama.css
+@@ -0,0 +1,46 @@
++/* One deliberately light, neutral surface in both the portal and exported HTML. */
++.data-panorama,.data-lineage {
++  --p-bg:#f4f7fb; --p-paper:#fff; --p-ink:#19314d; --p-muted:#516b86;
++  --p-line:#d9e3ee; --p-accent:#235b9e; --p-selected:#e6eef9;
++  color:var(--p-ink);background:var(--p-bg);
++  font-family:Inter,"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
++  font-size:13px; font-weight:400; box-sizing:border-box; min-width:0; min-height:0;
++}
++.data-panorama *, .data-lineage *{box-sizing:border-box}
++.data-panorama button,.data-lineage button,.data-panorama input,.data-lineage input{font:inherit;color:inherit}
++.data-panorama button,.data-lineage button{cursor:pointer}
++.data-panorama button:focus-visible,.data-lineage button:focus-visible,.data-panorama input:focus-visible,.data-lineage input:focus-visible{outline:2px solid #3873b6;outline-offset:2px}
++.data-panorama{display:flex;flex-direction:column;gap:14px;padding:22px;flex:1;min-height:500px;height:100%;overflow:hidden}
++.dp-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
++.dp-heading h2{font-size:clamp(22px,2.2vw,32px);font-weight:400;line-height:1.2;margin:0 0 4px;overflow-wrap:anywhere}
++.dp-caption,.dp-muted{color:var(--p-muted);font-size:12px}
++.dp-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
++.dp-button{border:1px solid var(--p-line);background:white;color:var(--p-accent)!important;border-radius:6px;padding:6px 10px;min-height:30px;white-space:nowrap}
++.dp-button:hover,.dp-button[aria-pressed=true]{background:var(--p-selected);border-color:#aec6e0}
++.dp-metrics{display:flex;flex-wrap:wrap;gap:0;padding:8px 0;border-block:1px solid var(--p-line)}
++.dp-metric{padding:0 22px;border-right:1px solid var(--p-line);display:flex;flex-direction:column;min-width:116px}
++.dp-metric:first-child{padding-left:0}.dp-metric:last-child{border:0}.dp-metric strong{font-size:26px;font-weight:500}.dp-metric span{font-size:12px;color:var(--p-muted)}
++.dp-body{display:grid;grid-template-columns:minmax(0,1fr) 270px;flex:1;min-height:0;border:1px solid var(--p-line);border-radius:8px;overflow:hidden}
++.dp-map{min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:radial-gradient(#dce5ef .7px,transparent .7px) 0 0/24px 24px}
++.dp-map-header{padding:10px 14px;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;color:var(--p-muted)}
++.dp-legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:11px}.dp-legend span{display:inline-flex;align-items:center;gap:5px}.dp-dot{display:inline-block;width:8px;height:8px;border-radius:2px;background:#527fae}.dp-dot.VIEW{background:#b7cce3}.dp-dot.MATERIALIZED_VIEW{background:#91a9c4}
++.dp-viewport{min-width:0;min-height:0;flex:1;overflow:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#c3d2e0 transparent;position:relative}
++.dp-viewport svg{display:block;margin:auto}.dp-side{min-width:0;min-height:0;overflow:auto;background:var(--p-paper);border-left:1px solid var(--p-line);padding:18px;scrollbar-width:thin;scrollbar-gutter:stable}
++.dp-side h3{font-size:21px;font-weight:400;overflow-wrap:anywhere;margin:8px 0 12px}.dp-side h4{font-weight:500;margin:15px 0 6px}.dp-side p{color:var(--p-muted);font-size:12px;line-height:1.55;margin:6px 0 12px}
++.dp-side dl{margin:10px 0}.dp-side dl>div{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--p-line)}.dp-side dt{color:var(--p-muted)}.dp-side dd{margin:0;font-variant-numeric:tabular-nums}
++.dp-side input,.dl-tree input{width:100%;background:white;border:1px solid var(--p-line);border-radius:6px;padding:8px 10px;min-width:0;color:var(--p-ink)}
++.dp-side .dp-link,.dl-tree .dp-link{width:100%;text-align:left;border:0;background:transparent;padding:6px 4px;border-radius:5px;overflow-wrap:anywhere;display:flex;justify-content:space-between;gap:6px;color:var(--p-accent)}.dp-link:hover,.dp-link[aria-current=true]{background:var(--p-selected)!important}
++.dp-group{cursor:pointer;outline:none}.dp-group>rect:first-of-type{fill:white;stroke:#b8cce1;stroke-width:1}.dp-group:hover>rect:first-of-type,.dp-group:focus-visible>rect:first-of-type,.dp-group.is-active>rect:first-of-type{fill:#e9f1fa;stroke:#235b9e;stroke-width:1.6}.dp-group.is-dim{opacity:.48}.dp-edge{fill:none;stroke:#7c98b8;stroke-opacity:.64}.dp-edge.is-active{stroke:#356ca9;stroke-opacity:1}.dp-edge.is-dim{stroke-opacity:.17}.dp-group text{fill:var(--p-ink);pointer-events:none}.dp-group .dp-group-caption{fill:var(--p-muted)}.dp-tile{cursor:pointer;stroke:transparent;stroke-width:1.2}.dp-tile:hover,.dp-tile:focus-visible{stroke:#235b9e;stroke-width:2;outline:none}
++.data-lineage{flex:1;min-height:440px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--p-line);border-radius:7px}
++.dl-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:white;border-bottom:1px solid var(--p-line)}.dl-top strong{font-weight:500;overflow-wrap:anywhere}.dl-top small{display:block;color:var(--p-muted);font-size:11px;margin-bottom:4px}
++.dl-body{display:grid;grid-template-columns:220px minmax(0,1fr) 260px;flex:1;min-height:0}.dl-tree,.dl-inspector{background:white;padding:14px;overflow:auto;min-width:0;min-height:0;scrollbar-gutter:stable;scrollbar-width:thin}.dl-tree{border-right:1px solid var(--p-line)}.dl-inspector{border-left:1px solid var(--p-line)}.dl-tree h3,.dl-inspector h3{font-weight:400;font-size:16px;margin:0 0 12px}.dl-tree details{margin:8px 0}.dl-tree summary{cursor:pointer;overflow-wrap:anywhere;padding:5px;background:#f3f6f9;border-radius:4px}.dl-tree .dp-link{font-size:12px;padding-left:10px}.dl-tree .dp-link span{overflow-wrap:anywhere}.dl-graph{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}.dl-toolbar{background:white;display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--p-line);align-items:center}.dl-toolbar .dp-actions{gap:3px}.dl-toolbar .dp-button{padding:4px 8px;min-height:27px;font-size:12px}.dl-sheet{position:relative;display:grid;grid-template-columns:repeat(var(--cols),minmax(190px,1fr));gap:38px;min-width:max(100%,calc(var(--cols) * 220px));align-content:start;min-height:100%;padding:26px 16px;isolation:isolate}.dl-column{position:relative;display:flex;flex-direction:column;gap:10px;z-index:1;min-width:0;pointer-events:none}.dl-column>*{pointer-events:auto}.dl-column h4{font-size:13px;font-weight:500;border-bottom:1px solid var(--p-line);padding-bottom:10px;margin:0 0 4px}.dl-node{display:flex;flex-direction:column;text-align:left;gap:5px;padding:12px;background:white;border:1px solid #c7d7e8;border-radius:6px;min-height:72px;overflow-wrap:anywhere;word-break:break-word}.dl-node strong{font-weight:500;line-height:1.4}.dl-node small{color:var(--p-muted);font-size:11px}.dl-node[aria-current=true]{background:var(--p-selected);border-color:var(--p-accent);box-shadow:0 0 0 1px #c8dbf1}.dl-node:hover{border-color:var(--p-accent)}.dl-lines{position:absolute;inset:0;overflow:visible;pointer-events:none;z-index:0}.dl-empty{border:1px dashed #ccd9e7;color:var(--p-muted);padding:16px;text-align:center;border-radius:6px;font-size:12px}.dl-inspector .lineage-inspector{background:white!important;color:var(--p-ink)!important;border:0;padding:0!important;min-width:0;width:100%;height:auto;overflow:visible}.dl-inspector .ant-typography,.dl-inspector .ant-btn{color:var(--p-ink)!important;font-family:inherit}.dl-inspector .lineage-inspector__name{overflow-wrap:anywhere;font-size:16px!important;font-weight:400!important}.dl-inspector .lineage-inspector__properties{overflow-wrap:anywhere}.dl-inspector .lineage-inspector__connections li{background:#f4f7fb;border:1px solid var(--p-line);border-radius:5px;padding:5px;margin:5px 0}.dl-wide .dl-body{grid-template-columns:minmax(0,1fr)}.dl-wide .dl-tree,.dl-wide .dl-inspector{display:none}.dl-note{padding:8px 14px;color:var(--p-muted);font-size:11px;background:white;border-top:1px solid var(--p-line)}
++@media(max-width:1150px){.dl-body{grid-template-columns:180px minmax(0,1fr) 220px}.dp-body{grid-template-columns:minmax(0,1fr) 230px}}
++@media(max-width:800px){.data-panorama{min-height:640px;padding:12px}.dp-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(260px,1fr) minmax(120px,35%)}.dp-side{border-left:0;border-top:1px solid var(--p-line)}.dl-body{grid-template-columns:minmax(0,1fr);grid-template-rows:140px minmax(300px,1fr) 180px}.data-lineage{min-height:720px}.dl-tree,.dl-inspector{border-inline:0}.dl-wide .dl-body{grid-template-rows:minmax(0,1fr)}.dp-metric{min-width:90px;padding:0 10px}}
++@media(prefers-reduced-motion:reduce){.data-panorama *,.data-lineage *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
++.dp-source-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-top:12px}.dp-source-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--p-line);border-radius:6px;background:#fff}.dp-source-row input[type=checkbox]{width:auto;flex:none;accent-color:#235b9e}.dp-source-row button{flex:1;min-width:0}
++
++.lineage-page{container-type:inline-size;display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-width:0;min-height:0}
++.lineage-page--embedded{height:clamp(560px,75vh,900px)}
++.lineage-page__header,.lineage-page__toolbar{flex:0 0 auto;min-width:0}
++.lineage-page__toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
++.lineage-page__picker{display:flex;align-items:center;gap:10px;flex:1 1 320px;min-width:0;max-width:640px}
+
+diff --git a/frontend/web/src/modules/catalog/components/panoramaModel.ts b/frontend/web/src/modules/catalog/components/panoramaModel.ts
+new file mode 100644
+index 0000000..d829674
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/panoramaModel.ts
+@@ -0,0 +1,116 @@
++import type { LineageEdge, LineageNode } from '@shared/api/generated';
++import { flowEndpoints } from './lineageFlow';
++
++export const RELATIONS = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
++const FLOW = new Set(['DERIVED_FROM', 'READS_FROM', 'WRITES_TO', 'EXTRACTS_TO']);
++const compare = (a: string, b: string) => a.localeCompare(b, 'ru') || (a < b ? -1 : a > b ? 1 : 0);
++export const schemaKey = (node: LineageNode) => {
++  const database = node.database?.trim(), schema = node.schema_name?.trim();
++  return database && schema && !node.unresolved ? JSON.stringify([database, schema]) : null;
++};
++export type FlowLink = { id: string; from: string; to: string; type: string };
++export function dataLinks(nodes: readonly LineageNode[], edges: readonly LineageEdge[]): FlowLink[] {
++  const byId = new Map(nodes.map(n => [n.id, n]));
++  return [...new Map(edges.filter(e => FLOW.has(e.relationship_type)).flatMap(e => {
++    const ends = flowEndpoints(e, byId);
++    return ends ? [[e.id, { id: e.id, from: ends.left.id, to: ends.right.id, type: e.relationship_type }] as const] : [];
++  })).values()].sort((a,b) => compare(a.id,b.id));
++}
++export type Group = { id: string; label: string; nodes: LineageNode[]; schemaId?: string };
++export type GroupLink = { from: string; to: string; count: number };
++export function schemaGroups(nodes: readonly LineageNode[]) {
++  const groups = new Map<string, Group>();
++  for (const n of nodes) {
++    const key = schemaKey(n);
++    if (!key || (!RELATIONS.has(n.asset_type) && n.asset_type !== 'SCHEMA')) continue;
++    const group: Group = groups.get(key) ?? { id: key, label: `${n.database}.${n.schema_name}`, nodes: [] };
++    if (n.asset_type === 'SCHEMA') group.schemaId = n.id;
++    else group.nodes.push(n);
++    groups.set(key, group);
++  }
++  return [...groups.values()].map(g => ({ ...g, nodes: [...g.nodes].sort((a,b) => compare(a.asset_type,b.asset_type) || compare(a.qualified_name,b.qualified_name) || compare(a.id,b.id)) })).sort((a,b) => compare(a.id,b.id));
++}
++export function aggregateLinks(groups: readonly Group[], links: readonly FlowLink[]): GroupLink[] {
++  const owner = new Map(groups.flatMap(g => g.nodes.map(n => [n.id,g.id] as const)));
++  const totals = new Map<string, GroupLink>();
++  for (const l of links) {
++    const from = owner.get(l.from), to = owner.get(l.to);
++    if (!from || !to || from === to) continue;
++    const key = JSON.stringify([from,to]);
++    const current = totals.get(key) ?? { from,to,count:0 };
++    current.count++;
++    totals.set(key,current);
++  }
++  return [...totals.values()].sort((a,b) => compare(a.from,b.from) || compare(a.to,b.to));
++}
++/** Condense cyclic components before ranking. Cycles are not artificial upstream stages. */
++export function groupRanks(groups: readonly Group[], links: readonly GroupLink[]): Map<string,number> {
++  const ids = groups.map(g => g.id).sort(compare);
++  const next = new Map(ids.map(id => [id, [] as string[]]));
++  const prev = new Map(ids.map(id => [id, [] as string[]]));
++  for (const l of links) { next.get(l.from)?.push(l.to); prev.get(l.to)?.push(l.from); }
++  // Iterative Kosaraju, including isolated groups, no recursive stack limit.
++  const seen = new Set<string>(), finish: string[] = [];
++  for (const start of ids) {
++    if (seen.has(start)) continue;
++    seen.add(start);
++    const stack: { id:string; i:number }[] = [{id:start,i:0}];
++    while (stack.length) {
++      const top = stack[stack.length-1], neighbours = next.get(top.id) ?? [];
++      if (top.i < neighbours.length) {
++        const n = neighbours[top.i++];
++        if (!seen.has(n)) { seen.add(n); stack.push({id:n,i:0}); }
++      } else { finish.push(top.id); stack.pop(); }
++    }
++  }
++  const component = new Map<string,number>(); let size = 0;
++  for (const start of finish.reverse()) {
++    if (component.has(start)) continue;
++    const stack = [start]; component.set(start,size);
++    while (stack.length) for (const n of prev.get(stack.pop()!) ?? []) if (!component.has(n)) { component.set(n,size); stack.push(n); }
++    size++;
++  }
++  const arcs = Array.from({length:size},() => new Set<number>()), indegree = Array(size).fill(0), rank = Array(size).fill(0);
++  for (const l of links) {
++    const a=component.get(l.from), b=component.get(l.to);
++    if (a===undefined || b===undefined || a===b || arcs[a].has(b)) continue;
++    arcs[a].add(b); indegree[b]++;
++  }
++  const queue=indegree.flatMap((n,i)=>n===0?[i]:[]);
++  for (let i=0;i<queue.length;i++) for (const b of arcs[queue[i]]) { const a=queue[i]; rank[b]=Math.max(rank[b],rank[a]+1); if (--indegree[b]===0) queue.push(b); }
++  return new Map(ids.map(id=>[id,rank[component.get(id)!]]));
++}
++export type Direction = 'all' | 'up' | 'down';
++export type Hop = { node:LineageNode; column:number; key:string };
++/** Directional BFS. A cycle may show the same object on either side; never join unrelated siblings. */
++export function neighbourhood(nodes:readonly LineageNode[], links:readonly FlowLink[], root:string, depth:number, direction:Direction) {
++  const byId = new Map(nodes.map(n=>[n.id,n])), origin=byId.get(root);
++  const hops:Hop[] = origin ? [{node:origin,column:0,key:`0:${root}`}] : [];
++  const arcs:{from:string;to:string;id:string}[]=[];
++  if (!origin) return {hops,arcs};
++  const limit=Math.max(1,Math.min(4,Math.trunc(depth)));
++  for (const sign of [-1,1]) {
++    if ((sign===-1 && direction==='down') || (sign===1 && direction==='up')) continue;
++    const adj=new Map<string,FlowLink[]>();
++    for (const l of links) { const key=sign===-1?l.to:l.from; const a=adj.get(key)??[]; a.push(l); adj.set(key,a); }
++    const distance=new Map([[root,0]]), queue=[root];
++    for(let i=0;i<queue.length;i++) {
++      const current=queue[i], d=distance.get(current)!;
++      if(d>=limit) continue;
++      for(const l of adj.get(current)??[]) {
++        const other=sign===-1?l.from:l.to;
++        if(!byId.has(other)||distance.has(other)) continue;
++        distance.set(other,d+1); queue.push(other);
++        hops.push({node:byId.get(other)!,column:sign*(d+1),key:`${sign*(d+1)}:${other}`});
++      }
++    }
++    // Keep actual edges between displayed vertices, including lateral/back edges in cycles.
++    for(const l of links) {
++      const a=distance.get(l.from), b=distance.get(l.to);
++      if(a===undefined||b===undefined||(a===0&&b===0)) continue;
++      arcs.push({from:`${sign*a}:${l.from}`,to:`${sign*b}:${l.to}`,id:`${sign}:${l.id}`});
++    }
++  }
++  hops.sort((a,b)=>a.column-b.column || compare(a.node.qualified_name,b.node.qualified_name)||compare(a.key,b.key));
++  return {hops,arcs};
++}
+
+diff --git a/frontend/web/src/modules/catalog/pages/LineageLegacyRedirect.tsx b/frontend/web/src/modules/catalog/pages/LineageLegacyRedirect.tsx
+new file mode 100644
+index 0000000..568b28d
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/pages/LineageLegacyRedirect.tsx
+@@ -0,0 +1,3 @@
++import { Navigate, useParams } from 'react-router-dom';
++/** Old bookmarks only. No alternative visualization. */
++export default function LineageLegacyRedirect(){const {assetId}=useParams<{assetId?:string}>();return <Navigate replace to={assetId?`/lineage/panorama/${encodeURIComponent(assetId)}`:'/lineage/panorama'}/>;}
+
+diff --git a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+new file mode 100644
+index 0000000..3ed175e
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+@@ -0,0 +1,36 @@
++import { Alert, Spin } from 'antd';
++import { useContext, useState } from 'react';
++import { useNavigate, useParams } from 'react-router-dom';
++import DataPanorama from '../components/DataPanorama';
++import DataLineage from '../components/DataLineage';
++import { schemaGroups, schemaKey } from '../components/panoramaModel';
++import { downloadLineageExport } from '../lineageExport';
++import { LineageSnapshotContext } from '../lineageSnapshot';
++import { useCatalogPanorama } from '../queries';
++
++/** Both the online portal and the offline entry point render this exact route. */
++export default function LineagePanoramaPage() {
++  const {assetId}=useParams<{assetId?:string}>(), navigate=useNavigate();
++  const snapshot=useContext(LineageSnapshotContext), query=useCatalogPanorama();
++  const [error,setError]=useState<string|null>(null),[exporting,setExporting]=useState(false);
++  if(query.isError) return <Alert type="error" showIcon message="Не удалось загрузить панораму" description={query.error.message}/>;
++  if(!query.data) return <Spin><div style={{minHeight:240}}/></Spin>;
++  const graph=query.data, groups=schemaGroups(graph.nodes), selected=graph.nodes.find(n=>n.id===assetId);
++  const hasSchema=groups.some(g=>g.schemaId===assetId||`schema:${g.id}`===assetId||(selected&&g.id===schemaKey(selected)));
++  if(assetId&&!hasSchema){
++    if(selected) return <DataLineage key={assetId} nodes={graph.nodes} edges={graph.edges} selectedAssetId={assetId}/>;
++    return <Alert type="warning" message="Объект не найден в доступном снимке" action={<button onClick={()=>navigate('/lineage/panorama')}>Общая схема данных</button>}/>;
++  }
++  const openSchema=(id:string)=>navigate(`/lineage/panorama/${encodeURIComponent(id)}`);
++  const openObject=(id:string)=>navigate(`/lineage/${encodeURIComponent(id)}`);
++  const download=()=>{
++    setError(null);setExporting(true);
++    void downloadLineageExport({...graph,title:'Происхождение данных',asset_id:null})
++      .catch((e:unknown)=>setError(e instanceof Error?e.message:'Не удалось скачать HTML'))
++      .finally(()=>setExporting(false));
++  };
++  return <div style={{height:'100%',minHeight:0,display:'flex',flexDirection:'column',flex:1}}>
++    {error&&<Alert type="error" showIcon message="Не удалось скачать HTML" description={error} closable onClose={()=>setError(null)}/>}
++    <DataPanorama key={assetId??'all'} nodes={graph.nodes} edges={graph.edges} assetId={assetId} onOpenSchema={openSchema} onOpenObject={openObject} onOverview={()=>navigate('/lineage/panorama')} onSources={snapshot?undefined:()=>navigate('/lineage/sources')} onDownload={!snapshot&&!exporting?download:undefined}/>
++  </div>;
++}
+
+diff --git a/frontend/web/tests/panorama-model.test.mjs b/frontend/web/tests/panorama-model.test.mjs
+new file mode 100644
+index 0000000..7ddc53d
+--- /dev/null
++++ b/frontend/web/tests/panorama-model.test.mjs
+@@ -0,0 +1,41 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { schemaGroups, dataLinks, aggregateLinks, groupRanks, neighbourhood } from '../src/modules/catalog/components/panoramaModel.ts';
++
++const node = (id, schema, type = 'TABLE') => ({ id, name:id, display_name:id, qualified_name:`db.${schema}.${id}`, asset_type:type, database:'db', schema_name:schema });
++const edge = (id, from_asset_id, to_asset_id, relationship_type = 'DERIVED_FROM') => ({id,from_asset_id,to_asset_id,relationship_type});
++const nodes=[node('source','raw'),node('middle','stage','VIEW'),node('target','mart'),node('unrelated','raw'),node('s','raw','SCHEMA')];
++const edges=[edge('a','middle','source'),edge('b','target','middle'),edge('contain','s','unrelated','CONTAINS'),edge('bad','missing','source')];
++
++test('schema membership is explicit and excludes unresolved and unknown objects',()=>{
++  const groups=schemaGroups([...nodes,{...node('unknown','raw'),schema_name:null},{...node('missing','raw'),unresolved:true},node('process','raw','PROCESS')]);
++  assert.equal(groups.length,3);
++  assert.equal(groups.find(g=>g.label==='db.raw').schemaId,'s');
++  assert.deepEqual(groups.find(g=>g.label==='db.raw').nodes.map(n=>n.id),['source','unrelated']);
++  assert.deepEqual(schemaGroups(nodes),schemaGroups([...nodes].reverse()));
++});
++test('aggregate dependencies are actual directed flow, not containment or name guesses',()=>{
++  const links=dataLinks(nodes,edges);
++  assert.deepEqual(links.map(e=>[e.from,e.to]),[['source','middle'],['middle','target']]);
++  const groups=schemaGroups(nodes),cross=aggregateLinks(groups,links),ranks=groupRanks(groups,cross);
++  assert.equal(cross.length,2);
++  assert.equal(cross.reduce((n,e)=>n+e.count,0),2);
++  assert.deepEqual(['raw','stage','mart'].map(s=>ranks.get(JSON.stringify(['db',s]))),[0,1,2]);
++});
++test('cycles are condensed, not fabricated into sequential stages',()=>{
++  const groups=schemaGroups(nodes),links=aggregateLinks(groups,dataLinks(nodes,[...edges,edge('cycle','source','middle')]));
++  const rank=groupRanks(groups,links);
++  assert.equal(rank.get('["db","raw"]'),rank.get('["db","stage"]'));
++  assert.equal(rank.get('["db","mart"]'),1);
++});
++test('depth and direction are bounded, unrelated tables never appear',()=>{
++  const links=dataLinks(nodes,edges);
++  assert.deepEqual(neighbourhood(nodes,links,'target',1,'all').hops.map(h=>h.node.id),['middle','target']);
++  assert.deepEqual(neighbourhood(nodes,links,'target',2,'up').hops.map(h=>h.node.id),['source','middle','target']);
++  assert.deepEqual(neighbourhood(nodes,links,'source',4,'down').hops.map(h=>h.node.id),['source','middle','target']);
++  assert.deepEqual(neighbourhood(nodes,links,'source',1,'up').hops.map(h=>h.node.id),['source']);
++});
++test('duplicate, absent and structural edge records do not inflate statistics',()=>{
++  assert.equal(dataLinks(nodes,[...edges,...edges]).length,2);
++  assert.deepEqual(neighbourhood(nodes,dataLinks(nodes,edges),'missing',4,'all'),{hops:[],arcs:[]});
++});
+
+diff --git a/frontend/web/src/lineage-export/main.tsx b/frontend/web/src/lineage-export/main.tsx
+deleted file mode 100644
+index ad3bf0d287a070c932894c5f39043be095f2c5d6..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+
+diff --git a/frontend/web/src/modules/catalog/pages/LineageUniversePage.tsx b/frontend/web/src/modules/catalog/pages/LineageUniversePage.tsx
+deleted file mode 100644
+index 8f2dbf4a02618be560c2c0c5a554a800ab60f1dd..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+
+diff --git a/frontend/web/src/modules/catalog/components/LineageAssetChip.tsx b/frontend/web/src/modules/catalog/components/LineageAssetChip.tsx
+deleted file mode 100644
+index 433a18bd18ffa77a1d605a1ce5faf615c0ae0279..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+
+diff --git a/frontend/web/src/modules/catalog/components/LineageGraph.tsx b/frontend/web/src/modules/catalog/components/LineageGraph.tsx
+deleted file mode 100644
+index c24ca32f09bc2b88e0dc0a82e30964aef135b5b2..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+
+diff --git a/frontend/web/src/modules/catalog/components/LineageInspector.tsx b/frontend/web/src/modules/catalog/components/LineageInspector.tsx
+deleted file mode 100644
+index 634a49035e533db2536165998062aaa887f7e0d6..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+
+diff --git a/frontend/web/src/modules/catalog/components/LineageListView.tsx b/frontend/web/src/modules/catalog/components/LineageListView.tsx
+deleted file mode 100644
+index 9dba0aa856ae4696c67440f7356cda2b2d898e55..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+
+diff --git a/frontend/web/src/modules/catalog/components/LineageMapView.tsx b/frontend/web/src/modules/catalog/components/LineageMapView.tsx
+deleted file mode 100644
+index b05b2bf94686256b2e8ebb7f1c1191752e35d8b1..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+
+diff --git a/frontend/web/src/modules/catalog/components/LineageUniverseScene.tsx b/frontend/web/src/modules/catalog/components/LineageUniverseScene.tsx
+deleted file mode 100644
+index 2a84f6129daa96236ac6e20b8ec7096e4f6e47b9..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+
+diff --git a/frontend/web/src/modules/catalog/components/lineageUniverse.css b/frontend/web/src/modules/catalog/components/lineageUniverse.css
+deleted file mode 100644
+index d5dd9fc56b1cb989c07fbe1c9e4106904d84a6ad..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+
+diff --git a/frontend/web/src/modules/catalog/components/lineageViews.css b/frontend/web/src/modules/catalog/components/lineageViews.css
+deleted file mode 100644
+index e7a6c5db35a9fbd85d9c203535b959f5eadd60b2..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+
+diff --git a/frontend/web/src/modules/catalog/components/schemaNebulae.ts b/frontend/web/src/modules/catalog/components/schemaNebulae.ts
+deleted file mode 100644
+index 9bcb82a33a0946c21ac0c3625beee6a889cbd7ad..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+

@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTypeUrl } from '../src/modules/catalog/assetTypes.ts';
 import { revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
-import { LINEAGE_EXPORT_TOKEN, businessLineageExport, connectedLineage, exportObjectKey, exportOpenPath, exportOpenPlan, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
+import { LINEAGE_EXPORT_TOKEN, businessLineageExport, connectedLineage, exportEntryPlan, exportObjectKey, exportOpenPath, exportOpenPlan, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
+import { lineagePaths } from '../src/modules/catalog/lineagePaths.ts';
+import { buildOverviewModel, buildSourceOverviewModel, initialOverviewSchema, overviewFreshnessText, schemaDetail } from '../src/modules/catalog/lineageOverviewModel.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
@@ -242,13 +244,13 @@ test('an object parameter opens that table, and a schema opens its Universe flow
     assert.equal(exportObjectKey('?object=dwh.src_argus.v_argus_products_assessments_latest', ''), 'dwh.src_argus.v_argus_products_assessments_latest');
     assert.equal(exportObjectKey('', '#object=dwh.src_argus'), 'dwh.src_argus');
     assert.equal(exportObjectKey('', '#dwh.src_argus.v_argus_products_assessments_latest'), 'dwh.src_argus.v_argus_products_assessments_latest');
-    assert.equal(exportOpenPath(nodes, null), '/lineage/universe');
-    assert.equal(exportOpenPath(nodes, 'missing'), '/lineage/universe');
+    assert.equal(exportOpenPath(nodes, null), '/lineage');
+    assert.equal(exportOpenPath(nodes, 'missing'), '/lineage');
     assert.equal(
         exportOpenPath(nodes, 'dwh.src_argus.v_argus_products_assessments_latest'),
         `/lineage/${encodeURIComponent('view-1')}`,
     );
-    assert.equal(exportOpenPath(nodes, 'dwh.src_argus'), `/lineage/universe/${encodeURIComponent(schemaId)}`);
+    assert.equal(exportOpenPath(nodes, 'dwh.src_argus'), `/lineage/panorama/${encodeURIComponent(schemaId)}`);
     const table = {
         id: 'table-1', asset_type: 'TABLE', database: 'dwh', schema_name: 'src_argus',
         qualified_name: 'dwh.src_argus.products', name: 'products', display_name: 'products',
@@ -269,7 +271,7 @@ test('an object parameter opens that table, and a schema opens its Universe flow
         '?object=dwh.src_argus&object=dwh.src_argus.products&object=missing.table',
         '',
     );
-    assert.equal(listed.path, `/lineage/universe/${encodeURIComponent(schemaId)}`);
+    assert.equal(listed.path, `/lineage/panorama/${encodeURIComponent(schemaId)}`);
     assert.deepEqual(listed.panoramaMemberIds, ['table-1']);
     assert.deepEqual(listed.missing, ['missing.table']);
     const otherLink = exportOpenPlan(
@@ -278,7 +280,7 @@ test('an object parameter opens that table, and a schema opens its Universe flow
         '',
         '#object=dwh.src_argus.v_argus_products_assessments_latest&object=products',
     );
-    assert.equal(otherLink.path, `/lineage/universe/${encodeURIComponent(schemaId)}`);
+    assert.equal(otherLink.path, `/lineage/panorama/${encodeURIComponent(schemaId)}`);
     assert.deepEqual(otherLink.panoramaMemberIds, ['view-1', 'table-1']);
     const asArray = exportOpenPlan(
         [schema, table, view],
@@ -286,7 +288,7 @@ test('an object parameter opens that table, and a schema opens its Universe flow
         `?object=${encodeURIComponent(JSON.stringify(['dwh.src_argus', 'dwh.src_argus.products']))}`,
         '',
     );
-    assert.equal(asArray.path, `/lineage/universe/${encodeURIComponent(schemaId)}`);
+    assert.equal(asArray.path, `/lineage/panorama/${encodeURIComponent(schemaId)}`);
     assert.deepEqual(asArray.panoramaMemberIds, ['table-1']);
     const asJson = exportOpenPlan(
         [schema, table, view],
@@ -294,7 +296,7 @@ test('an object parameter opens that table, and a schema opens its Universe flow
         '',
         `#${JSON.stringify({ object: ['dwh.src_argus', 'missing.table'] })}`,
     );
-    assert.equal(asJson.path, `/lineage/universe/${encodeURIComponent(schemaId)}`);
+    assert.equal(asJson.path, `/lineage/panorama/${encodeURIComponent(schemaId)}`);
     assert.deepEqual(asJson.panoramaMemberIds, []);
     assert.deepEqual(asJson.missing, ['missing.table']);
 });
@@ -321,33 +323,10 @@ test('html export lists tables and views under their explicit schema', () => {
     assert.equal(groups.some((group) => group.tables.some((node) => node.id === 'src' || node.id === 'loader')), false);
 });
 
-test('lineage reveals the route-selected chip after layout without activating manual focus', () => {
-    const source = readFileSync(new URL('../src/modules/catalog/components/LineageListView.tsx', import.meta.url), 'utf8');
-    const reveal = source.slice(source.indexOf('if (!selectedAssetId)'), source.indexOf('const root = rowsRef.current;'));
-    assert.ok(reveal.includes('requestAnimationFrame(() =>'));
-    assert.ok(reveal.includes("querySelector<HTMLElement>('.lineage-asset-chip.is-selected')"));
-    assert.ok(reveal.includes('if (!selected)'));
-    assert.ok(reveal.includes('scroller.clientHeight === 0'));
-    assert.ok(reveal.includes('scroller.scrollTop += revealOffset('));
-    assert.ok(reveal.includes('scroller.scrollLeft +='));
-    assert.ok(reveal.includes('return () => cancelAnimationFrame(frame)'));
-    assert.ok(!reveal.includes('onFocusNode('));
-    assert.ok(!reveal.includes('focusFlowRows('));
-});
-
 test('lineage reveal scrolls to a chip completely above or below the viewport', () => {
     assert.equal(revealOffset(40, 65, 100, 300), -60);
     assert.equal(revealOffset(320, 345, 100, 300), 45);
     assert.equal(revealOffset(120, 145, 100, 300), 0);
-});
-
-test('lineage defers hidden-tab reveal and preserves user scrolling after the first reveal', () => {
-    const source = readFileSync(new URL('../src/modules/catalog/components/LineageListView.tsx', import.meta.url), 'utf8');
-    assert.ok(source.includes('!active || focusId || revealedAssetId.current === selectedAssetId'));
-    assert.ok(source.includes('revealedAssetId.current = selectedAssetId'));
-    assert.ok(source.includes('[rows, selectedAssetId, active, focusId]'));
-    const graph = readFileSync(new URL('../src/modules/catalog/components/LineageGraph.tsx', import.meta.url), 'utf8');
-    assert.ok(graph.includes("active={activeKey === 'list'}"));
 });
 
 test('Universe schemas use explicit relation membership and count only supplied chain nodes', () => {
@@ -406,7 +385,7 @@ test('Universe schema controls are chain-only, keyboard-accessible and independe
     assert.ok(scene.includes('onFocus={() => setFocusedSchema(group.key)}'));
     assert.ok(scene.includes('onBlur={() => setFocusedSchema(null)}'));
     assert.ok(scene.includes("event.key === 'Escape'"));
-    assert.ok(scene.includes('только текущая цепочка'));
+    assert.ok(scene.includes('Схемы в выбранной цепочке'));
     const reset = scene.slice(scene.indexOf('const resetView ='), scene.indexOf('const minZoom ='));
     assert.ok(reset.includes('setSchemasEnabled(false)'));
     assert.ok(reset.includes('setPinnedSchema(null)'));
@@ -564,40 +543,40 @@ test('status cannot inject unrelated request options or claim a model-defined en
 test('server navigation destinations correspond to registered Portal/Universe routes', () => {
     const routes = readFileSync(new URL('../src/modules/catalog/index.tsx', import.meta.url), 'utf8');
     for (const path of ['/objects', '/objects/:assetId', '/lineage/:assetId',
-        '/lineage/universe', '/lineage/universe/:assetId']) {
+        '/lineage/universe', '/lineage/panorama/:assetId']) {
         assert.ok(routes.includes(`path: '${path}'`), `Missing verified route: ${path}`);
     }
+    // The mixed Universe list is gone; its old links still land somewhere sensible.
+    assert.ok(routes.includes("path: '/lineage/universe', element: <Navigate to={lineagePaths.overview}"));
+    assert.ok(routes.includes('LegacyUniverseRedirect'));
 });
 
 test('Universe chain nodes open Lineage while the roots overview stays inside Universe', () => {
     const page = readFileSync(new URL('../src/modules/catalog/pages/LineageUniversePage.tsx', import.meta.url), 'utf8');
     const select = page.slice(page.indexOf('const onSelect ='), page.indexOf('const openFocused ='));
     assert.ok(select.includes("mode === 'roots'"));
-    assert.ok(select.includes('navigate(`/lineage/universe/${id}`, {'));
+    assert.ok(select.includes('navigate(lineagePaths.panorama(id), {'));
     assert.ok(select.includes('state: origin ? { fromRing: origin } : null'));
-    assert.ok(select.includes('navigate(`/lineage/${id}`)'));
+    assert.ok(select.includes('navigate(lineagePaths.explorer(id))'));
     assert.ok(!select.includes('/objects/'));
     const scene = readFileSync(new URL('../src/modules/catalog/components/LineageUniverseScene.tsx', import.meta.url), 'utf8');
     assert.ok(page.includes("schemaCatalogMode ? (openedSchemaId ? 'chain' : 'roots')"));
     assert.ok(page.includes("node.asset_type === 'SCHEMA'"));
-    assert.ok(scene.includes('клик — Lineage · двойной — сюда'));
-    assert.ok(scene.includes('Кликните, чтобы открыть Lineage объекта'));
+    assert.ok(scene.includes('Кликните, чтобы открыть связи объекта'));
     assert.ok(!scene.includes('Кликните, чтобы открыть карточку объекта'));
 });
 
-test('Universe freshness is disclosed from the header rather than obscured underneath it', () => {
+test('Universe panorama stays free of freshness chrome; the overview footnote reports freshness', () => {
     const page = readFileSync(new URL('../src/modules/catalog/pages/LineageUniversePage.tsx', import.meta.url), 'utf8');
-    const header = page.slice(page.indexOf('<header'), page.indexOf('</header>'));
-    const belowHeader = page.slice(page.indexOf('</header>'));
-    assert.ok(header.includes('<Popover'));
-    assert.ok(header.includes('trigger="click"'));
-    assert.ok(header.includes('Актуальность метаданных'));
-    assert.ok(header.includes('<FreshnessBar items={freshness} />'));
-    assert.ok(header.includes('freshnessNotices'));
-    assert.ok(!belowHeader.includes('<FreshnessBar'));
-    const css = readFileSync(new URL('../src/modules/catalog/components/lineageUniverse.css', import.meta.url), 'utf8');
-    assert.ok(css.includes('.lineage-universe-freshness.ant-btn'));
-    assert.ok(css.includes('.lineage-universe-freshness-details .ant-tag'));
+    assert.ok(!page.includes('<Popover'));
+    assert.ok(!page.includes('FreshnessBar'));
+    const overview = readFileSync(new URL('../src/modules/catalog/components/LineageOverview.tsx', import.meta.url), 'utf8');
+    assert.ok(overview.includes('overviewFreshnessText(data.collector_freshness)'));
+    assert.equal(overviewFreshnessText([]), 'Сведения обновлены: нет даты · ');
+    assert.equal(
+        overviewFreshnessText([{ collector_name: 'a', status: 'STALE', finished_at: '2026-05-04T10:00:00Z' }]),
+        'Сведения обновлены: 2026-05-04 · требуют актуализации',
+    );
 });
 
 test('lineage display labels cover canonical types without changing their identifiers', () => {
@@ -607,58 +586,6 @@ test('lineage display labels cover canonical types without changing their identi
     }
     assert.equal(ASSET_TYPE_LABELS.TABLE, 'Таблица');
     assert.equal(ASSET_TYPE_LABELS.PROCESS, 'Процесс');
-});
-
-test('compact lineage retains metadata details, explicit unresolved targets and extraction loads', () => {
-    const page = readFileSync(new URL('../src/modules/catalog/components/LineageWorkspace.tsx', import.meta.url), 'utf8');
-    assert.ok(page.includes('<FreshnessBar items={freshness} />'));
-    assert.ok(page.includes('<details className="lineage-page__details">'));
-    assert.ok(page.includes('<UnresolvedTargetsAlert key={assetId} targets={lineage.unresolved_targets} />'));
-    assert.ok(page.includes('<ExtractionLoadsPanel key={assetId} assetId={assetId} hideWhenUnavailable compact />'));
-    assert.ok(page.includes('lineageQuery.isError'));
-    assert.ok(page.includes('в пределах глубины обхода'));
-    assert.ok(!page.includes('Цепочка пока неполная'));
-    assert.ok(!page.includes('Выберите DATA_SOURCE «ICE»'));
-});
-
-test('lineage object changes and source overview preserve the active view and Universe context', () => {
-    const page = readFileSync(new URL('../src/modules/catalog/components/LineageWorkspace.tsx', import.meta.url), 'utf8');
-    assert.ok(page.includes("searchParams.get('view') === 'map' ? 'map' : 'list'"));
-    assert.ok(page.includes("`${selection ? `/lineage/${selection.value}` : '/lineage'}?view=${view}`"));
-    assert.ok(page.includes('navigate(`/lineage?view=${view}`)'));
-    assert.ok(page.includes("assetId ? `/lineage/universe/${assetId}` : '/lineage/universe'"));
-});
-
-test('object tab and standalone route reuse the whole lineage workspace, not separate graph implementations', () => {
-    const route = readFileSync(new URL('../src/modules/catalog/pages/LineagePage.tsx', import.meta.url), 'utf8');
-    const object = readFileSync(new URL('../src/modules/catalog/pages/ObjectDetailPage.tsx', import.meta.url), 'utf8');
-    const workspace = readFileSync(new URL('../src/modules/catalog/components/LineageWorkspace.tsx', import.meta.url), 'utf8');
-    assert.ok(route.includes('<LineageWorkspace assetId={assetId} />'));
-    assert.ok(object.includes('<LineageWorkspace key={asset.id} assetId={asset.id} embedded />'));
-    for (const source of [route, object]) {
-        assert.ok(!source.includes('useCatalogLineage('));
-        assert.ok(!source.includes('<LineageGraph'));
-        assert.ok(!source.includes('<UnresolvedTargetsAlert'));
-    }
-    assert.ok(workspace.includes('useCatalogLineage(assetId)'));
-    assert.ok(workspace.includes('useCatalogLineagePicker(debouncedSearch, !embedded && searchReady)'));
-    assert.ok(workspace.includes('navigate(`/lineage/${assetId}?view=${view}`)'));
-    assert.match(workspace, /<LineageGraph[\s\S]*?\sfillHeight\s+syncViewInUrl/);
-    assert.ok(!workspace.includes('fillHeight={false}'));
-    const css = readFileSync(new URL('../src/modules/catalog/components/lineageViews.css', import.meta.url), 'utf8');
-    assert.ok(css.includes('.lineage-page--embedded {'));
-});
-
-test('lineage exposes focus reset and direct keyboard-accessible object actions', () => {
-    const graph = readFileSync(new URL('../src/modules/catalog/components/LineageGraph.tsx', import.meta.url), 'utf8');
-    assert.ok(graph.includes('onClick={onClearFocus}>Сбросить фокус'));
-    assert.ok(graph.includes('Как пользоваться'));
-    const chip = readFileSync(new URL('../src/modules/catalog/components/LineageAssetChip.tsx', import.meta.url), 'utf8');
-    assert.ok(chip.includes('aria-label={`Открыть карточку: ${title}`}'));
-    assert.ok(chip.includes('aria-label={`Открыть в панораме: ${title}`}'));
-    assert.ok(!chip.includes('Dropdown'));
-    assert.ok(chip.includes("event.key === 'Enter' || event.key === ' '"));
-    assert.ok(chip.includes('Объект не найден в каталоге'));
 });
 
 test('inspector uses the existing flow direction for reads, writes and derived dependencies', () => {
@@ -696,47 +623,101 @@ test('inspector preserves unresolved neighbours and does not infer links outside
     assert.deepEqual(inspectorConnections('absent', nodes, edges), { incoming: [], outgoing: [] });
 });
 
-test('inspector persists across views and focus reset falls back to the route object', () => {
-    const graph = readFileSync(new URL('../src/modules/catalog/components/LineageGraph.tsx', import.meta.url), 'utf8');
-    assert.ok(graph.includes('assetId={focus?.id ?? selectedAssetId}'));
-    assert.ok(graph.indexOf('<LineageInspector') > graph.indexOf('items={['));
-    const inspector = readFileSync(new URL('../src/modules/catalog/components/LineageInspector.tsx', import.meta.url), 'utf8');
-    assert.ok(inspector.includes('node.qualified_name'));
-    assert.ok(inspector.includes('neighbour.unresolved'));
-    assert.ok(inspector.includes('Нет связей в текущем графе'));
-    assert.ok(!inspector.includes('useCatalogAsset'));
+test('the downloaded file opens the overview, the panorama or the object it was linked with', () => {
+    const schema = {
+        id: 'schema-1', asset_type: 'SCHEMA', database: 'dwh', schema_name: 'sol_pps',
+        qualified_name: 'dwh.sol_pps', name: 'sol_pps', display_name: 'dwh.sol_pps',
+    };
+    const view = {
+        id: 'view-1', asset_type: 'VIEW', database: 'dwh', schema_name: 'sol_pps',
+        qualified_name: 'dwh.sol_pps.v', name: 'v', display_name: 'v',
+    };
+    const plan = (search, hash = '') => exportEntryPlan([schema, view], [], search, hash).path;
+    assert.equal(plan(''), '/lineage');
+    assert.equal(plan('?native=1'), '/lineage');
+    assert.equal(plan('?panorama=dwh.sol_pps'), '/lineage/panorama/schema-1');
+    assert.equal(plan('?panorama=missing'), '/lineage');
+    assert.equal(plan('?object=dwh.sol_pps.v'), '/lineage/view-1');
+    assert.equal(plan('', '#dwh.sol_pps'), '/lineage/panorama/schema-1');
 });
 
-test('both lineage views mark exactly the inspector asset separately from the route object', () => {
-    const graph = readFileSync(new URL('../src/modules/catalog/components/LineageGraph.tsx', import.meta.url), 'utf8');
-    assert.equal(graph.split('inspectorAssetId={fillHeight ? focus?.id ?? selectedAssetId : undefined}').length - 1, 2);
-    const list = readFileSync(new URL('../src/modules/catalog/components/LineageListView.tsx', import.meta.url), 'utf8');
-    assert.ok(list.includes('inspected={row.left.id === inspectorAssetId}'));
-    assert.ok(list.includes('inspected={row.right.id === inspectorAssetId}'));
-    assert.ok(list.includes('inspected={row.actor.id === inspectorAssetId}'));
-    const map = readFileSync(new URL('../src/modules/catalog/components/LineageMapView.tsx', import.meta.url), 'utf8');
-    assert.ok(map.includes('inspected: node.id === inspectorAssetId'));
-    const chip = readFileSync(new URL('../src/modules/catalog/components/LineageAssetChip.tsx', import.meta.url), 'utf8');
-    assert.ok(chip.includes('В инспекторе'));
-    assert.ok(chip.includes('Цепочка'));
-    assert.ok(!chip.includes('>текущий<'));
-    assert.ok(chip.indexOf('{title}') < chip.indexOf('В инспекторе'));
+test('lineage routes keep the overview, explorer and panorama apart; the old workspace is gone', () => {
+    assert.equal(lineagePaths.overview, '/lineage');
+    assert.equal(lineagePaths.explorer(), '/lineage/explorer');
+    assert.equal(lineagePaths.explorer('a/b'), '/lineage/a%2Fb');
+        assert.equal(lineagePaths.panorama('x'), '/lineage/panorama/x');
+    const routes = readFileSync(new URL('../src/modules/catalog/index.tsx', import.meta.url), 'utf8');
+    for (const path of ['/lineage', '/lineage/explorer', '/lineage/panorama/:assetId', '/lineage/:assetId']) {
+        assert.ok(routes.includes(`path: '${path}'`), `Missing route: ${path}`);
+    }
+    assert.ok(!routes.includes('/lineage/sources'));
+    assert.ok(!routes.includes('LineageWorkspace'));
 });
 
-test('focus does not animate row transforms or change spacing inside the scroll region', () => {
-    const list = readFileSync(new URL('../src/modules/catalog/components/LineageListView.tsx', import.meta.url), 'utf8');
-    assert.ok(!list.includes('el.animate('));
-    const css = readFileSync(new URL('../src/modules/catalog/components/lineageViews.css', import.meta.url), 'utf8');
-    const focus = css.slice(css.indexOf('.lineage-list-focus {'), css.indexOf('@keyframes lineage-chip-enter'));
-    assert.ok(focus.includes('gap: 16px'));
-    assert.ok(focus.includes('padding: 0'));
-    assert.ok(!focus.includes('animation:'));
-    assert.ok(css.includes('scrollbar-gutter: stable'));
-    assert.ok(css.includes('opacity: 0.12'));
-    assert.ok(css.includes(':focus-within'));
-    assert.ok(css.includes('@media (hover: none)'));
-    const rows = css.slice(css.indexOf('.lineage-list-rows {'), css.indexOf('.lineage-list-hop {'));
-    assert.ok(rows.includes('padding: 8px'), 'halo clearance is reserved even without focus');
-    assert.ok(focus.includes('inset: -6px'), 'focus border sits outside cards without adding layout padding');
-    assert.ok(css.includes('background: rgba(37, 99, 235, 0.07)'));
+test('overview model links schemas by cross-schema derivations and counts every object', () => {
+    const node = (id, asset_type, schema_name) => ({
+        id, asset_type, schema_name, database: 'dwh', qualified_name: id, name: id, display_name: id,
+    });
+    const nodes = [
+        node('s-raw', 'SCHEMA', 'raw'), node('s-mart', 'SCHEMA', 'mart'),
+        node('t', 'TABLE', 'raw'), node('v1', 'VIEW', 'mart'), node('v2', 'VIEW', 'mart'),
+    ];
+    const edges = [
+        { id: '1', from_asset_id: 'v1', to_asset_id: 't', relationship_type: 'DERIVED_FROM' },
+        { id: '2', from_asset_id: 'v2', to_asset_id: 't', relationship_type: 'DERIVED_FROM' },
+        { id: '3', from_asset_id: 'v2', to_asset_id: 'v1', relationship_type: 'DERIVED_FROM' },
+    ];
+    const model = buildOverviewModel(nodes, edges);
+    assert.equal(model.objectCount, 3);
+    assert.equal(model.dependencyCount, 3);
+    assert.equal(model.crossCount, 2);
+    assert.deepEqual(model.links, [{ from: 'raw', to: 'mart', count: 2 }]);
+    assert.equal(model.routes.length, 1);
+    const detail = schemaDetail(model, 'mart');
+    assert.equal(detail.views, 2);
+    assert.equal(detail.incomingTotal, 2);
+    assert.equal(detail.outgoingTotal, 0);
+    assert.equal(initialOverviewSchema(model), model.schemas[0].name);
+});
+
+test('loading overview links each data source to the storage it loads into', () => {
+    const node = (id, asset_type, extra = {}) => ({
+        id, asset_type, qualified_name: id, name: id, display_name: id, ...extra,
+    });
+    const nodes = [
+        node('src', 'DATA_SOURCE', { display_name: 'AEMO' }),
+        node('idle', 'DATA_SOURCE'),
+        node('ext', 'EXTRACTION_SOURCE'),
+        node('proc', 'PROCESS'),
+        node('bucket', 'STORAGE_LOCATION', { display_name: 's3://raw' }),
+        node('t1', 'TABLE', { database: 'dwh', schema_name: 'raw' }),
+        node('t2', 'TABLE', { database: 'dwh', schema_name: 'raw' }),
+        node('v', 'VIEW', { database: 'dwh', schema_name: 'mart' }),
+    ];
+    const edge = (id, from, to, relationship_type) => ({ id, from_asset_id: from, to_asset_id: to, relationship_type });
+    const edges = [
+        edge('1', 'src', 'ext', 'EXTRACTS_TO'),
+        edge('2', 'ext', 'proc', 'EXTRACTS_TO'),
+        edge('3', 'proc', 't1', 'WRITES_TO'),
+        edge('4', 'proc', 't2', 'WRITES_TO'),
+        edge('5', 'proc', 'bucket', 'WRITES_TO'),
+        // Downstream of a loaded table: the walk stops at the first relation.
+        edge('6', 'v', 't1', 'DERIVED_FROM'),
+    ];
+    const model = buildSourceOverviewModel(nodes, edges);
+    assert.equal(model.view, 'sources');
+    const labels = Object.fromEntries(model.schemas.map((box) => [box.name, box.label]));
+    assert.equal(labels.src, 'AEMO');
+    assert.ok(!('idle' in labels));
+    assert.equal(model.idleSources, 1);
+    assert.ok('idle' in Object.fromEntries(buildSourceOverviewModel(nodes, edges, true).schemas.map((box) => [box.name, box.label])));
+    assert.ok(!Object.values(labels).includes('mart'));
+    const toRaw = model.links.find((link) => link.from === 'src' && labels[link.to] === 'raw');
+    assert.equal(toRaw?.count, 2);
+    assert.equal(model.links.find((link) => link.from === 'src' && link.to === 'bucket')?.count, 1);
+    assert.equal(model.routes.length, 2);
+    assert.deepEqual(model.metrics.map(([, label]) => label).length, 4);
+    const sourceBox = model.schemas.find((box) => box.name === 'src');
+    const rawBox = model.schemas.find((box) => labels[box.name] === 'raw');
+    assert.ok(sourceBox.x < rawBox.x);
 });

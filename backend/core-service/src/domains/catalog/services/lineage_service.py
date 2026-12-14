@@ -38,7 +38,7 @@ class LineageService:
         nodes.sort(
             key=lambda asset: (asset.asset_type.value, asset.name.lower(), asset.qualified_name)
         )
-        # Bounded downstream tallies for Universe sizing / HUD (edges stay empty).
+        # Bounded downstream tallies for the source list (edges stay empty).
         counts = {
             asset.id: self._downstream_type_counts(asset.id, index, assets) for asset in nodes
         }
@@ -47,6 +47,34 @@ class LineageService:
             "edges": [],
             "unresolved_targets": [],
             "counts": counts,
+        }
+
+    def list_panorama(self) -> dict:
+        """Complete active catalog snapshot, with one data-flow edge read."""
+        assets = {
+            asset.id: asset
+            for asset_type in AssetType
+            if asset_type != AssetType.DATABASE
+            for asset in self._list_active(asset_type)
+        }
+        edges = [
+            edge for edge in self._store.list_relationships(types=set(LINEAGE_RELATIONSHIP_TYPES))
+            if edge.from_asset_id in assets and edge.to_asset_id in assets
+        ]
+        nodes = sorted(assets.values(), key=lambda asset: (
+            asset.asset_type.value, asset.qualified_name, str(asset.id)
+        ))
+        return {
+            "nodes": nodes,
+            "edges": sorted(edges, key=lambda edge: str(edge.id)),
+            "unresolved_targets": [
+                {
+                    "asset_id": str(asset.id),
+                    "qualified_name": asset.qualified_name,
+                    "target_ref": asset.attributes.get("target_ref", {}),
+                }
+                for asset in nodes if asset.attributes.get("unresolved")
+            ],
         }
 
     def _downstream_type_counts(

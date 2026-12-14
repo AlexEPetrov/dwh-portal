@@ -3,75 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Lineage</title>
+    <title>Происхождение данных</title>
     <style>
       html, body, #root { height: 100%; margin: 0; background: #fff; color: #0f172a; }
-      [data-theme='dark'] html,
-      [data-theme='dark'] body,
-      [data-theme='dark'] #root { background: #020617; color: #e2e8f0; }
+      #root { min-height: 0; display: flex; flex-direction: column; }
       .lineage-export-miss { margin: 0; padding: 8px 16px; background: #fff7e6; color: #874d00; }
-      [data-theme='dark'] .lineage-export-miss { background: #4a3410; color: #ffe7ba; }
-      #root { min-height: 0; }
-      .lineage-export-universe { height: 100%; display: flex; flex-direction: column; box-sizing: border-box; background: #05070f; }
-      .lineage-export-universe .lineage-universe-page { flex: 1; min-height: 0; margin: 0; }
-      .lineage-export-object { box-sizing: border-box; max-width: 720px; padding: 24px; }
-      .lineage-export-tree-page { height: 100%; display: flex; flex-direction: column; min-height: 0; background: #fff; color: #0f172a; }
-      .lineage-export-tree-page__head { flex: 0 0 auto; padding: 16px 20px 8px; }
-      .lineage-export-tree-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 20px; }
-      .lineage-export-tree { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #fff; color: #0f172a; }
-      .lineage-export-tree--embedded { flex: 0 0 320px; width: 320px; border-right: 1px solid rgba(0, 0, 0, 0.06); }
-      .lineage-export-explorer { height: 100%; min-height: 0; display: flex; flex-direction: column; }
-      .lineage-export-explorer__bar {
-        flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
-        gap: 12px; padding: 8px 16px; border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-      }
-      .lineage-export-inspector {
-        flex: 0 0 340px; width: 340px; min-width: 0; min-height: 0; overflow: auto;
-        border-right: 1px solid rgba(0, 0, 0, 0.06);
-      }
-      .lineage-export-inspector .lineage-inspector { border-inline-start: 0; height: 100%; box-sizing: border-box; }
-      .lineage-export-graph { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
-      .lineage-export-graph .lineage-map-pane { width: 100%; height: 100%; }
-      [data-theme='dark'] .lineage-export-explorer__bar,
-      [data-theme='dark'] .lineage-export-inspector { border-color: #1f2937; }
-      .lineage-export-tree__row { display: inline-flex; align-items: baseline; gap: 8px; }
-      .lineage-export-tree__open { border: 0; background: none; color: #1677ff; cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
-      [data-theme='dark'] .lineage-export-tree-page,
-      [data-theme='dark'] .lineage-export-tree { background: #0f172a; color: #e2e8f0; }
-      [data-theme='dark'] .lineage-export-tree--embedded { border-right-color: #1f2937; }
-      [data-theme='dark'] .lineage-export-tree__open { color: #93c5fd; }
-      .lineage-export-body { flex: 1; min-height: 0; display: flex; gap: 0; }
-      .lineage-export-catalog {
-        flex: 0 0 340px; width: 340px; min-width: 0; min-height: 0; overflow: auto;
-        padding: 0 8px 12px 0; box-sizing: border-box;
-      }
-      .lineage-export-catalog__schema { margin: 0 0 16px; }
-      .lineage-export-catalog__schema-open {
-        display: block; width: 100%; margin: 0 0 6px; padding: 0; border: 0; background: none;
-        color: inherit; cursor: pointer; text-align: left; font: inherit; font-size: 14px; font-weight: 600;
-        overflow-wrap: anywhere;
-      }
-      .lineage-export-catalog__list { margin: 2px 0 8px; padding: 0; list-style: none; }
-      .lineage-export-catalog__row {
-        display: block; margin: 0 0 8px; padding: 4px 6px; border-radius: 6px;
-      }
-      .lineage-export-catalog__row.is-current { background: rgba(22, 119, 255, 0.14); }
-      .lineage-export-catalog__name {
-        display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none;
-        color: #1677ff; text-align: left; cursor: pointer; font: inherit; line-height: 1.35;
-        overflow-wrap: anywhere;
-      }
-      .lineage-export-catalog__actions { display: flex; gap: 12px; margin-top: 2px; }
-      .lineage-export-catalog__jump {
-        padding: 0; border: 0; background: none;
-        color: inherit; opacity: 0.65; cursor: pointer; font: inherit; font-size: 12px;
-      }
-      .lineage-export-object__nav { display: flex; gap: 4px; margin: 0 0 8px; }
-      .lineage-export-graph { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-      @media (max-width: 800px) {
-        .lineage-export-body { flex-direction: column; }
-        .lineage-export-catalog { flex: 0 1 40%; }
-      }
     </style>
   </head>
   <body>
