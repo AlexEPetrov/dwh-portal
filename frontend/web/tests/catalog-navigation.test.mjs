@@ -671,9 +671,9 @@ test('overview model links schemas by cross-schema derivations and counts every 
     assert.equal(model.objectCount, 3);
     assert.equal(model.dependencyCount, 3);
     assert.equal(model.crossCount, 2);
-    assert.deepEqual(model.links, [{ from: 'raw', to: 'mart', count: 2 }]);
+    assert.deepEqual(model.links, [{ from: 'schema:["dwh","raw"]', to: 'schema:["dwh","mart"]', count: 2 }]);
     assert.equal(model.routes.length, 1);
-    const detail = schemaDetail(model, 'mart');
+    const detail = schemaDetail(model, 'schema:["dwh","mart"]');
     assert.equal(detail.views, 2);
     assert.equal(detail.incomingTotal, 2);
     assert.equal(detail.outgoingTotal, 0);
@@ -720,4 +720,33 @@ test('loading overview links each data source to the storage it loads into', () 
     const sourceBox = model.schemas.find((box) => box.name === 'src');
     const rawBox = model.schemas.find((box) => labels[box.name] === 'raw');
     assert.ok(sourceBox.x < rawBox.x);
+});
+
+test('overview keeps same-named schemas in different databases apart and includes projected flows', () => {
+    const node = (id, asset_type, database, schema_name) => ({
+        id, asset_type, database, schema_name, qualified_name: `${database}.${schema_name}`,
+        name: id, display_name: id,
+    });
+    const nodes = [
+        node('s1', 'SCHEMA', 'db1', 'raw'), node('s2', 'SCHEMA', 'db2', 'raw'),
+        node('t1', 'TABLE', 'db1', 'raw'), node('t2', 'TABLE', 'db2', 'raw'),
+    ];
+    const edges = [
+        { id: 'e1', from_asset_id: 't1', to_asset_id: 't2', relationship_type: 'EXTRACTS_TO' },
+        { id: 'e2', from_asset_id: 's1', to_asset_id: 't1', relationship_type: 'CONTAINS' },
+    ];
+    const model = buildOverviewModel(nodes, edges);
+    assert.equal(model.schemas.length, 2);
+    assert.equal(model.dependencyCount, 1);
+    assert.equal(model.crossCount, 1);
+    assert.deepEqual(model.links, [{ from: 'schema:["db1","raw"]', to: 'schema:["db2","raw"]', count: 1 }]);
+    assert.deepEqual(model.schemas.map((box) => box.objects.map((item) => item.id)), [['t1'], ['t2']]);
+    assert.deepEqual(model.schemas.map((box) => box.label), ['db1.raw', 'db2.raw']);
+    assert.equal(model.routes.length, 1);
+});
+
+test('offline router accepts the canonical panorama path', () => {
+    const entry = readFileSync(new URL('../src/lineage-export/main.tsx', import.meta.url), 'utf8');
+    assert.ok(entry.includes('path="/lineage/panorama/:assetId"'));
+    assert.ok(entry.includes('path="/lineage/universe/:assetId" element={<LegacyPanoramaRedirect />}'));
 });

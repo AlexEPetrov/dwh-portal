@@ -162,15 +162,17 @@ export const useCatalogPanorama = () => {
 
 /**
  * The panorama as the schema screens see it: schemas, tables and views with
- * their derivations. Sources, loaders and storage drop out. An exported snapshot
- * already has this shape.
+ * their derivations. Sources, loaders and storage drop out. Schema-only
+ * exports are already projected; raw exports use the same projection as online.
  */
 export const useCatalogSchemaPanorama = () => {
     const snapshot = useContext(LineageSnapshotContext);
     const query = useCatalogPanorama();
     const source = query.data;
     const data = useMemo(() => {
-        if (!source || snapshot) return source;
+        if (!source) return source;
+        if (snapshot && source.nodes.every((node) =>
+            ['SCHEMA', 'TABLE', 'VIEW', 'MATERIALIZED_VIEW'].includes(node.asset_type))) return source;
         const business = businessLineageExport(source.nodes, source.edges, source.unresolved_targets);
         return { ...business, collector_freshness: source.collector_freshness };
     }, [source, snapshot]);

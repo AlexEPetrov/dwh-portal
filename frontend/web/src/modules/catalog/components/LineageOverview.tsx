@@ -272,8 +272,7 @@ const LineageOverview = () => {
   const mapRef = useRef<HTMLDivElement>(null);
   const schemaQuery = useCatalogSchemaPanorama();
   const rawQuery = useCatalogPanorama();
-  const hasSources = (rawQuery.data?.nodes ?? []).some((node) => node.asset_type === 'DATA_SOURCE');
-  const view: OverviewView = hasSources && params.get('from') === 'sources' ? 'sources' : 'storage';
+  const view: OverviewView = params.get('from') === 'sources' ? 'sources' : 'storage';
   const query = view === 'sources' ? rawQuery : schemaQuery;
   const data = query.data;
   const model = useMemo(
@@ -325,14 +324,6 @@ const LineageOverview = () => {
       </main>
     );
   }
-  if (!model.schemas.length) {
-    return (
-      <main className="ds-overview">
-        <Alert type="info" showIcon message="Нет данных о связях объектов." />
-      </main>
-    );
-  }
-
   const openBox = (name: string) => {
     const box = model.schemas.find((item) => item.name === name);
     if (!box) return;
@@ -354,7 +345,12 @@ const LineageOverview = () => {
     setMapView({ k, x: OVERVIEW_WIDTH / 2 - k * box.x, y: model.height / 2 - k * box.y });
   };
   const switchView = (next: OverviewView) => {
-    setParams(next === 'sources' ? { from: 'sources' } : {}, { replace: true });
+    const updated = new URLSearchParams(params);
+    if (next === 'sources') updated.set('from', 'sources');
+    else updated.delete('from');
+    setSearch('');
+    setSearchOpen(false);
+    setParams(updated, { replace: true });
   };
   const detail = selected ? detailView(model, selected) : null;
   const labels = new Map(model.schemas.map((schema) => [schema.name, schema.label]));
@@ -405,17 +401,15 @@ const LineageOverview = () => {
               </ul>
             ) : null}
           </div>
-          {hasSources ? (
-            <Segmented<OverviewView>
-              value={view}
-              onChange={switchView}
-              options={[
-                { value: 'storage', label: 'От хранения' },
-                { value: 'sources', label: 'От загрузки' },
-              ]}
-              aria-label="С чего начинать обзор"
-            />
-          ) : null}
+          <Segmented<OverviewView>
+            value={view}
+            onChange={switchView}
+            options={[
+              { value: 'storage', label: 'От схемы' },
+              { value: 'sources', label: 'От источника данных' },
+            ]}
+            aria-label="С чего начинать обзор"
+          />
           <Link className="ds-button" to={lineagePaths.explorer()}>Проводник ↗</Link>
         </div>
       </div>
@@ -445,7 +439,11 @@ const LineageOverview = () => {
               </button>
             ))}
           </div>
-          <OverviewMap model={model} view={mapView} onView={setMapView} selected={selected} onSelect={setSelected} onOpen={openBox} />
+          {model.schemas.length ? (
+            <OverviewMap model={model} view={mapView} onView={setMapView} selected={selected} onSelect={setSelected} onOpen={openBox} />
+          ) : (
+            <Alert type="info" showIcon message="Нет объектов для выбранного представления." />
+          )}
         </div>
         <aside className="ds-detail">
           {detail && selected ? (

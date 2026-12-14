@@ -1,4 +1,5 @@
 import { exportEntryPlan } from '@modules/catalog/lineageExport';
+import { lineagePaths } from '@modules/catalog/lineagePaths';
 import { ExportPanoramaContext, LineageSnapshotContext, type LineageExportPayload } from '@modules/catalog/lineageSnapshot';
 import {
   LineageExplorerScreen,
@@ -38,6 +39,11 @@ const ExportObjectRedirect = () => {
   return <Navigate to={`/lineage/${assetId}`} replace />;
 };
 
+const LegacyPanoramaRedirect = () => {
+  const { assetId } = useParams<{ assetId: string }>();
+  return <Navigate to={assetId ? lineagePaths.panorama(assetId) : lineagePaths.overview} replace />;
+};
+
 const payload = window.__LINEAGE_EXPORT__;
 
 if (!isPayload(payload)) {
@@ -60,8 +66,9 @@ if (!isPayload(payload)) {
               <Routes>
                 <Route path="/lineage" element={<LineageOverviewScreen />} />
                 <Route path="/lineage/explorer" element={<LineageExplorerScreen />} />
-                <Route path="/lineage/universe" element={<LineageUniverseScreen />} />
-                <Route path="/lineage/universe/:assetId" element={<LineageUniverseScreen />} />
+                <Route path="/lineage/panorama/:assetId" element={<LineageUniverseScreen />} />
+                <Route path="/lineage/universe" element={<Navigate to="/lineage" replace />} />
+                <Route path="/lineage/universe/:assetId" element={<LegacyPanoramaRedirect />} />
                 <Route path="/lineage/:assetId" element={<LineageExplorerScreen />} />
                 <Route path="/objects/:assetId" element={<ExportObjectRedirect />} />
               </Routes>

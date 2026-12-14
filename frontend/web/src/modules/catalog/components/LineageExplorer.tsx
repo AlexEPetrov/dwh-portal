@@ -2,17 +2,17 @@ import { DownloadOutlined } from '@ant-design/icons';
 import { getAssetLineage } from '@shared/api/generated';
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   businessLineageExport,
   downloadLineageExport,
   mergeLineageGraphs,
   nodeDescription,
-  relationSchemaId,
 } from '../lineageExport';
-import { lineagePaths } from '../lineagePaths';
+import { assetContext, catalogWithSchemas, resolveAtlasAsset } from '../lineageAtlasModel';
+import LineageViewSwitch, { atlasHref, explorerHref } from './LineageViewSwitch';
 import { LineageSnapshotContext, type LineageExportPayload } from '../lineageSnapshot';
-import { useCatalogPanorama } from '../queries';
+import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
 import LineageInspector from './LineageInspector';
 import LineageSchemaTree from './LineageSchemaTree';
 import SteelLineageGraph from './SteelLineageGraph';
@@ -30,20 +30,22 @@ const LineageExplorer = () => {
   const navigate = useNavigate();
   const exportSnapshot = useContext(LineageSnapshotContext);
   const query = useCatalogPanorama();
-  const data = query.data;
+  const schema = useCatalogSchemaPanorama();
+  const [params] = useSearchParams();
+  const data = useMemo(() => query.data ? {...query.data,...catalogWithSchemas(query.data.nodes,query.data.edges,schema.data?.nodes??[])} : undefined,[query.data,schema.data]);
+  const inspected = useMemo(() => resolveAtlasAsset(data?.nodes??[],assetId,resolveAtlasAsset(schema.data?.nodes??[],assetId)),[data,assetId,schema.data]);
+  const context = params.get('from')==='sources'||assetContext(inspected)==='sources'?'sources':'schema';
   const body = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
-  const selectedId = data && assetId && data.nodes.some((node) => node.id === assetId) ? assetId : undefined;
-  const openAsset = useCallback((id: string) => navigate(lineagePaths.explorer(id)), [navigate]);
-  const openSchema = useCallback((id: string) => navigate(lineagePaths.panorama(id)), [navigate]);
+  const selectedId = inspected?.id;
+  const openAsset = useCallback((id: string) => navigate(explorerHref(id,context)), [navigate,context]);
+  const openSchema = useCallback((id: string) => navigate(atlasHref(id,context)), [navigate,context]);
   const setWide = useCallback((wide: boolean) => body.current?.classList.toggle('sg-wide', wide), []);
   useEffect(() => () => body.current?.classList.remove('sg-wide'), []);
 
-  const inspected = useMemo(() => data?.nodes.find((node) => node.id === selectedId), [data, selectedId]);
-
-  if (query.isPending) {
+  if (query.isPending || schema.isPending) {
     return (
       <div className="lineage-export-explorer">
         <div className="lineage-universe-state"><Spin size="large" /></div>
@@ -58,25 +60,23 @@ const LineageExplorer = () => {
     );
   }
 
-  const openPanorama = () => {
-    if (!inspected) return navigate(lineagePaths.overview);
-    // A table or view opens its schema; any other object opens its own chain.
-    return navigate(lineagePaths.panorama(RELATION_TYPES.has(inspected.asset_type) ? relationSchemaId(inspected) : inspected.id));
-  };
-
   const download = async () => {
     setExporting(true);
     setExportError(null);
     try {
-      const loaded = selectedId ? [await getAssetLineage({ assetId: selectedId })] : [data];
+      const loaded = selectedId && inspected?.asset_type !== 'SCHEMA' ? [await getAssetLineage({ assetId: selectedId })] : [data];
       const merged = mergeLineageGraphs(loaded);
-      const business = businessLineageExport(merged.nodes, merged.edges, merged.unresolved_targets);
+      // Keep source/process/storage evidence when exporting the whole graph or a
+      // non-relation root. A relation-only export keeps its existing business view.
+      const graph = inspected && RELATION_TYPES.has(inspected.asset_type)
+        ? businessLineageExport(merged.nodes, merged.edges, merged.unresolved_targets)
+        : merged;
       const payload: LineageExportPayload = {
         title: inspected?.display_name || inspected?.qualified_name || 'Происхождение данных',
         asset_id: selectedId ?? null,
-        nodes: business.nodes,
-        edges: business.edges,
-        unresolved_targets: business.unresolved_targets,
+        nodes: graph.nodes,
+        edges: graph.edges,
+        unresolved_targets: graph.unresolved_targets,
         collector_freshness: data.collector_freshness,
       };
       await downloadLineageExport(payload);
@@ -94,16 +94,15 @@ const LineageExplorer = () => {
           <span className="modern-mark" aria-hidden />
           <strong>Происхождение данных</strong>
           <span className="modern-separator">/</span>
-          <span>Связи объектов</span>
+          <span>Проводник</span>
         </div>
         <div className="sg-route-actions">
-          <Link className="ds-button" to={lineagePaths.overview}>Общая схема данных</Link>
           {!exportSnapshot ? (
             <Button size="middle" icon={<DownloadOutlined />} loading={exporting} onClick={() => void download()}>
               Скачать HTML-граф
             </Button>
           ) : null}
-          <Button size="middle" onClick={openPanorama}>Панорама</Button>
+          <LineageViewSwitch view="explorer" assetId={selectedId} context={context} />
         </div>
       </header>
       {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
@@ -120,6 +119,7 @@ const LineageExplorer = () => {
           onOpenSchema={openSchema}
         />
         <div className="lineage-export-inspector">
+          {selectedId && <Link className="la-explorer-link" to={atlasHref(selectedId,context)}>Показать на Атласе ↗</Link>}
           <LineageInspector
             nodes={data.nodes}
             edges={data.edges}
@@ -127,6 +127,8 @@ const LineageExplorer = () => {
             focused={Boolean(selectedId)}
             description={nodeDescription(inspected)}
             showCard={false}
+            showAtlas={false}
+            showConnections={inspected?.asset_type !== 'SCHEMA'}
             onFocusNode={openAsset}
           />
         </div>
@@ -138,7 +140,9 @@ const LineageExplorer = () => {
             </div>
             {selectedId ? <span className="modern-count">Известные зависимости</span> : null}
           </div>
-          {selectedId ? (
+          {inspected?.asset_type === 'SCHEMA' ? (
+            <div className="modern-empty"><Empty description="Выберите объект схемы в дереве для просмотра его зависимостей." /><Link to={atlasHref(selectedId,context)}>Показать потоки схемы на Атласе ↗</Link></div>
+          ) : selectedId ? (
             <div className="lineage-map-pane is-fill">
               <SteelLineageGraph
                 nodes={data.nodes}

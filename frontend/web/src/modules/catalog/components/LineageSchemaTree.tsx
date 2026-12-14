@@ -2,7 +2,9 @@ import type { LineageEdge, LineageNode } from '@shared/api/generated';
 import { Input, Tree, Typography } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import { useEffect, useMemo, useState } from 'react';
-import { schemaCatalog, type SchemaCatalogGroup } from '../lineageExport';
+import { relationSchemaId, schemaCatalog, type SchemaCatalogGroup } from '../lineageExport';
+import { sourceRoots } from '../lineagePanoramaModel';
+import { ruCardType as ruAssetLabel } from '../ruLabels';
 
 const normalize = (value: string) => value.toLocaleLowerCase('ru-RU');
 
@@ -10,26 +12,14 @@ const normalize = (value: string) => value.toLocaleLowerCase('ru-RU');
 const schemaTreeKey = (group: SchemaCatalogGroup) => (group.key ? `schema:${group.key}` : 'schema:unspecified');
 
 /** Route id of the schema a tree group stands for. It is the id the schema panorama uses. */
-export const schemaNodeIdForGroup = (_nodes: readonly LineageNode[], group: SchemaCatalogGroup): string =>
-  schemaTreeKey(group);
+export const schemaNodeIdForGroup = (nodes: readonly LineageNode[], group: SchemaCatalogGroup): string =>
+  nodes.find(n=>n.asset_type==='SCHEMA' && relationSchemaId(n)===schemaTreeKey(group))?.id ?? schemaTreeKey(group);
 
 const SOURCES_KEY = 'sources:all';
 
 /** Data sources, plus extraction sources that no data source owns. */
-const catalogSources = (nodes: readonly LineageNode[], edges: readonly LineageEdge[]): LineageNode[] => {
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const owned = new Set<string>();
-  for (const edge of edges) {
-    if (edge.relationship_type !== 'EXTRACTS_TO') continue;
-    const from = byId.get(edge.from_asset_id);
-    const to = byId.get(edge.to_asset_id);
-    if (from?.asset_type === 'DATA_SOURCE' && to) owned.add(to.id);
-    if (to?.asset_type === 'DATA_SOURCE' && from) owned.add(from.id);
-  }
-  return nodes
-    .filter((node) => node.asset_type === 'DATA_SOURCE' || (node.asset_type === 'EXTRACTION_SOURCE' && !owned.has(node.id)))
-    .sort((a, b) => a.display_name.localeCompare(b.display_name, 'ru') || a.id.localeCompare(b.id));
-};
+const catalogSources = (nodes: readonly LineageNode[], edges: readonly LineageEdge[]): LineageNode[] =>
+  sourceRoots(nodes, edges).sort((a, b) => a.display_name.localeCompare(b.display_name, 'ru') || a.id.localeCompare(b.id));
 
 const section = (key: string, title: string, nodes: LineageNode[]): DataNode | null => {
   if (!nodes.length) return null;
@@ -72,7 +62,7 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
         const views = keep(group.views);
         const materialized = keep(group.materializedViews);
         if (!tables.length && !views.length && !materialized.length) return [];
-        const key = schemaTreeKey(group);
+        const key = schemaNodeIdForGroup(nodes,group);
         const children = [
           section(`${key}:tables`, 'Таблицы', tables),
           section(`${key}:views`, 'Представления', views),
@@ -80,7 +70,7 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
         ].filter((node): node is DataNode => Boolean(node));
         return [{
           key,
-          selectable: false,
+          selectable: true,
           title: (
             <span className="lineage-export-tree__row">
               <span>{group.label}</span>
@@ -93,14 +83,22 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
                   onOpenSchema(schemaNodeIdForGroup(nodes, group));
                 }}
               >
-                Панорама
+                Атлас
               </button>
             </span>
           ),
           children,
         }];
       });
-    return [...sourceGroup, ...schemaGroups];
+    const used = new Set([...sources.map(n=>n.id),...schemaGroups.map(g=>String(g.key))]);
+    const extra = new Map<string,LineageNode[]>();
+    for (const n of nodes) {
+      if (used.has(n.id)||['TABLE','VIEW','MATERIALIZED_VIEW'].includes(n.asset_type)) continue;
+      if (needle&&!normalize(`${n.display_name} ${n.qualified_name}`).includes(needle)) continue;
+      const group=extra.get(n.asset_type)??[]; group.push(n); extra.set(n.asset_type,group);
+    }
+    const extraGroups=[...extra].sort(([a],[b])=>ruAssetLabel(a).localeCompare(ruAssetLabel(b),'ru')).map(([type,items])=>section(`type:${type}`,ruAssetLabel(type),items.sort((a,b)=>a.display_name.localeCompare(b.display_name,'ru')))).filter((n):n is DataNode=>Boolean(n));
+    return [...sourceGroup, ...schemaGroups, ...extraGroups];
   }, [groups, sources, needle, nodes, onOpenSchema]);
 
   // A search opens every branch; otherwise only the branch of the selected object.
@@ -108,6 +106,7 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
     if (needle) return treeData.flatMap((group) => [group.key, ...(group.children ?? []).map((child) => child.key)]);
     return treeData.flatMap((group) => {
       const children = group.children ?? [];
+      if (group.key === selectedId) return [group.key];
       if (children.some((leaf) => leaf.key === selectedId)) return [group.key];
       return children.flatMap((child) =>
         child.children?.some((leaf) => leaf.key === selectedId) ? [group.key, child.key] : [],
@@ -115,10 +114,8 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
     });
   }, [needle, selectedId, treeData]);
   useEffect(() => {
-    setExpanded(autoKeys);
-    // Only re-open when the selection or the search changes, not when the user toggles a branch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, needle]);
+    setExpanded(previous => needle ? autoKeys : [...new Set([...previous,...autoKeys])]);
+  }, [autoKeys, needle]);
 
   return (
     <aside
@@ -150,7 +147,7 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
             treeData={treeData}
             onSelect={(keys) => {
               const id = String(keys[0] ?? '');
-              if (id && !id.startsWith('schema:') && id !== SOURCES_KEY) onOpenAsset(id);
+              if (id && nodes.some(n=>n.id===id)) onOpenAsset(id);
             }}
           />
         ) : (

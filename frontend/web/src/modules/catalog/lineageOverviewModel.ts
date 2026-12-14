@@ -1,15 +1,15 @@
 import type { FreshnessItem, LineageEdge, LineageNode } from '@shared/api/generated';
 import { flowEndpoints } from './components/lineageFlow';
 import { relationSchemaId } from './lineageExport';
+import { flowRanks, sourceRoots } from './lineagePanoramaModel';
 
 export const OVERVIEW_WIDTH = 1000;
-export const OVERVIEW_HEIGHT = 570;
+export const OVERVIEW_HEIGHT = 530;
 /** Vertical room one schema box needs; a crowded column makes the map taller instead of overlapping. */
 const ROW_PITCH = 78;
 export const SCHEMA_BOX = { width: 184, height: 70 } as const;
 /** Small squares inside a schema box: one per catalog object. */
 export const CENSUS = { columns: 12, step: 3.55, size: 2.7 } as const;
-export const DEFAULT_SCHEMA = 'sol_pps';
 
 export type OverviewView = 'storage' | 'sources';
 
@@ -18,7 +18,7 @@ export type CrossLink = { from: string; to: string; count: number };
 export type OverviewCensusTile = { id: string; x: number; y: number; type: string };
 
 export type OverviewSchema = {
-  /** Unique key: the schema name, or the asset id in the source view. */
+  /** Stable schema identity (database + schema), or a catalog asset id. */
   name: string;
   label: string;
   /** Asset id the panorama opens for this box. */
@@ -55,20 +55,30 @@ export type OverviewModel = {
   metrics: Array<[number, string]>;
   /** viewBox height: OVERVIEW_HEIGHT, or more when a column holds many schemas. */
   height: number;
+  width: number;
 };
 
 const byName = (left: string, right: string) => left.localeCompare(right);
 
-/** Dependencies between schemas: an edge counts when its two ends live in different schemas. */
+/** Only actual relation-to-relation flows, never membership edges. */
+const relationFlows = (nodes: readonly LineageNode[], edges: readonly LineageEdge[]) => {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  return edges.flatMap((edge) => {
+    if (edge.relationship_type === 'CONTAINS') return [];
+    const ends = flowEndpoints(edge, byId);
+    return ends && RELATION_TYPES.has(ends.left.asset_type) && RELATION_TYPES.has(ends.right.asset_type)
+      ? [ends] : [];
+  });
+};
+
+/** Dependencies between distinct schema identities, in data-flow direction. */
 export const crossSchemaLinks = (nodes: readonly LineageNode[], edges: readonly LineageEdge[]): CrossLink[] => {
-  const ids = new Map(nodes.map((node) => [node.id, node]));
   const counts = new Map<string, CrossLink>();
-  for (const edge of edges) {
-    if (edge.relationship_type !== 'DERIVED_FROM') continue;
-    const from = ids.get(edge.to_asset_id)?.schema_name;
-    const to = ids.get(edge.from_asset_id)?.schema_name;
-    if (!from || !to || from === to) continue;
-    const key = `${from}|${to}`;
+  for (const { left, right } of relationFlows(nodes, edges)) {
+    const from = relationSchemaId(left);
+    const to = relationSchemaId(right);
+    if (from === to) continue;
+    const key = JSON.stringify([from, to]);
     const current = counts.get(key);
     if (current) current.count += 1;
     else counts.set(key, { from, to, count: 1 });
@@ -92,14 +102,10 @@ const layoutBoxes = (boxes: readonly Box[], links: readonly CrossLink[]) => {
   const names = boxes.map((box) => box.key);
   const groups = new Map(boxes.map((box) => [box.key, box.objects]));
 
-  // Longest chain of links decides the column.
-  const rank = new Map(names.map((name) => [name, 0]));
-  for (let pass = 0; pass < boxes.length - 1; pass += 1) {
-    for (const link of links) {
-      rank.set(link.to, Math.min(names.length - 1, Math.max(rank.get(link.to) ?? 0, (rank.get(link.from) ?? 0) + 1)));
-    }
-  }
-  const maxRank = Math.max(0, ...rank.values());
+  // Collapse cycles before assigning columns; a long chain grows the canvas.
+  const rank = flowRanks(names, links);
+  const maxRank = [...rank.values()].reduce((max, value) => Math.max(max, value), 0);
+  const width = Math.max(OVERVIEW_WIDTH, 240 * maxRank + 240);
   const columns: string[][] = Array.from({ length: maxRank + 1 }, () => []);
   for (const name of names) columns[rank.get(name) ?? 0].push(name);
   const labelOf = new Map(boxes.map((box) => [box.key, box.label]));
@@ -108,13 +114,13 @@ const layoutBoxes = (boxes: readonly Box[], links: readonly CrossLink[]) => {
   }
 
   const longest = Math.max(1, ...columns.map((column) => column.length));
-  const innerHeight = Math.max(OVERVIEW_HEIGHT - 100, longest * ROW_PITCH);
+  const innerHeight = Math.max(OVERVIEW_HEIGHT - 60, longest * ROW_PITCH);
   const position = new Map<string, { x: number; y: number }>();
   columns.forEach((column, index) => {
     column.forEach((name, row) => {
       position.set(name, {
-        x: 100 + (index * 800) / Math.max(1, maxRank),
-        y: 75 + ((row + 0.5) * innerHeight) / column.length,
+        x: maxRank ? 100 + (index * (width - 240)) / maxRank : width / 2,
+        y: 45 + ((row + 0.5) * innerHeight) / column.length,
       });
     });
   });
@@ -125,7 +131,8 @@ const layoutBoxes = (boxes: readonly Box[], links: readonly CrossLink[]) => {
       (a, b) => a.asset_type.localeCompare(b.asset_type) || a.name.localeCompare(b.name),
     );
     const x0 = p.x + SCHEMA_BOX.width / 2 - 48;
-    const y0 = p.y - ((Math.ceil(items.length / CENSUS.columns) - 1) * CENSUS.step) / 2;
+    const tiles = items.slice(0, 144);
+    const y0 = p.y - ((Math.ceil(tiles.length / CENSUS.columns) - 1) * CENSUS.step) / 2;
     return {
       name: box.key,
       label: box.label,
@@ -134,7 +141,7 @@ const layoutBoxes = (boxes: readonly Box[], links: readonly CrossLink[]) => {
       objects: items,
       x: p.x,
       y: p.y,
-      tiles: items.map((item, i) => ({
+      tiles: tiles.map((item, i) => ({
         id: item.id,
         type: item.asset_type,
         x: x0 + (i % CENSUS.columns) * CENSUS.step,
@@ -158,14 +165,16 @@ const layoutBoxes = (boxes: readonly Box[], links: readonly CrossLink[]) => {
     const q = position.get(link.to);
     if (!p || !q) return [];
     const x = p.x + SCHEMA_BOX.width / 2;
-    const y = q.x - SCHEMA_BOX.width / 2;
+    const y = q.x + (q.x === p.x ? SCHEMA_BOX.width / 2 : -SCHEMA_BOX.width / 2);
     const m = (x + y) / 2;
     const py = p.y + port(link.from, link.to, false);
     const qy = q.y + port(link.to, link.from, true);
     const skip = (rank.get(link.to) ?? 0) - (rank.get(link.from) ?? 0) > 1;
     const upper = p.y < q.y;
-    const lane = upper ? Math.min(py, q.y - 82) - 11 * skipTop++ : Math.max(py, q.y + 82) + 11 * skipBottom++;
-    const path = skip
+    const lane = Math.max(16, Math.min(innerHeight + 44, upper ? Math.min(py, q.y - 82) - 11 * skipTop++ : Math.max(py, q.y + 82) + 11 * skipBottom++));
+    const path = p.x === q.x
+      ? `M${x} ${py} C${x + 32} ${py},${x + 32} ${qy},${y} ${qy}`
+      : skip
       ? `M${x} ${py} C${x + 37} ${py},${x + 46} ${lane},${x + 72} ${lane} L${y - 65} ${lane} C${y - 28} ${lane},${y - 32} ${qy},${y} ${qy}`
       : `M${x} ${py} C${m} ${py},${m} ${qy},${y} ${qy}`;
     return [{
@@ -178,19 +187,29 @@ const layoutBoxes = (boxes: readonly Box[], links: readonly CrossLink[]) => {
     }];
   });
 
-  return { schemas, routes, height: innerHeight + 100 };
+  return { schemas, routes, width, height: innerHeight + 60 };
 };
 
 /** Storage view: schemas and the dependencies between them. */
 export const buildOverviewModel = (nodes: readonly LineageNode[], edges: readonly LineageEdge[]): OverviewModel => {
-  const schemaNodes = nodes.filter((node) => node.asset_type === 'SCHEMA' && node.schema_name);
+  const schemaNodes = [...new Map(nodes.filter((node) => node.asset_type === 'SCHEMA')
+    .map((node) => [relationSchemaId(node), node] as const)).values()];
   const objects = nodes.filter((node) => RELATION_TYPES.has(node.asset_type));
+  const members = new Map<string, LineageNode[]>();
+  for (const object of objects) {
+    const key = relationSchemaId(object);
+    const group = members.get(key) ?? [];
+    group.push(object);
+    members.set(key, group);
+  }
   const links = crossSchemaLinks(nodes, edges);
-  const dependencyCount = edges.filter((edge) => edge.relationship_type === 'DERIVED_FROM').length;
+  const dependencyCount = relationFlows(nodes, edges).length;
   const crossCount = links.reduce((total, link) => total + link.count, 0);
   const boxes: Box[] = schemaNodes.map((node) => {
-    const name = node.schema_name as string;
-    return { key: name, label: name, openId: node.id, node, objects: objects.filter((object) => object.schema_name === name) };
+    const key = relationSchemaId(node);
+    const name = node.schema_name || 'Схема не указана';
+    const ambiguous = schemaNodes.some((other) => other.id !== node.id && other.schema_name === node.schema_name);
+    return { key, label: ambiguous ? node.qualified_name : name, openId: node.id, node, objects: members.get(key) ?? [] };
   });
   const layout = layoutBoxes(boxes, links);
   return {
@@ -201,7 +220,7 @@ export const buildOverviewModel = (nodes: readonly LineageNode[], edges: readonl
     crossCount,
     links,
     routes: layout.routes,
-    database: schemaNodes[0]?.database ?? '',
+    database: [...new Set(schemaNodes.flatMap((node) => node.database ? [node.database] : []))].sort().join(', '),
     idleSources: 0,
     metrics: [
       [objects.length, 'объектов'],
@@ -210,6 +229,7 @@ export const buildOverviewModel = (nodes: readonly LineageNode[], edges: readonl
       [crossCount, 'межсхемные зависимости'],
     ],
     height: layout.height,
+    width: layout.width,
   };
 };
 
@@ -232,20 +252,27 @@ export const buildSourceOverviewModel = (
     list.push(ends.right.id);
     next.set(ends.left.id, list);
   }
-  const sources = nodes.filter((node) => node.asset_type === 'DATA_SOURCE');
+  const sources = sourceRoots(nodes, edges);
   const storage = new Map<string, { node: LineageNode; label: string; objects: Map<string, LineageNode> }>();
   const schemaByKey = new Map<string, LineageNode>();
   for (const node of nodes) {
     if (node.asset_type === 'SCHEMA' && node.database && node.schema_name) {
-      schemaByKey.set(`${node.database}|${node.schema_name}`, node);
+      schemaByKey.set(relationSchemaId(node), node);
     }
+  }
+  const schemaNames = new Map<string, Set<string>>();
+  for (const node of nodes) {
+    if (!RELATION_TYPES.has(node.asset_type) || !node.schema_name) continue;
+    const keys = schemaNames.get(node.schema_name) ?? new Set<string>();
+    keys.add(relationSchemaId(node));
+    schemaNames.set(node.schema_name, keys);
   }
   const targetOf = (node: LineageNode) => {
     if (node.asset_type === 'STORAGE_LOCATION') return { key: node.id, label: node.display_name, node };
     const database = node.database?.trim() ?? '';
     const schema = node.schema_name?.trim() ?? '';
     const key = relationSchemaId(node);
-    const schemaNode = schemaByKey.get(`${database}|${schema}`) ?? {
+    const schemaNode = schemaByKey.get(key) ?? {
       ...node,
       id: key,
       asset_type: 'SCHEMA',
@@ -253,7 +280,7 @@ export const buildSourceOverviewModel = (
       display_name: schema || 'Схема не указана',
       qualified_name: database && schema ? `${database}.${schema}` : key,
     };
-    return { key, label: schema || 'Схема не указана', node: schemaNode };
+    return { key, label: (schemaNames.get(schema)?.size ?? 0) > 1 ? schemaNode.qualified_name : schema || 'Схема не указана', node: schemaNode };
   };
 
   const links = new Map<string, CrossLink>();
@@ -263,8 +290,8 @@ export const buildSourceOverviewModel = (
     const queue = [source.id];
     const reached = new Map<string, LineageNode>();
     const perTarget = new Map<string, number>();
-    while (queue.length) {
-      const current = queue.shift() as string;
+    for (let index = 0; index < queue.length; index += 1) {
+      const current = queue[index];
       for (const childId of next.get(current) ?? []) {
         if (seen.has(childId)) continue;
         seen.add(childId);
@@ -326,6 +353,7 @@ export const buildSourceOverviewModel = (
       [linked.length, 'связей источник → хранилище'],
     ],
     height: layout.height,
+    width: layout.width,
   };
 };
 
@@ -355,5 +383,12 @@ export const schemaDetail = (model: OverviewModel, name: string): SchemaDetail =
   };
 };
 
-export const initialOverviewSchema = (model: OverviewModel): string | null =>
-  model.schemas.find((schema) => schema.name === DEFAULT_SCHEMA)?.name ?? model.schemas[0]?.name ?? null;
+export const initialOverviewSchema = (model: OverviewModel): string | null => {
+  const candidates = model.view === 'sources' ? model.schemas.filter((box) => box.node.asset_type === 'DATA_SOURCE' || box.node.asset_type === 'EXTRACTION_SOURCE') : model.schemas;
+  const scores = new Map<string, number>();
+  for (const link of model.links) {
+    scores.set(link.from, (scores.get(link.from) ?? 0) + link.count);
+    scores.set(link.to, (scores.get(link.to) ?? 0) + link.count);
+  }
+  return [...candidates].sort((a, b) => (scores.get(b.name) ?? 0) - (scores.get(a.name) ?? 0))[0]?.name ?? model.schemas[0]?.name ?? null;
+};
