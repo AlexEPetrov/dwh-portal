@@ -45,7 +45,7 @@ class OverviewService:
                 "added": change_counts.added,
                 "changed": change_counts.changed,
                 "removed": change_counts.removed,
-                "items": recent,
+                "items": [(event, self._store.get_asset(event.asset_id)) for event in recent],
             },
             "collector_freshness": self._status.list_status(),
             "storage_by_schema": [

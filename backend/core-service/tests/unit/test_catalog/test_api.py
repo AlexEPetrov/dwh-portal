@@ -5,9 +5,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.portal import portal_router
+from domains.catalog.models import ChangeEvent, ChangeType
 from domains.catalog.runtime import (
     get_collection_service,
     get_extraction_load_service,
+    get_overview_service,
     reset_portal_store,
 )
 from domains.catalog.services.collection_service import (
@@ -15,6 +17,7 @@ from domains.catalog.services.collection_service import (
     CollectResult,
     CollectRunSummary,
 )
+from domains.catalog.services.overview_service import OverviewService
 
 
 def _client() -> TestClient:
@@ -49,6 +52,35 @@ def test_overview_and_assets_use_canonical_payload():
         node["name"] == "ICE" and node["asset_type"] == "DATA_SOURCE" for node in roots["nodes"]
     )
     assert all(node["name"] != "Brent Settlement" for node in roots["nodes"])
+
+
+def test_overview_enriches_recent_changes_from_injected_service_store(seeded_store):
+    client = _client()
+    service = OverviewService(seeded_store)
+    client.app.dependency_overrides[get_overview_service] = lambda: service
+    asset = seeded_store.find_by_qualified_name("dwh.raw.ice_brent")
+    assert asset is not None
+    now = datetime.datetime.now(datetime.timezone.utc)
+    present = ChangeEvent(asset_id=asset.id, detected_at=now, change_type=ChangeType.ADDED)
+    missing = ChangeEvent(
+        asset_id=uuid.uuid4(),
+        detected_at=now + datetime.timedelta(seconds=1),
+        change_type=ChangeType.REMOVED,
+        details={"name": "old_name"},
+    )
+    seeded_store.add_change(present)
+    seeded_store.add_change(missing)
+
+    response = client.get("/api/v1/overview")
+
+    assert response.status_code == 200
+    missing_item, present_item = response.json()["recent_changes"]["items"][:2]
+    assert missing_item["id"] == str(missing.id)
+    assert missing_item["details"] == {"name": "old_name"}
+    assert missing_item["name"] is None
+    assert present_item["id"] == str(present.id)
+    assert present_item["qualified_name"] == asset.qualified_name
+    assert present_item["details"]["name"] == asset.name
 
 
 def test_storage_changes_and_collection_status():
