@@ -131,7 +131,7 @@ const shape = (count: number, small = false) => {
 };
 /** The reference panorama: schema rows, type lanes, variable-area regions, every asset has a position.
  * For a source/project the same regions are arranged by actual flow ranks instead of SQL types. */
-export const buildPanoramaModel = (nodes: readonly LineageNode[], edges: readonly LineageEdge[], mode: 'schema' | 'flow' = 'schema', rootId = ''): PanoramaModel => {
+export const buildPanoramaModel = (nodes: readonly LineageNode[], edges: readonly LineageEdge[], mode: 'schema' | 'flow' = 'schema', rootId = '', atlasOwners?: ReadonlyMap<string, string>): PanoramaModel => {
     const byId = new Map(nodes.map(n => [n.id, n]));
     const schemaByKey = new Map(nodes.filter(n => n.asset_type === 'SCHEMA').map(n => [schemaKey(n), n]));
     const parent = new Map<string, LineageNode>();
@@ -145,7 +145,7 @@ export const buildPanoramaModel = (nodes: readonly LineageNode[], edges: readonl
         if (!old || (a.asset_type === 'SCHEMA' && old.asset_type !== 'SCHEMA' && RELATIONS.has(b.asset_type)) || (a.asset_type === old.asset_type && compare(a.id, old.id) < 0))
             parent.set(b.id, a);
     }
-    const ownerOf = (n: LineageNode) => RELATIONS.has(n.asset_type) ? (parent.get(n.id)?.asset_type === 'SCHEMA' ? parent.get(n.id) : schemaByKey.get(schemaKey(n)) ?? parent.get(n.id)) : parent.get(n.id);
+    const ownerOf = (n: LineageNode) => atlasOwners?.has(n.id) ? byId.get(atlasOwners.get(n.id)!) : RELATIONS.has(n.asset_type) ? (parent.get(n.id)?.asset_type === 'SCHEMA' ? parent.get(n.id) : schemaByKey.get(schemaKey(n)) ?? parent.get(n.id)) : parent.get(n.id);
     const regions = new Map<string, Region>();
     const regionByNode = new Map<string, Region>();
     const anchors: ObjectPoint[] = [];
@@ -160,7 +160,7 @@ export const buildPanoramaModel = (nodes: readonly LineageNode[], edges: readonl
         }
         const owner = ownerOf(n);
         const key = owner?.id ?? (RELATIONS.has(n.asset_type) ? schemaKey(n) : '');
-        const singleton = ['DATA_SOURCE', 'EXTRACTION_SOURCE', 'STORAGE_LOCATION', 'SCHEMA'].includes(n.asset_type) || n.id === rootId;
+        const singleton = (['DATA_SOURCE', 'EXTRACTION_SOURCE', 'STORAGE_LOCATION', 'SCHEMA'].includes(n.asset_type) && !(atlasOwners?.has(n.id) && n.asset_type !== 'SCHEMA')) || n.id === rootId;
         const id = JSON.stringify([key, n.asset_type, singleton ? n.id : '']);
         let r = regions.get(id);
         if (!r) {

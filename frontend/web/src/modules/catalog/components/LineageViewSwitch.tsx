@@ -3,7 +3,11 @@ import { contextQuery, type AtlasContext } from '../lineageAtlasModel';
 import { lineagePaths } from '../lineagePaths';
 /** Same position and labels in both views, with an exact asset identity. */
 export const atlasHref = (id?: string | null, context: AtlasContext = 'schema') => `${id ? lineagePaths.panorama(id) : lineagePaths.overview}${contextQuery(context)}`;
-export const explorerHref = (id?: string | null, context: AtlasContext = 'schema') => `${lineagePaths.explorer(id)}${contextQuery(context)}`;
+export const explorerHref = (id?: string | null, context: AtlasContext = 'schema') => {
+    const params = new URLSearchParams(contextQuery(context));
+    if (id) params.set('focus', id);
+    return `${lineagePaths.explorer()}${params.size ? `?${params}` : ''}`;
+};
 const LineageViewSwitch = ({ view, assetId, context }: {
     view: 'atlas' | 'explorer';
     assetId?: string | null;

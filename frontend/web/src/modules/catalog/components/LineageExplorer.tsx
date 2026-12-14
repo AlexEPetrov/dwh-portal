@@ -10,7 +10,7 @@ import {
   nodeDescription,
 } from '../lineageExport';
 import { assetContext, catalogWithSchemas, resolveAtlasAsset } from '../lineageAtlasModel';
-import LineageViewSwitch, { atlasHref, explorerHref } from './LineageViewSwitch';
+import LineageViewSwitch, { atlasHref } from './LineageViewSwitch';
 import { LineageSnapshotContext, type LineageExportPayload } from '../lineageSnapshot';
 import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
 import LineageInspector from './LineageInspector';
@@ -31,16 +31,30 @@ const LineageExplorer = () => {
   const exportSnapshot = useContext(LineageSnapshotContext);
   const query = useCatalogPanorama();
   const schema = useCatalogSchemaPanorama();
-  const [params] = useSearchParams();
-  const data = useMemo(() => query.data ? {...query.data,...catalogWithSchemas(query.data.nodes,query.data.edges,schema.data?.nodes??[])} : undefined,[query.data,schema.data]);
-  const inspected = useMemo(() => resolveAtlasAsset(data?.nodes??[],assetId,resolveAtlasAsset(schema.data?.nodes??[],assetId)),[data,assetId,schema.data]);
+  const [params, setParams] = useSearchParams();
+  const requestedId = params.get('focus') ?? assetId;
+  const rawNodes = query.data?.nodes, rawEdges = query.data?.edges, schemaNodes = schema.data?.nodes;
+  const graph = useMemo(() => rawNodes && rawEdges ? catalogWithSchemas(rawNodes, rawEdges, schemaNodes ?? []) : undefined, [rawNodes, rawEdges, schemaNodes]);
+  const data = query.data && graph ? { ...query.data, ...graph } : undefined;
+  const inspected = useMemo(() => resolveAtlasAsset(graph?.nodes??[],requestedId,resolveAtlasAsset(schemaNodes??[],requestedId)),[graph,requestedId,schemaNodes]);
   const context = params.get('from')==='sources'||assetContext(inspected)==='sources'?'sources':'schema';
   const body = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const selectedId = inspected?.id;
-  const openAsset = useCallback((id: string) => navigate(explorerHref(id,context)), [navigate,context]);
+  // Keep the same pathname and mounted tree during selection. Legacy deep links
+  // still work; focus overrides the original route id without remounting it.
+  const openAsset = useCallback((id: string) => {
+    if (id === selectedId) return;
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.set('focus', id);
+      if (context === 'sources') next.set('from', 'sources');
+      else next.delete('from');
+      return next;
+    }, { preventScrollReset: true });
+  }, [setParams, selectedId, context]);
   const openSchema = useCallback((id: string) => navigate(atlasHref(id,context)), [navigate,context]);
   const setWide = useCallback((wide: boolean) => body.current?.classList.toggle('sg-wide', wide), []);
   useEffect(() => () => body.current?.classList.remove('sg-wide'), []);
@@ -107,7 +121,7 @@ const LineageExplorer = () => {
       </header>
       {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
       {data.unresolved_targets.length ? (
-        <UnresolvedTargetsAlert key={selectedId ?? 'explorer'} targets={data.unresolved_targets} />
+        <UnresolvedTargetsAlert targets={data.unresolved_targets} />
       ) : null}
       <div className="lineage-export-body" ref={body}>
         <LineageSchemaTree

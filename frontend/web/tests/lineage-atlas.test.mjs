@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atlasFocusBounds, atlasLevel, assetContext, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset } from '../src/modules/catalog/lineageAtlasModel.ts';
+import { atlasFocusBounds, atlasLevel, atlasPointLabel, atlasSearch, atlasSearchScope, assetContext, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset } from '../src/modules/catalog/lineageAtlasModel.ts';
 const n=(id,asset_type,extra={})=>({id,asset_type,name:id,display_name:id,qualified_name:id,...extra});
 const e=(id,from_asset_id,to_asset_id,relationship_type)=>({id,from_asset_id,to_asset_id,relationship_type});
 const s=(id,schema_name,database='dwh')=>n(id,'SCHEMA',{database,schema_name});
@@ -39,4 +39,82 @@ test('layout is stable across LOD and retains all individual objects and edges',
 
 test('cyclic flows and malformed membership cycles terminate without fabricating flow edges',()=>{
  const nodes=[n('a','DBT_PROJECT'),n('b','DBT_MODEL'),n('c','DBT_MODEL')];const edges=[e('1','a','b','CONTAINS'),e('2','b','a','CONTAINS'),e('3','b','c','WRITES_TO'),e('4','c','b','WRITES_TO')];const model=buildAtlasModel(nodes,edges);assert.equal(model.points.size,3);assert.equal(model.flows.length,2);assert.equal(model.territoryFlows.reduce((sum,f)=>sum+f.count,0)+model.territories.reduce((sum,t)=>sum+t.internal,0),2);
+});
+
+test('hundreds of providers form metadata districts, not a single tall rank',()=>{
+ const nodes=[],edges=[];
+ for(let i=0;i<250;i++){
+  const kind=['Энергетика','Экология','Финансы','Транспорт','Статистика'][i%5];
+  nodes.push(n('source'+i,'DATA_SOURCE',{kind}),n('feed'+i,'EXTRACTION_SOURCE',{kind}),n('loader'+i,'PROCESS'));
+  edges.push(e('a'+i,'source'+i,'feed'+i,'EXTRACTS_TO'),e('b'+i,'feed'+i,'loader'+i,'EXTRACTS_TO'));
+ }
+ nodes.push(s('mart','mart'),t('out','mart','VIEW'));
+ for(let i=0;i<250;i++)edges.push(e('c'+i,'loader'+i,'out','WRITES_TO'));
+ const model=buildAtlasModel(nodes,edges);
+ assert.equal(model.points.size,nodes.length);assert.equal(model.flows.length,edges.length);
+ assert.equal(model.districts.filter(d=>d.label.startsWith('Источники')).length,5);
+ for(let i=0;i<250;i++)assert.equal(model.territoryByNode.get('source'+i),model.territoryByNode.get('feed'+i));
+ assert.ok(model.width/model.height>0.35&&model.width/model.height<8,`${model.width} x ${model.height}`);
+ for(const d of model.districts){for(const t of d.territories){assert.ok(Math.abs(t.x-d.x)+t.w/2<=d.w/2+.01);assert.ok(Math.abs(t.y-d.y)+t.h/2<=d.h/2+.01);}for(const other of model.districts)if(other!==d)assert.equal(overlaps(d,other),false);}
+});
+
+test('shared extraction is not assigned to an arbitrary provider',()=>{
+ const nodes=[n('a','DATA_SOURCE'),n('b','DATA_SOURCE'),n('f','EXTRACTION_SOURCE')];const edges=[e('1','a','f','EXTRACTS_TO'),e('2','b','f','EXTRACTS_TO')];
+ const m=buildAtlasModel(nodes,edges);assert.notEqual(m.territoryByNode.get('a'),m.territoryByNode.get('f'));assert.notEqual(m.territoryByNode.get('b'),m.territoryByNode.get('f'));assert.equal(m.flows.length,2);
+});
+
+test('search highlights actual neighbours without changing coordinates; compact scope retains real edges',()=>{
+ const nodes=[n('argus','DATA_SOURCE'),n('feed','EXTRACTION_SOURCE'),n('loader','PROCESS'),n('other','DATA_SOURCE'),s('db','mart'),t('out','mart','VIEW')];
+ const edges=[e('1','argus','feed','EXTRACTS_TO'),e('2','feed','loader','EXTRACTS_TO'),e('3','loader','out','WRITES_TO'),e('4','db','out','CONTAINS')];
+ const m=buildAtlasModel(nodes,edges),p=m.points.get('feed'),xy=[p.x,p.y];const search=atlasSearch(m,new Set(['feed']));
+ assert.deepEqual([...search.matches],['feed']);assert.deepEqual([...search.neighbours].sort(),['argus','loader']);assert.deepEqual([...search.edges].sort(),['1','2']);assert.deepEqual([p.x,p.y],xy);
+ const scope=atlasSearchScope(m,search,nodes,edges);assert.deepEqual(scope.nodes.map(n=>n.id).sort(),['argus','feed','loader']);assert.deepEqual(scope.edges.map(e=>e.id),['1','2']);
+});
+
+test('missing categories stay explicit and do not recreate a tall source column',()=>{
+ const nodes=[],edges=[];for(let i=0;i<300;i++){nodes.push(n('s'+i,'DATA_SOURCE'),n('f'+i,'EXTRACTION_SOURCE'));edges.push(e('e'+i,'s'+i,'f'+i,'EXTRACTS_TO'));}
+ const m=buildAtlasModel(nodes,edges);assert.equal(m.districts.length,1);assert.equal(m.districts[0].label,'Источники · Без категории');assert.equal(m.districts[0].count,600);assert.equal(m.territories.length,300);assert.ok(m.width/m.height>0.5&&m.width/m.height<5);assert.ok(new Set(m.territories.map(t=>t.x)).size>10);
+});
+
+
+test('a selected schema has one visual identity; relation names are local to the territory',()=>{
+ const schema=s('schema','sol_invest_scoring');
+ const nodes=[schema,...Array.from({length:17},(_,i)=>t('t'+i,'sol_invest_scoring','TABLE'))];
+ const model=buildAtlasModel(nodes,[]), territory=model.territoryByNode.get(schema.id);
+ assert.equal(territory.headerAssetId,schema.id);
+ assert.equal(model.points.size,18);
+ assert.equal(territory.regions.length,1);
+ assert.equal(territory.regions[0].nodes.length,17);
+ assert.equal(model.points.get(schema.id).region,undefined);
+ assert.equal(atlasSearch(model,new Set([schema.id])).territories.get(territory.id),1);
+ const table={...nodes[1],display_name:'sol_invest_scoring.transactions',qualified_name:'dwh.sol_invest_scoring.transactions'};
+ assert.equal(atlasPointLabel(table),'transactions');
+ assert.equal(atlasPointLabel({...table,display_name:table.qualified_name}),'transactions');
+ assert.equal(atlasPointLabel({...table,display_name:'other.transactions'}),'other.transactions');
+ assert.equal(table.qualified_name,'dwh.sol_invest_scoring.transactions');
+});
+
+test('provider and future container headers do not duplicate tiles or discard real flows',()=>{
+ const nodes=[n('provider','DATA_SOURCE'),n('feed','EXTRACTION_SOURCE'),n('project','DBT_PROJECT'),n('model','DBT_MODEL'),n('bucket','S3_BUCKET'),n('file','S3_OBJECT')];
+ const edges=[e('1','provider','feed','EXTRACTS_TO'),e('2','project','model','CONTAINS'),e('3','bucket','file','CONTAINS'),e('4','model','file','READS_FROM')];
+ const m=buildAtlasModel(nodes,edges);
+ for(const id of ['provider','project','bucket']) {
+  const t=m.territoryByNode.get(id);
+  assert.equal(t.headerAssetId,id);
+  assert.ok(!t.regions.some(r=>r.nodes.some(n=>n.id===id)));
+  assert.equal(m.points.get(id).region,undefined);
+  assert.equal(atlasSearch(m,new Set([id])).matches.size,1);
+ }
+ assert.equal(m.points.size,nodes.length);
+ assert.equal(m.flows.length,2);
+ assert.equal(m.incident.get('provider').length,1);
+ assert.ok(m.points.get('feed').region);
+});
+
+test('a synthetic territory must not hide its first real object',()=>{
+ const m=buildAtlasModel([n('p1','PROCESS'),n('p2','PROCESS')],[]);
+ const t=m.territoryByNode.get('p1');
+ assert.equal(t.headerAssetId,undefined);
+ assert.equal(t.regions[0].nodes.length,2);
+ assert.ok(m.points.get('p1').region);
 });

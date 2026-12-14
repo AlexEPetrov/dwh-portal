@@ -1,4 +1,5 @@
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
+import { flowEndpoints } from './components/lineageFlow';
 import { relationSchemaId } from './lineageExport';
 import { buildPanoramaModel, flowRanks, type PanoramaModel, type Region, type Point, PITCH } from './lineagePanoramaModel';
 export type Territory = Point & {
@@ -6,6 +7,8 @@ export type Territory = Point & {
     label: string;
     regions: Region[];
     assetId: string;
+    /** The real asset represented by the territory header, not an extra tile. */
+    headerAssetId?: string;
     w: number;
     h: number;
     count: number;
@@ -16,7 +19,17 @@ export type TerritoryFlow = {
     to: Territory;
     count: number;
 };
+export type District = Point & {
+    id: string;
+    label: string;
+    territories: Territory[];
+    w: number;
+    h: number;
+    count: number;
+};
 export type AtlasModel = PanoramaModel & {
+    districts: District[];
+    districtByTerritory: Map<string, District>;
     territories: Territory[];
     territoryByNode: Map<string, Territory>;
     territoryFlows: TerritoryFlow[];
@@ -24,6 +37,16 @@ export type AtlasModel = PanoramaModel & {
 export const atlasLevel = (scale: number) => scale * PITCH < 18 ? 'regions' : scale * PITCH < 64 ? 'objects' : 'labels';
 export type AtlasContext = 'schema' | 'sources';
 const relation = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
+/** Shorten only a known physical schema prefix; never alter catalog identity. */
+export const atlasPointLabel = (node: LineageNode): string => {
+    if (!relation.has(node.asset_type) || !node.schema_name) return node.display_name;
+    const prefixes = [node.database ? `${node.database}.${node.schema_name}.` : '', `${node.schema_name}.`];
+    for (const prefix of prefixes) {
+        if (prefix && node.display_name.startsWith(prefix) && node.display_name.length > prefix.length)
+            return node.display_name.slice(prefix.length);
+    }
+    return node.display_name;
+};
 const cmp = (a: string, b: string) => a.localeCompare(b, 'ru') || (a < b ? -1 : a > b ? 1 : 0);
 export const assetContext = (node?: LineageNode): AtlasContext => !node || node.asset_type === 'SCHEMA' || relation.has(node.asset_type) ? 'schema' : 'sources';
 export const contextQuery = (context: AtlasContext) => context === 'sources' ? '?from=sources' : '';
@@ -73,7 +96,6 @@ const pack = (items: {
  * Layout each weakly connected component by directed ranks, then pack components.
  * No data is removed at coarse zoom. Unknown types use explicit membership. */
 export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly LineageEdge[]): AtlasModel => {
-    const model = buildPanoramaModel(nodes, edges, 'flow');
     const byId = new Map(nodes.map(n => [n.id, n]));
     const parents = new Map<string, string>();
     for (const e of edges)
@@ -82,6 +104,30 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
             if (!old || cmp(e.from_asset_id, old) < 0)
                 parents.set(e.to_asset_id, e.from_asset_id);
         }
+    // A unique provider -> extraction edge is evidence of a navigation owner,
+    // not a new CONTAINS edge. Multiple providers stay independent.
+    const providers = new Map<string, Set<string>>();
+    for (const e of edges) {
+        if (e.relationship_type !== 'EXTRACTS_TO')
+            continue;
+        const ends = flowEndpoints(e, byId);
+        if (ends?.left.asset_type !== 'DATA_SOURCE' || ends.right.asset_type !== 'EXTRACTION_SOURCE')
+            continue;
+        const set = providers.get(ends.right.id) ?? new Set<string>();
+        set.add(ends.left.id);
+        providers.set(ends.right.id, set);
+    }
+    const atlasOwners = new Map<string, string>();
+    for (const [id, owner] of parents)
+        if (['EXTRACTION_SOURCE', 'STORAGE_LOCATION'].includes(byId.get(id)?.asset_type ?? ''))
+            atlasOwners.set(id, owner);
+    for (const [id, set] of providers)
+        if (set.size === 1 && !parents.has(id)) {
+            const owner = [...set][0];
+            parents.set(id, owner);
+            atlasOwners.set(id, owner);
+        }
+    const model = buildPanoramaModel(nodes, edges, 'flow', '', atlasOwners);
     const rootCache = new Map<string, string>();
     const root = (id: string) => {
         const path: string[] = [], seen = new Set<string>();
@@ -122,6 +168,22 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
         for (const n of r.nodes)
             territoryByNode.set(n.id, t);
     }
+    // A territory that represents a real catalog asset owns its visual identity.
+    // Keep its point for search, navigation and edge endpoints, but do not give
+    // it a second tile or a redundant one-object region inside itself.
+    const headerRegions = new Set<string>();
+    const anchorIds = new Set(model.anchors.map(p => p.node.id));
+    for (const t of territories.values()) {
+        if (t.id !== t.assetId || territoryByNode.get(t.assetId) !== t) continue;
+        const p = model.points.get(t.assetId);
+        if (!p) continue;
+        t.headerAssetId = p.node.id;
+        if (p.region?.nodes.length === 1) {
+            headerRegions.add(p.region.id);
+            t.regions = t.regions.filter(r => r !== p.region);
+        }
+        p.region = undefined;
+    }
     const gap = 46;
     // Regions retain the reference's area and object coordinates relative to their own centre.
     const regionOffsets = new Map<string, Point>();
@@ -129,11 +191,15 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
         t.regions.sort((a, b) => cmp(a.type, b.type) || cmp(a.id, b.id));
         const items = t.regions.map(r => ({ w: r.w, h: r.h, move: (x: number, y: number) => regionOffsets.set(r.id, { x: x + r.w / 2, y: y + r.h / 2 + 34 }) }));
         // Put type areas side by side for small groups, as in the reference panorama.
-        const inner = items.length <= 3 && items.length > 0 ? (() => { let x = gap, h = 0; for (const item of items) {
-            item.move(x, gap);
-            x += item.w + gap;
-            h = Math.max(h, item.h);
-        } return { width: x, height: h + gap * 2 }; })() : pack(items, gap);
+        const inner = items.length <= 3 && items.length > 0 ? (() => {
+            let x = gap, h = 0;
+            for (const item of items) {
+                item.move(x, gap);
+                x += item.w + gap;
+                h = Math.max(h, item.h);
+            }
+            return { width: x, height: h + gap * 2 };
+        })() : pack(items, gap);
         t.w = Math.max(240, items.length ? inner.width : 240);
         t.h = Math.max(140, items.length ? inner.height + 34 : 140);
         // Avoid huge minimum territory sizes for a single small group.
@@ -143,7 +209,6 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
         }
     }
     const flows = new Map<string, TerritoryFlow>();
-    const adj = new Map([...territories.keys()].map(id => [id, new Set<string>()]));
     for (const f of model.flows) {
         const a = territoryByNode.get(f.from.node.id), b = territoryByNode.get(f.to.node.id);
         if (!a || !b)
@@ -152,15 +217,64 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
             a.internal++;
             continue;
         }
-        adj.get(a.id)!.add(b.id);
-        adj.get(b.id)!.add(a.id);
         const key = JSON.stringify([a.id, b.id]);
         const link = flows.get(key) ?? { from: a, to: b, count: 0 };
         link.count++;
         flows.set(key, link);
     }
-    const links = [...flows.values()].map(f => ({ from: f.from.id, to: f.to.id }));
-    const ranks = flowRanks([...territories.keys()], links);
+    // Category districts are navigation-only. They never create catalog assets
+    // or dependency edges. Use actual kind metadata, not name heuristics.
+    const districts: District[] = [];
+    const districtByTerritory = new Map<string, District>();
+    if (territories.size > 32) {
+        const groups = new Map<string, District>();
+        for (const t of territories.values()) {
+            const n = byId.get(t.assetId);
+            const type = n?.asset_type ?? '';
+            let label: string, key: string;
+            if (type === 'DATA_SOURCE' || type === 'EXTRACTION_SOURCE') {
+                const kinds = new Set(t.regions.flatMap(r => r.nodes.map(n => n.kind?.trim()).filter((v): v is string => Boolean(v))));
+                const kind = n?.kind?.trim() || (kinds.size === 1 ? [...kinds][0] : 'Без категории');
+                label = `Источники · ${kind}`;
+                key = JSON.stringify(['source', kind]);
+            }
+            else if (type === 'SCHEMA' || relation.has(type)) {
+                label = n?.database || 'База не указана';
+                key = JSON.stringify(['database', label]);
+            }
+            else {
+                label = ({ PROCESS: 'Процессы', STORAGE_LOCATION: 'Хранилища', DBT_PROJECT: 'DBT-проекты', S3_BUCKET: 'S3 · Buckets' } as Record<string, string>)[type] ?? (type || 'Другие объекты');
+                key = JSON.stringify(['type', type]);
+            }
+            let d = groups.get(key);
+            if (!d) {
+                d = { id: `district:${key}`, label, territories: [], x: 0, y: 0, w: 0, h: 0, count: 0 };
+                groups.set(key, d);
+            }
+            d.territories.push(t);
+            d.count += t.count + Number(anchorIds.has(t.assetId));
+            districtByTerritory.set(t.id, d);
+        }
+        // Pack within each category, retaining all individual provider territories.
+        for (const d of groups.values()) {
+            d.territories.sort((a, b) => cmp(a.label, b.label) || cmp(a.id, b.id));
+            const inner = pack(d.territories.map(t => ({ w: t.w, h: t.h, move: (x: number, y: number) => { t.x = x + t.w / 2; t.y = y + t.h / 2 + 44; } })), 60);
+            d.w = inner.width;
+            d.h = inner.height + 44;
+            districts.push(d);
+        }
+    }
+    type Box = Territory | District;
+    const boxes: Box[] = districts.length ? districts : [...territories.values()];
+    const boxOf = (t: Territory): Box => districtByTerritory.get(t.id) ?? t;
+    const links = [...flows.values()].flatMap(f => { const a = boxOf(f.from), b = boxOf(f.to); return a === b ? [] : [{ from: a.id, to: b.id }]; });
+    const ranks = flowRanks(boxes.map(b => b.id), links);
+    const byBox = new Map(boxes.map(b => [b.id, b]));
+    const neighbours = new Map(boxes.map(b => [b.id, new Set<string>()]));
+    for (const l of links) {
+        neighbours.get(l.from)!.add(l.to);
+        neighbours.get(l.to)!.add(l.from);
+    }
     const seen = new Set<string>();
     const components: {
         w: number;
@@ -169,50 +283,74 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
         key: string;
         count: number;
     }[] = [];
-    for (const id of [...territories.keys()].sort(cmp)) {
+    for (const id of [...byBox.keys()].sort(cmp)) {
         if (seen.has(id))
             continue;
         const queue = [id];
         seen.add(id);
         for (let i = 0; i < queue.length; i++)
-            for (const next of adj.get(queue[i])!)
+            for (const next of neighbours.get(queue[i])!)
                 if (!seen.has(next)) {
                     seen.add(next);
                     queue.push(next);
                 }
-        const columns = new Map<number, Territory[]>();
+        const columns = new Map<number, Box[]>();
         for (const k of queue) {
             const rank = ranks.get(k) ?? 0;
             const col = columns.get(rank) ?? [];
-            col.push(territories.get(k)!);
+            col.push(byBox.get(k)!);
             columns.set(rank, col);
         }
-        const positions = new Map<Territory, Point>();
+        const positions = new Map<Box, Point>();
+        const area = queue.reduce((sum, k) => { const b = byBox.get(k)!; return sum + (b.w + 80) * (b.h + 80); }, 0);
+        const targetHeight = Math.max(600, Math.sqrt(area) * .85);
         let x = 0, h = 0;
+        // Wide fan-in/fan-out ranks wrap into subcolumns rather than one endless column.
         for (const [, col] of [...columns].sort((a, b) => a[0] - b[0])) {
             col.sort((a, b) => cmp(a.label, b.label) || cmp(a.id, b.id));
-            const w = col.reduce((m, t) => Math.max(m, t.w), 0);
-            let y = 0;
-            for (const t of col) {
-                positions.set(t, { x: x + w / 2, y: y + t.h / 2 });
-                y += t.h + 80;
+            const lanes: Box[][] = [];
+            let lane: Box[] = [], height = 0;
+            for (const b of col) {
+                if (lane.length && height + b.h > targetHeight) {
+                    lanes.push(lane);
+                    lane = [];
+                    height = 0;
+                }
+                lane.push(b);
+                height += b.h + 80;
             }
-            h = Math.max(h, y - 80);
-            x += w + 180;
+            if (lane.length)
+                lanes.push(lane);
+            for (const lane of lanes) {
+                const w = lane.reduce((m, b) => Math.max(m, b.w), 0);
+                let y = 0;
+                for (const b of lane) {
+                    positions.set(b, { x: x + w / 2, y: y + b.h / 2 });
+                    y += b.h + 80;
+                }
+                h = Math.max(h, y - 80);
+                x += w + 80;
+            }
+            x += 100;
         }
-        // Centre shorter columns vertically so converging flows read as a composition.
-        for (const col of columns.values()) {
-            const ch = col.reduce((sum, t) => sum + t.h, 0) + 80 * (col.length - 1);
-            for (const t of col)
-                positions.get(t)!.y += (h - ch) / 2;
-        }
-        components.push({ w: x - 180, h, key: id, count: queue.length, move: (dx, dy) => { for (const [t, p] of positions) {
-                t.x = p.x + dx;
-                t.y = p.y + dy;
+        // Centre the short lanes (each x coordinate identifies a lane).
+        const laneHeights = new Map<number, number>();
+        for (const [b, p] of positions)
+            laneHeights.set(p.x, Math.max(laneHeights.get(p.x) ?? 0, p.y + b.h / 2));
+        for (const p of positions.values())
+            p.y += (h - laneHeights.get(p.x)!) / 2;
+        components.push({ w: x - 180, h, key: id, count: queue.length, move: (dx, dy) => { for (const [b, p] of positions) {
+                b.x = p.x + dx;
+                b.y = p.y + dy;
             } } });
     }
     components.sort((a, b) => b.count - a.count || b.w * b.h - a.w * a.h || cmp(a.key, b.key));
     const world = pack(components, 100);
+    for (const d of districts)
+        for (const t of d.territories) {
+            t.x += d.x - d.w / 2;
+            t.y += d.y - d.h / 2;
+        }
     for (const t of territories.values()) {
         for (const r of t.regions) {
             const offset = regionOffsets.get(r.id)!;
@@ -227,10 +365,11 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
             }
         }
     }
-    for (const a of model.anchors) {
-        const t = territoryByNode.get(a.node.id)!;
-        a.x = t.x;
-        a.y = t.y - t.h / 2 + 22;
+    for (const t of territories.values()) {
+        if (!t.headerAssetId) continue;
+        const p = model.points.get(t.headerAssetId)!;
+        p.x = t.x;
+        p.y = t.y - t.h / 2 + 18;
     }
     // The reference uses an oblique plane: compress vertical distances and area
     // together, preserving every coordinate and non-overlap at every zoom.
@@ -245,8 +384,18 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
     }
     for (const p of model.points.values())
         p.y *= vertical;
+    for (const t of territories.values()) {
+        if (t.headerAssetId) model.points.get(t.headerAssetId)!.y = t.y - t.h / 2 + 18;
+    }
+    for (const d of districts) {
+        d.y *= vertical;
+        d.h *= vertical;
+    }
     world.height *= vertical;
-    return { ...model, ...world, territories: [...territories.values()], territoryByNode, territoryFlows: [...flows.values()] };
+    return { ...model, ...world,
+        regions: model.regions.filter(r => !headerRegions.has(r.id)),
+        aggregate: model.aggregate.filter(f => !headerRegions.has(f.from.id) && !headerRegions.has(f.to.id)),
+        districts, districtByTerritory, territories: [...territories.values()], territoryByNode, territoryFlows: [...flows.values()] };
 };
 /** Focus a territory and its direct neighbours without relaying out the world. */
 export const atlasFocusBounds = (model: AtlasModel, id: string, highlightedEdges?: ReadonlySet<string>) => {
@@ -271,4 +420,54 @@ export const atlasFocusBounds = (model: AtlasModel, id: string, highlightedEdges
             }
     const list = neighbours.size <= 8 ? [...neighbours] : [t];
     return { left: Math.min(...list.map(r => r.x - r.w / 2)), right: Math.max(...list.map(r => r.x + r.w / 2)), top: Math.min(...list.map(r => r.y - r.h / 2)), bottom: Math.max(...list.map(r => r.y + r.h / 2)) };
+};
+/** Search matches and one-hop real dependency context. Membership is not a flow. */
+export const atlasSearch = (model: AtlasModel, ids: ReadonlySet<string>) => {
+    const matches = new Set<string>(), neighbours = new Set<string>(), edges = new Set<string>();
+    const territories = new Map<string, number>(), districts = new Map<string, number>(), regions = new Map<string, number>();
+    for (const id of ids) {
+        const p = model.points.get(id);
+        if (!p)
+            continue;
+        matches.add(id);
+        const t = model.territoryByNode.get(id);
+        if (t) {
+            territories.set(t.id, (territories.get(t.id) ?? 0) + 1);
+            const d = model.districtByTerritory.get(t.id);
+            if (d)
+                districts.set(d.id, (districts.get(d.id) ?? 0) + 1);
+        }
+        if (p.region)
+            regions.set(p.region.id, (regions.get(p.region.id) ?? 0) + 1);
+        for (const f of model.incident.get(id) ?? []) {
+            edges.add(f.edge.id);
+            neighbours.add(f.from.node.id);
+            neighbours.add(f.to.node.id);
+        }
+    }
+    for (const id of matches)
+        neighbours.delete(id);
+    return { matches, neighbours, edges, territories, districts, regions };
+};
+export type AtlasSearch = ReturnType<typeof atlasSearch>;
+/** Explicit compact search projection, no fabricated edges or duplicated assets. */
+export const atlasSearchScope = (model: AtlasModel, search: AtlasSearch, nodes: readonly LineageNode[], edges: readonly LineageEdge[]) => {
+    const ids = new Set([...search.matches, ...search.neighbours]);
+    const parents = new Map<string, string[]>();
+    for (const e of edges)
+        if (e.relationship_type === 'CONTAINS') {
+            const list = parents.get(e.to_asset_id) ?? [];
+            list.push(e.from_asset_id);
+            parents.set(e.to_asset_id, list);
+        }
+    const queue = [...ids];
+    for (let i = 0; i < queue.length; i++) {
+        const id = queue[i], t = model.territoryByNode.get(id);
+        for (const parent of [...(parents.get(id) ?? []), ...(t && t.id === t.assetId ? [t.assetId] : [])])
+            if (!ids.has(parent)) {
+                ids.add(parent);
+                queue.push(parent);
+            }
+    }
+    return { nodes: nodes.filter(n => ids.has(n.id)), edges: edges.filter(e => ids.has(e.from_asset_id) && ids.has(e.to_asset_id)) };
 };

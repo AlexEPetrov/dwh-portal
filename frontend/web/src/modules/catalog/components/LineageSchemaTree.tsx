@@ -1,10 +1,11 @@
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
 import { Input, Tree, Typography } from 'antd';
 import type { DataNode } from 'antd/es/tree';
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { relationSchemaId, schemaCatalog, type SchemaCatalogGroup } from '../lineageExport';
 import { sourceRoots } from '../lineagePanoramaModel';
 import { ruCardType as ruAssetLabel } from '../ruLabels';
+import { mergeTreeExpansion, treeExpansionKeys } from '../lineageTreeSelection';
 
 const normalize = (value: string) => value.toLocaleLowerCase('ru-RU');
 
@@ -41,6 +42,8 @@ type Props = {
 };
 
 const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, onOpenSchema }: Props) => {
+  const openSchemaRef = useRef(onOpenSchema);
+  useLayoutEffect(() => { openSchemaRef.current = onOpenSchema; }, [onOpenSchema]);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<React.Key[]>([]);
   const needle = normalize(query.trim());
@@ -80,7 +83,7 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
-                  onOpenSchema(schemaNodeIdForGroup(nodes, group));
+                  openSchemaRef.current(schemaNodeIdForGroup(nodes, group));
                 }}
               >
                 Атлас
@@ -99,22 +102,14 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
     }
     const extraGroups=[...extra].sort(([a],[b])=>ruAssetLabel(a).localeCompare(ruAssetLabel(b),'ru')).map(([type,items])=>section(`type:${type}`,ruAssetLabel(type),items.sort((a,b)=>a.display_name.localeCompare(b.display_name,'ru')))).filter((n):n is DataNode=>Boolean(n));
     return [...sourceGroup, ...schemaGroups, ...extraGroups];
-  }, [groups, sources, needle, nodes, onOpenSchema]);
+  }, [groups, sources, needle, nodes]);
 
-  // A search opens every branch; otherwise only the branch of the selected object.
-  const autoKeys = useMemo(() => {
-    if (needle) return treeData.flatMap((group) => [group.key, ...(group.children ?? []).map((child) => child.key)]);
-    return treeData.flatMap((group) => {
-      const children = group.children ?? [];
-      if (group.key === selectedId) return [group.key];
-      if (children.some((leaf) => leaf.key === selectedId)) return [group.key];
-      return children.flatMap((child) =>
-        child.children?.some((leaf) => leaf.key === selectedId) ? [group.key, child.key] : [],
-      );
-    });
-  }, [needle, selectedId, treeData]);
-  useEffect(() => {
-    setExpanded(previous => needle ? autoKeys : [...new Set([...previous,...autoKeys])]);
+  // Reveal ancestors, not the selected branch itself. A click on an already
+  // visible row must not change the tree's geometry. Apply external reveals
+  // before paint, without a second animated expansion pass.
+  const autoKeys = useMemo(() => treeExpansionKeys(treeData, selectedId, Boolean(needle)), [treeData, selectedId, needle]);
+  useLayoutEffect(() => {
+    setExpanded(previous => mergeTreeExpansion(previous, autoKeys, Boolean(needle)));
   }, [autoKeys, needle]);
 
   return (
@@ -136,18 +131,19 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-      <div className="lineage-export-tree-scroll">
+      <div className="lineage-export-tree-scroll" style={{ scrollbarGutter: 'stable' }}>
         {treeData.length ? (
           <Tree
-            key={needle}
             showLine={false}
+            motion={undefined}
+            autoExpandParent={false}
             expandedKeys={expanded}
             onExpand={(keys) => setExpanded(keys)}
             selectedKeys={selectedId ? [selectedId] : []}
             treeData={treeData}
             onSelect={(keys) => {
               const id = String(keys[0] ?? '');
-              if (id && nodes.some(n=>n.id===id)) onOpenAsset(id);
+              if (id && id !== selectedId && nodes.some(n=>n.id===id)) onOpenAsset(id);
             }}
           />
         ) : (
