@@ -3,7 +3,7 @@ import { theme, type ThemeConfig } from 'antd';
 export type AppColorMode = 'light' | 'dark';
 
 const brandToken: ThemeConfig['token'] = {
-  colorPrimary: '#2563eb',
+  colorPrimary: '#1D4ED8',
   colorSuccess: '#10b981',
   colorWarning: '#f59e0b',
   colorError: '#ef4444',
@@ -19,7 +19,7 @@ const lightComponents: ThemeConfig['components'] = {
   Layout: {
     headerBg: 'rgba(255,255,255,0.88)',
     siderBg: '#fbfcfe',
-    bodyBg: '#f4f7fb',
+    bodyBg: '#EDF3FA',
   },
   Menu: {
     itemBg: 'transparent',
@@ -74,9 +74,9 @@ const lightComponents: ThemeConfig['components'] = {
 
 const darkComponents: ThemeConfig['components'] = {
   Layout: {
-    headerBg: 'rgba(15, 23, 42, 0.88)',
-    siderBg: '#0b1220',
-    bodyBg: '#020617',
+    headerBg: '#1C2B45',
+    siderBg: '#17243A',
+    bodyBg: '#111A2E',
   },
   Menu: {
     itemBg: 'transparent',
@@ -99,7 +99,7 @@ const darkComponents: ThemeConfig['components'] = {
     borderColor: '#1f2937',
   },
   Card: {
-    colorBgContainer: '#0f172a',
+    colorBgContainer: '#1C2B45',
     boxShadow: '0 12px 32px rgba(0, 0, 0, 0.35)',
     headerBg: 'transparent',
   },
@@ -150,24 +150,25 @@ export const createAppTheme = (mode: AppColorMode = 'light'): ThemeConfig => {
       ...brandToken,
       ...(isDark
         ? {
-            colorBgLayout: '#020617',
-            colorBgContainer: '#0f172a',
-            colorBgElevated: '#1e293b',
-            colorBorder: '#334155',
-            colorBorderSecondary: '#1f2937',
-            colorText: '#e2e8f0',
-            colorTextSecondary: '#94a3b8',
-            colorTextTertiary: '#64748b',
-            colorFillSecondary: 'rgba(148, 163, 184, 0.12)',
-            colorFillTertiary: 'rgba(148, 163, 184, 0.08)',
-          }
+          colorPrimary: '#82AAFF',
+          colorBgLayout: '#111A2E',
+          colorBgContainer: '#1C2B45',
+          colorBgElevated: '#1e293b',
+          colorBorder: '#334155',
+          colorBorderSecondary: '#1f2937',
+          colorText: '#e2e8f0',
+          colorTextSecondary: '#94a3b8',
+          colorTextTertiary: '#64748b',
+          colorFillSecondary: 'rgba(148, 163, 184, 0.12)',
+          colorFillTertiary: 'rgba(148, 163, 184, 0.08)',
+        }
         : {
-            colorBgLayout: '#f4f7fb',
-            colorBgContainer: '#ffffff',
-            colorBorderSecondary: '#e2e8f0',
-            colorText: '#0f172a',
-            colorTextSecondary: '#475569',
-          }),
+          colorBgLayout: '#EDF3FA',
+          colorBgContainer: '#ffffff',
+          colorBorderSecondary: '#e2e8f0',
+          colorText: '#0f172a',
+          colorTextSecondary: '#475569',
+        }),
     },
     components: isDark ? darkComponents : lightComponents,
   };

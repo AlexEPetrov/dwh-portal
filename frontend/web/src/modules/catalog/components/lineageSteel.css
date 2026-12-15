@@ -1744,7 +1744,7 @@
 }
 
 :where(#lineage-root) .sg-wire.active {
-  stroke:#517cae;
+  stroke:#007d76;
   stroke-width:1.8;
   opacity:.95;
 }

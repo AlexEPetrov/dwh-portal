@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="480" viewBox="0 0 920 480" role="img" aria-labelledby="title">
+  <title id="title">DWH Портал — варианты дневной и ночной палитры</title>
+  <defs>
+    <g id="scene">
+      <rect width="440" height="208" rx="12" fill="var(--map)" stroke="var(--edge)"/>
+      <rect x="14" y="14" width="412" height="42" rx="7" fill="var(--panel)"/>
+      <text x="27" y="41" font-size="15" fill="var(--ink)">DWH Портал</text>
+      <rect x="333" y="22" width="80" height="26" rx="5" fill="var(--brand)"/>
+      <text x="373" y="39" text-anchor="middle" fill="var(--button-text)" font-size="12">Атлас</text>
+      <path d="M130 106 C190 106 252 90 310 90" fill="none" stroke="var(--edge)" stroke-width="2"/>
+      <path d="M130 106 C202 106 238 157 310 157" fill="none" stroke="var(--focus)" stroke-width="3"/>
+      <path d="m301 152 9 5-9 5z" fill="var(--focus)"/>
+      <rect x="28" y="87" width="102" height="38" rx="6" fill="var(--panel)" stroke="var(--focus)" stroke-width="2"/>
+      <rect x="310" y="71" width="102" height="38" rx="6" fill="var(--panel)"/>
+      <rect x="310" y="138" width="102" height="38" rx="6" fill="var(--panel)" stroke="var(--focus)" stroke-width="2"/>
+      <g fill="var(--ink)" font-size="12" text-anchor="middle">
+        <text x="79" y="111">Источник</text><text x="361" y="95">Таблица</text><text x="361" y="162">Витрина</text>
+      </g>
+      <g transform="translate(28 158)">
+        <rect width="27" height="19" rx="3" fill="var(--map)" stroke="var(--edge)"/>
+        <rect x="33" width="27" height="19" rx="3" fill="var(--panel)" stroke="var(--edge)"/>
+        <rect x="66" width="27" height="19" rx="3" fill="var(--brand)"/>
+        <rect x="99" width="27" height="19" rx="3" fill="var(--focus)"/>
+        <rect x="132" width="27" height="19" rx="3" fill="var(--edge)"/>
+      </g>
+    </g>
+  </defs>
+  <rect width="920" height="480" fill="#ffffff"/>
+  <g font-family="system-ui, sans-serif" fill="#18243a" font-size="15" font-weight="600">
+    <text x="12" y="22">A · Кобальт и бирюза — день</text>
+    <text x="468" y="22">A · Кобальт и бирюза — ночь</text>
+    <text x="12" y="258">B · Индиго и янтарь — день</text>
+    <text x="468" y="258">B · Индиго и янтарь — ночь</text>
+  </g>
+  <g font-family="system-ui, sans-serif">
+    <use href="#scene" x="12" y="30" style="--map:#EDF3FA;--panel:#FFFFFF;--brand:#1D4ED8;--focus:#007D76;--edge:#8096B3;--ink:#152338;--button-text:#FFFFFF"/>
+    <use href="#scene" x="468" y="30" style="--map:#111A2E;--panel:#1C2B45;--brand:#82AAFF;--focus:#49E2C2;--edge:#637A9B;--ink:#F3F7FF;--button-text:#111A2E"/>
+    <use href="#scene" x="12" y="266" style="--map:#F4F2FA;--panel:#FFFFFF;--brand:#5B3DB5;--focus:#9A5700;--edge:#958BA8;--ink:#241832;--button-text:#FFFFFF"/>
+    <use href="#scene" x="468" y="266" style="--map:#17152A;--panel:#25223D;--brand:#B6A2FF;--focus:#FFBF69;--edge:#746D8B;--ink:#F5F0FF;--button-text:#17152A"/>
+  </g>
+</svg>
