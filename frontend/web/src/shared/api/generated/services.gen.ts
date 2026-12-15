@@ -3,7 +3,7 @@
 import type { CancelablePromise } from './core/CancelablePromise';
 import { OpenAPI } from './core/OpenAPI';
 import { request as __request } from './core/request';
-import type { HealthCheckHealthGetResponse, LoginApiAuthLoginPostData, LoginApiAuthLoginPostResponse, LogoutApiAuthLogoutPostResponse, GetSessionApiAuthSessionGetData, GetSessionApiAuthSessionGetResponse, ChatWithAiApiAiChatPostData, ChatWithAiApiAiChatPostResponse, ChatWithAiStreamApiAiChatStreamPostData, ChatWithAiStreamApiAiChatStreamPostResponse, GetVersionApiSystemVersionGetResponse, GetOverviewResponse, ListRecentLoadsData, ListRecentLoadsResponse, ListLineageRootsResponse, ListLineagePanoramaResponse, ListAssetsData, ListAssetsResponse, GetAssetData, GetAssetResponse, GetAssetColumnsData, GetAssetColumnsResponse, GetAssetLineageData, GetAssetLineageResponse, ListAssetLoadsData, ListAssetLoadsResponse, GetStorageResponse, GetStorageHistoryData, GetStorageHistoryResponse, ListChangesData, ListChangesResponse, GetChangeData, GetChangeResponse, GetCollectionStatusResponse, RunPortalCollectData, RunPortalCollectResponse } from './types.gen';
+import type { HealthCheckHealthGetResponse, LoginApiAuthLoginPostData, LoginApiAuthLoginPostResponse, LogoutApiAuthLogoutPostResponse, GetSessionApiAuthSessionGetData, GetSessionApiAuthSessionGetResponse, ChatWithAiApiAiChatPostData, ChatWithAiApiAiChatPostResponse, ChatWithAiStreamApiAiChatStreamPostData, ChatWithAiStreamApiAiChatStreamPostResponse, GetVersionApiSystemVersionGetResponse, GetOverviewData, GetOverviewResponse, ListRecentLoadsData, ListRecentLoadsResponse, ListLineageRootsData, ListLineageRootsResponse, ListLineagePanoramaData, ListLineagePanoramaResponse, ListAssetsData, ListAssetsResponse, GetAssetData, GetAssetResponse, GetAssetColumnsData, GetAssetColumnsResponse, GetAssetLineageData, GetAssetLineageResponse, ListAssetLoadsData, ListAssetLoadsResponse, GetStorageData, GetStorageResponse, GetStorageHistoryData, GetStorageHistoryResponse, ListChangesData, ListChangesResponse, GetChangeData, GetChangeResponse, GetCollectionStatusData, GetCollectionStatusResponse, RunPortalCollectData, RunPortalCollectResponse } from './types.gen';
 
 /**
  * Health Check
@@ -107,12 +107,20 @@ export const getVersionApiSystemVersionGet = (): CancelablePromise<GetVersionApi
 
 /**
  * Get Overview
+ * @param data The data for the request.
+ * @param data.xApiKey
  * @returns OverviewResponse Successful Response
  * @throws ApiError
  */
-export const getOverview = (): CancelablePromise<GetOverviewResponse> => { return __request(OpenAPI, {
+export const getOverview = (data: GetOverviewData = {}): CancelablePromise<GetOverviewResponse> => { return __request(OpenAPI, {
     method: 'GET',
-    url: '/api/v1/overview'
+    url: '/api/v1/overview',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
+    errors: {
+        422: 'Validation Error'
+    }
 }); };
 
 /**
@@ -120,12 +128,16 @@ export const getOverview = (): CancelablePromise<GetOverviewResponse> => { retur
  * Read recent log files independently from the snapshot-only overview.
  * @param data The data for the request.
  * @param data.limit
+ * @param data.xApiKey
  * @returns RecentLoadFileListResponse Successful Response
  * @throws ApiError
  */
 export const listRecentLoads = (data: ListRecentLoadsData = {}): CancelablePromise<ListRecentLoadsResponse> => { return __request(OpenAPI, {
     method: 'GET',
     url: '/api/v1/loads/recent',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
     query: {
         limit: data.limit
     },
@@ -136,22 +148,38 @@ export const listRecentLoads = (data: ListRecentLoadsData = {}): CancelablePromi
 
 /**
  * List Lineage Roots
+ * @param data The data for the request.
+ * @param data.xApiKey
  * @returns LineageRootsResponse Successful Response
  * @throws ApiError
  */
-export const listLineageRoots = (): CancelablePromise<ListLineageRootsResponse> => { return __request(OpenAPI, {
+export const listLineageRoots = (data: ListLineageRootsData = {}): CancelablePromise<ListLineageRootsResponse> => { return __request(OpenAPI, {
     method: 'GET',
-    url: '/api/v1/lineage/roots'
+    url: '/api/v1/lineage/roots',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
+    errors: {
+        422: 'Validation Error'
+    }
 }); };
 
 /**
  * List Lineage Panorama
+ * @param data The data for the request.
+ * @param data.xApiKey
  * @returns LineageRootsResponse Successful Response
  * @throws ApiError
  */
-export const listLineagePanorama = (): CancelablePromise<ListLineagePanoramaResponse> => { return __request(OpenAPI, {
+export const listLineagePanorama = (data: ListLineagePanoramaData = {}): CancelablePromise<ListLineagePanoramaResponse> => { return __request(OpenAPI, {
     method: 'GET',
-    url: '/api/v1/lineage/panorama'
+    url: '/api/v1/lineage/panorama',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
+    errors: {
+        422: 'Validation Error'
+    }
 }); };
 
 /**
@@ -167,12 +195,16 @@ export const listLineagePanorama = (): CancelablePromise<ListLineagePanoramaResp
  * @param data.sort
  * @param data.page
  * @param data.pageSize
+ * @param data.xApiKey
  * @returns AssetListResponse Successful Response
  * @throws ApiError
  */
 export const listAssets = (data: ListAssetsData = {}): CancelablePromise<ListAssetsResponse> => { return __request(OpenAPI, {
     method: 'GET',
     url: '/api/v1/assets',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
     query: {
         q: data.q,
         database: data.database,
@@ -194,6 +226,7 @@ export const listAssets = (data: ListAssetsData = {}): CancelablePromise<ListAss
  * Get Asset
  * @param data The data for the request.
  * @param data.assetId
+ * @param data.xApiKey
  * @returns AssetDetailResponse Successful Response
  * @throws ApiError
  */
@@ -202,6 +235,9 @@ export const getAsset = (data: GetAssetData): CancelablePromise<GetAssetResponse
     url: '/api/v1/assets/{asset_id}',
     path: {
         asset_id: data.assetId
+    },
+    headers: {
+        'x-api-key': data.xApiKey
     },
     errors: {
         422: 'Validation Error'
@@ -212,6 +248,7 @@ export const getAsset = (data: GetAssetData): CancelablePromise<GetAssetResponse
  * Get Asset Columns
  * @param data The data for the request.
  * @param data.assetId
+ * @param data.xApiKey
  * @returns ColumnListResponse Successful Response
  * @throws ApiError
  */
@@ -220,6 +257,9 @@ export const getAssetColumns = (data: GetAssetColumnsData): CancelablePromise<Ge
     url: '/api/v1/assets/{asset_id}/columns',
     path: {
         asset_id: data.assetId
+    },
+    headers: {
+        'x-api-key': data.xApiKey
     },
     errors: {
         422: 'Validation Error'
@@ -230,6 +270,7 @@ export const getAssetColumns = (data: GetAssetColumnsData): CancelablePromise<Ge
  * Get Asset Lineage
  * @param data The data for the request.
  * @param data.assetId
+ * @param data.xApiKey
  * @returns LineageResponse Successful Response
  * @throws ApiError
  */
@@ -238,6 +279,9 @@ export const getAssetLineage = (data: GetAssetLineageData): CancelablePromise<Ge
     url: '/api/v1/assets/{asset_id}/lineage',
     path: {
         asset_id: data.assetId
+    },
+    headers: {
+        'x-api-key': data.xApiKey
     },
     errors: {
         422: 'Validation Error'
@@ -251,6 +295,7 @@ export const getAssetLineage = (data: GetAssetLineageData): CancelablePromise<Ge
  * @param data.page
  * @param data.pageSize
  * @param data.includeTotal
+ * @param data.xApiKey
  * @returns LoadFileListResponse Successful Response
  * @throws ApiError
  */
@@ -259,6 +304,9 @@ export const listAssetLoads = (data: ListAssetLoadsData): CancelablePromise<List
     url: '/api/v1/assets/{asset_id}/loads',
     path: {
         asset_id: data.assetId
+    },
+    headers: {
+        'x-api-key': data.xApiKey
     },
     query: {
         page: data.page,
@@ -272,24 +320,36 @@ export const listAssetLoads = (data: ListAssetLoadsData): CancelablePromise<List
 
 /**
  * Get Storage
+ * @param data The data for the request.
+ * @param data.xApiKey
  * @returns StorageResponse Successful Response
  * @throws ApiError
  */
-export const getStorage = (): CancelablePromise<GetStorageResponse> => { return __request(OpenAPI, {
+export const getStorage = (data: GetStorageData = {}): CancelablePromise<GetStorageResponse> => { return __request(OpenAPI, {
     method: 'GET',
-    url: '/api/v1/storage'
+    url: '/api/v1/storage',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
+    errors: {
+        422: 'Validation Error'
+    }
 }); };
 
 /**
  * Get Storage History
  * @param data The data for the request.
  * @param data.since
+ * @param data.xApiKey
  * @returns StorageHistoryResponse Successful Response
  * @throws ApiError
  */
 export const getStorageHistory = (data: GetStorageHistoryData = {}): CancelablePromise<GetStorageHistoryResponse> => { return __request(OpenAPI, {
     method: 'GET',
     url: '/api/v1/storage/history',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
     query: {
         since: data.since
     },
@@ -307,12 +367,16 @@ export const getStorageHistory = (data: GetStorageHistoryData = {}): CancelableP
  * @param data.assetId
  * @param data.page
  * @param data.pageSize
+ * @param data.xApiKey
  * @returns ChangeListResponse Successful Response
  * @throws ApiError
  */
 export const listChanges = (data: ListChangesData = {}): CancelablePromise<ListChangesResponse> => { return __request(OpenAPI, {
     method: 'GET',
     url: '/api/v1/changes',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
     query: {
         change_type: data.changeType,
         since: data.since,
@@ -330,6 +394,7 @@ export const listChanges = (data: ListChangesData = {}): CancelablePromise<ListC
  * Get Change
  * @param data The data for the request.
  * @param data.changeId
+ * @param data.xApiKey
  * @returns ChangeDetailResponse Successful Response
  * @throws ApiError
  */
@@ -339,6 +404,9 @@ export const getChange = (data: GetChangeData): CancelablePromise<GetChangeRespo
     path: {
         change_id: data.changeId
     },
+    headers: {
+        'x-api-key': data.xApiKey
+    },
     errors: {
         422: 'Validation Error'
     }
@@ -346,12 +414,20 @@ export const getChange = (data: GetChangeData): CancelablePromise<GetChangeRespo
 
 /**
  * Get Collection Status
+ * @param data The data for the request.
+ * @param data.xApiKey
  * @returns CollectionStatusResponse Successful Response
  * @throws ApiError
  */
-export const getCollectionStatus = (): CancelablePromise<GetCollectionStatusResponse> => { return __request(OpenAPI, {
+export const getCollectionStatus = (data: GetCollectionStatusData = {}): CancelablePromise<GetCollectionStatusResponse> => { return __request(OpenAPI, {
     method: 'GET',
-    url: '/api/v1/collection-status'
+    url: '/api/v1/collection-status',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
+    errors: {
+        422: 'Validation Error'
+    }
 }); };
 
 /**
@@ -361,6 +437,7 @@ export const getCollectionStatus = (): CancelablePromise<GetCollectionStatusResp
  * @param data.reset Purge sol_dwh_portal snapshots before collecting
  * @param data.airflowLineageMode Airflow WRITES_TO matching: catalog (snapshot tables only) or code (DAG AST)
  * @param data.schemas PostgreSQL schemas to collect. Omit to scan every user schema. The list is the full active scope: grow it across runs. A schema left out of a later run is soft-deleted.
+ * @param data.xApiKey
  * @param data.requestBody
  * @returns CollectResponse Successful Response
  * @throws ApiError
@@ -368,6 +445,9 @@ export const getCollectionStatus = (): CancelablePromise<GetCollectionStatusResp
 export const runPortalCollect = (data: RunPortalCollectData = {}): CancelablePromise<RunPortalCollectResponse> => { return __request(OpenAPI, {
     method: 'POST',
     url: '/api/v1/collect',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
     query: {
         reset: data.reset,
         airflow_lineage_mode: data.airflowLineageMode,

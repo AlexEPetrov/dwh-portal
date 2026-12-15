@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atlasFocusBounds, atlasLevel, atlasPointLabel, atlasSearch, atlasSearchScope, assetContext, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset } from '../src/modules/catalog/lineageAtlasModel.ts';
+import { atlasFocusBounds, atlasLevel, atlasObjectCount, atlasPointLabel, atlasSearch, atlasSearchScope, assetContext, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset } from '../src/modules/catalog/lineageAtlasModel.ts';
+import { ruCountedType } from '../src/modules/catalog/ruLabels.ts';
 const n=(id,asset_type,extra={})=>({id,asset_type,name:id,display_name:id,qualified_name:id,...extra});
 const e=(id,from_asset_id,to_asset_id,relationship_type)=>({id,from_asset_id,to_asset_id,relationship_type});
 const s=(id,schema_name,database='dwh')=>n(id,'SCHEMA',{database,schema_name});
@@ -109,6 +110,37 @@ test('provider and future container headers do not duplicate tiles or discard re
  assert.equal(m.flows.length,2);
  assert.equal(m.incident.get('provider').length,1);
  assert.ok(m.points.get('feed').region);
+});
+
+test('schema title is not a second node next to its tables and views',()=>{
+ const nodes=[s('inbox','inbox'),t('a','inbox'),t('b','inbox'),t('c','inbox'),t('d','inbox'),t('e','inbox'),t('v','inbox','VIEW')];
+ const edges=[e('1','a','v','DERIVED_FROM')];
+ const model=buildAtlasModel(nodes,edges,'schema');
+ assert.equal(model.points.size,7);
+ assert.equal(atlasObjectCount(model),6);
+ assert.equal(model.regions.find(r=>r.type==='TABLE').nodes.length,5);
+ assert.equal(model.regions.find(r=>r.type==='VIEW').nodes.length,1);
+ assert.equal(model.flows.length,1);
+ assert.equal(model.territoryByNode.get('inbox').headerAssetId,'inbox');
+});
+
+test('a lone source stays in the object count; a container title does not',()=>{
+ const lone=buildAtlasModel([n('src','DATA_SOURCE')],[]);
+ assert.equal(atlasObjectCount(lone),1);
+ const nested=buildAtlasModel([n('provider','DATA_SOURCE'),n('feed','EXTRACTION_SOURCE')],[e('1','provider','feed','EXTRACTS_TO')]);
+ assert.equal(nested.territoryByNode.get('provider').headerAssetId,'provider');
+ assert.equal(atlasObjectCount(nested),1);
+});
+
+test('region captions agree with the count',()=>{
+ assert.equal(ruCountedType('TABLE',1),'таблица');
+ assert.equal(ruCountedType('TABLE',2),'таблицы');
+ assert.equal(ruCountedType('TABLE',5),'таблиц');
+ assert.equal(ruCountedType('VIEW',1),'представление');
+ assert.equal(ruCountedType('VIEW',2),'представления');
+ assert.equal(ruCountedType('VIEW',5),'представлений');
+ assert.equal(ruCountedType('MATERIALIZED_VIEW',1),'мат. представление');
+ assert.equal(ruCountedType('MATERIALIZED_VIEW',5),'мат. представлений');
 });
 
 test('a synthetic territory must not hide its first real object',()=>{

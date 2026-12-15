@@ -377,14 +377,6 @@ export const $AuthUser = {
             type: 'string',
             title: 'Id'
         },
-        name: {
-            type: 'string',
-            title: 'Name'
-        },
-        email: {
-            type: 'string',
-            title: 'Email'
-        },
         roles: {
             items: {
                 type: 'string'
@@ -394,8 +386,9 @@ export const $AuthUser = {
         }
     },
     type: 'object',
-    required: ['id', 'name', 'email'],
-    title: 'AuthUser'
+    required: ['id'],
+    title: 'AuthUser',
+    description: 'Session principal without personal data fields.'
 } as const;
 
 export const $ChangeDetailResponse = {

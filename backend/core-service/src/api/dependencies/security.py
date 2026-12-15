@@ -8,6 +8,7 @@ from typing import Optional
 
 from fastapi import Header, HTTPException, Request
 
+from domains.auth.runtime import get_identity_directory
 from settings.auth import AuthSettings
 
 
@@ -15,6 +16,7 @@ from settings.auth import AuthSettings
 class Principal:
     auth_type: str
     subject: str
+    roles: tuple[str, ...] = ()
 
 
 def _sign(payload_b64: str, secret: str) -> str:
@@ -25,6 +27,7 @@ def _sign(payload_b64: str, secret: str) -> str:
 
 
 def create_session_cookie_value(subject: str) -> str:
+    """Create a signed session cookie containing only opaque subject + expiry."""
     settings = AuthSettings()
     payload = {
         "sub": subject,
@@ -84,14 +87,21 @@ def get_principal(
     request: Request,
     x_api_key: Optional[str] = Header(default=None, alias="x-api-key"),
 ) -> Principal:
+    """Resolve the caller from service key or signed session cookie."""
     if x_api_key and _is_valid_service_key(x_api_key):
-        return Principal(auth_type="api_key", subject="service")
+        return Principal(auth_type="api_key", subject="service", roles=("service",))
 
     settings = AuthSettings()
     app_session = request.cookies.get(settings.session_cookie_name)
     if app_session:
         payload = _decode_session_cookie(app_session)
         if payload:
-            return Principal(auth_type="session", subject=payload["sub"])
+            account = get_identity_directory().resolve(payload["sub"])
+            if account is not None:
+                return Principal(
+                    auth_type="session",
+                    subject=account.id,
+                    roles=account.roles,
+                )
 
     raise HTTPException(status_code=401, detail="Unauthorized")

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { atlasChainContext, atlasFocusBounds, atlasLevel, atlasPointLabel, type AtlasModel, type AtlasSearch, type District, type Territory } from '../lineageAtlasModel';
 import { PITCH, type ObjectPoint, type Point, type Region } from '../lineagePanoramaModel';
-import { ruCardType as ruAssetLabel } from '../ruLabels';
+import { ruCardType as ruAssetLabel, ruCountedType } from '../ruLabels';
 type Camera = {
     x: number;
     y: number;
@@ -30,7 +30,6 @@ const nightInk: Readonly<Record<string, string>> = {
     '#dce9f8': '#2b4667', '#739ac7': '#79ace5', '#c7d7e8': '#536b89', '#245b9b': '#80bdff',
     '#7292b68c': '#9ab9dfad', '#174e90': '#b1d8ff', '#6b8eae': '#789aba', '#24476e': '#d0e4fd',
 };
-const typeName = (type: string) => (({ TABLE: 'таблицы', VIEW: 'представления', MATERIALIZED_VIEW: 'мат. представления' } as Record<string, string>)[type] ?? ruAssetLabel(type));
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const rotate = (p: Point, a: number) => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
 const boundary = (r: Pick<Region, 'x' | 'y' | 'w' | 'h'>, p: Point) => { const dx = p.x - r.x, dy = p.y - r.y; const f = Math.min(dx ? r.w / 2 / Math.abs(dx) : Infinity, dy ? r.h / 2 / Math.abs(dy) : Infinity); return Number.isFinite(f) ? { x: r.x + dx * f, y: r.y + dy * f } : { x: r.x, y: r.y }; };
@@ -392,7 +391,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const separateGroups = territory && territory.regions.length > 1;
                 if (separateGroups) box(r, hot ? '#dce9f8' : '#edf3f9', null, a * .65, false, r.type);
                 if (r.nodes.length > 1 || ['TABLE', 'VIEW', 'MATERIALIZED_VIEW'].includes(r.type))
-                    label(`${r.nodes.length} · ${typeName(r.type)}`, project({ x: r.x, y: r.y - r.h / 2 }), hot ? 2 : 4, Math.min(240, r.w * cam.scale), a, hot);
+                    label(`${r.nodes.length} · ${ruCountedType(r.type, r.nodes.length)}`, project({ x: r.x, y: r.y - r.h / 2 }), hot ? 2 : 4, Math.min(240, r.w * cam.scale), a, hot);
             }
             // Context follows the visible hierarchy; selected links bypass aggregation.
             type Endpoint = Point & {

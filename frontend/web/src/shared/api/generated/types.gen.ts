@@ -81,10 +81,11 @@ export type AuthSessionResponse = {
     user?: AuthUser | null;
 };
 
+/**
+ * Session principal without personal data fields.
+ */
 export type AuthUser = {
     id: string;
-    name: string;
-    email: string;
     roles?: Array<(string)>;
 };
 
@@ -389,15 +390,28 @@ export type ChatWithAiStreamApiAiChatStreamPostResponse = unknown;
 
 export type GetVersionApiSystemVersionGetResponse = string;
 
+export type GetOverviewData = {
+    xApiKey?: string | null;
+};
+
 export type GetOverviewResponse = OverviewResponse;
 
 export type ListRecentLoadsData = {
     limit?: number;
+    xApiKey?: string | null;
 };
 
 export type ListRecentLoadsResponse = RecentLoadFileListResponse;
 
+export type ListLineageRootsData = {
+    xApiKey?: string | null;
+};
+
 export type ListLineageRootsResponse = LineageRootsResponse;
+
+export type ListLineagePanoramaData = {
+    xApiKey?: string | null;
+};
 
 export type ListLineagePanoramaResponse = LineageRootsResponse;
 
@@ -415,24 +429,28 @@ export type ListAssetsData = {
      * Asset type, or comma-separated types (TABLE,VIEW).
      */
     type?: string | null;
+    xApiKey?: string | null;
 };
 
 export type ListAssetsResponse = AssetListResponse;
 
 export type GetAssetData = {
     assetId: string;
+    xApiKey?: string | null;
 };
 
 export type GetAssetResponse = AssetDetailResponse;
 
 export type GetAssetColumnsData = {
     assetId: string;
+    xApiKey?: string | null;
 };
 
 export type GetAssetColumnsResponse = ColumnListResponse;
 
 export type GetAssetLineageData = {
     assetId: string;
+    xApiKey?: string | null;
 };
 
 export type GetAssetLineageResponse = LineageResponse;
@@ -442,14 +460,20 @@ export type ListAssetLoadsData = {
     includeTotal?: boolean;
     page?: number;
     pageSize?: number | null;
+    xApiKey?: string | null;
 };
 
 export type ListAssetLoadsResponse = LoadFileListResponse;
+
+export type GetStorageData = {
+    xApiKey?: string | null;
+};
 
 export type GetStorageResponse = StorageResponse;
 
 export type GetStorageHistoryData = {
     since?: string | null;
+    xApiKey?: string | null;
 };
 
 export type GetStorageHistoryResponse = StorageHistoryResponse;
@@ -461,15 +485,21 @@ export type ListChangesData = {
     pageSize?: number;
     since?: string | null;
     until?: string | null;
+    xApiKey?: string | null;
 };
 
 export type ListChangesResponse = ChangeListResponse;
 
 export type GetChangeData = {
     changeId: string;
+    xApiKey?: string | null;
 };
 
 export type GetChangeResponse = ChangeDetailResponse;
+
+export type GetCollectionStatusData = {
+    xApiKey?: string | null;
+};
 
 export type GetCollectionStatusResponse = CollectionStatusResponse;
 
@@ -487,6 +517,7 @@ export type RunPortalCollectData = {
      * PostgreSQL schemas to collect. Omit to scan every user schema. The list is the full active scope: grow it across runs. A schema left out of a later run is soft-deleted.
      */
     schemas?: Array<(string)> | null;
+    xApiKey?: string | null;
 };
 
 export type RunPortalCollectResponse = CollectResponse;
@@ -584,11 +615,16 @@ export type $OpenApiTs = {
     };
     '/api/v1/overview': {
         get: {
+            req: GetOverviewData;
             res: {
                 /**
                  * Successful Response
                  */
                 200: OverviewResponse;
+                /**
+                 * Validation Error
+                 */
+                422: HTTPValidationError;
             };
         };
     };
@@ -609,11 +645,31 @@ export type $OpenApiTs = {
     };
     '/api/v1/lineage/roots': {
         get: {
+            req: ListLineageRootsData;
             res: {
                 /**
                  * Successful Response
                  */
                 200: LineageRootsResponse;
+                /**
+                 * Validation Error
+                 */
+                422: HTTPValidationError;
+            };
+        };
+    };
+    '/api/v1/lineage/panorama': {
+        get: {
+            req: ListLineagePanoramaData;
+            res: {
+                /**
+                 * Successful Response
+                 */
+                200: LineageRootsResponse;
+                /**
+                 * Validation Error
+                 */
+                422: HTTPValidationError;
             };
         };
     };
@@ -694,11 +750,16 @@ export type $OpenApiTs = {
     };
     '/api/v1/storage': {
         get: {
+            req: GetStorageData;
             res: {
                 /**
                  * Successful Response
                  */
                 200: StorageResponse;
+                /**
+                 * Validation Error
+                 */
+                422: HTTPValidationError;
             };
         };
     };
@@ -749,11 +810,16 @@ export type $OpenApiTs = {
     };
     '/api/v1/collection-status': {
         get: {
+            req: GetCollectionStatusData;
             res: {
                 /**
                  * Successful Response
                  */
                 200: CollectionStatusResponse;
+                /**
+                 * Validation Error
+                 */
+                422: HTTPValidationError;
             };
         };
     };

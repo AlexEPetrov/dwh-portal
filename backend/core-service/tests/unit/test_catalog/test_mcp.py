@@ -32,6 +32,21 @@ def settings(monkeypatch):
     monkeypatch.delenv("APP_MCP_TOKEN", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def portal_rest_auth_bypass():
+    """Catalog MCP tests compare against REST; auth is covered separately."""
+    from api.dependencies.security import get_principal
+    from api.host import app as host_app
+    from api.portal_host import app as portal_host_app
+    from tests.unit.helpers_auth import bypass_portal_auth
+
+    bypass_portal_auth(host_app)
+    bypass_portal_auth(portal_host_app)
+    yield
+    host_app.dependency_overrides.pop(get_principal, None)
+    portal_host_app.dependency_overrides.pop(get_principal, None)
+
+
 def rpc(client, method, params=None, headers=None):
     body = {"jsonrpc": "2.0", "id": 1, "method": method}
     if params is not None:

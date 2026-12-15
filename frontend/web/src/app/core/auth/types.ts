@@ -19,8 +19,10 @@ export type UserPermissions = PermissionRule[];
 
 export interface User {
   id: string;
-  name: string;
-  email: string;
+  /** Display label; opaque id when personal data is not stored. */
+  name?: string | null;
+  /** Optional; portal auth does not persist or return personal email. */
+  email?: string | null;
   roles?: AppRole[];
   permissions: UserPermissions;
 }

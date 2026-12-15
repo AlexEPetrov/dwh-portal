@@ -48,8 +48,8 @@ export const createAuthSlice: StateCreator<AuthSliceRootState, [], [], AuthState
       const user: User | null = responseUser
         ? {
           id: responseUser.id,
-          name: responseUser.name,
-          email: responseUser.email,
+          name: responseUser.id,
+          email: null,
           roles: normalizeRoles(responseUser.roles),
           permissions: getPermissionsForRoles(responseUser.roles),
         }
@@ -86,8 +86,8 @@ export const createAuthSlice: StateCreator<AuthSliceRootState, [], [], AuthState
       const user: User | null = responseUser
         ? {
           id: responseUser.id,
-          name: responseUser.name,
-          email: responseUser.email,
+          name: responseUser.id,
+          email: null,
           roles: normalizeRoles(responseUser.roles),
           permissions: getPermissionsForRoles(responseUser.roles),
         }

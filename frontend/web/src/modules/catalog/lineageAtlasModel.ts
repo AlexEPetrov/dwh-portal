@@ -35,6 +35,22 @@ export type AtlasModel = PanoramaModel & {
     territoryFlows: TerritoryFlow[];
 };
 export const atlasLevel = (scale: number) => scale * PITCH < 18 ? 'regions' : scale * PITCH < 64 ? 'objects' : 'labels';
+/**
+ * Objects drawn inside territories. A schema or container title is already the
+ * frame, so it is not a second node. A lone non-schema asset is the frame and
+ * the only object, and stays in the count.
+ */
+export const atlasObjectCount = (model: AtlasModel): number => {
+    let count = 0;
+    for (const point of model.points.values()) {
+        const territory = model.territoryByNode.get(point.node.id);
+        const header = territory?.headerAssetId === point.node.id;
+        const lone = Boolean(header && territory && territory.count === 1 && point.node.asset_type !== 'SCHEMA');
+        if (header && !lone) continue;
+        count++;
+    }
+    return count;
+};
 export type AtlasContext = 'schema' | 'sources';
 const relation = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
 /** Shorten only a known physical schema prefix; never alter catalog identity. */

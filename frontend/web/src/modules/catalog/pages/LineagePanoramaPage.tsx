@@ -7,7 +7,7 @@ import LineageInspector from '../components/LineageInspector';
 import LineagePanoramaCanvas from '../components/LineagePanoramaCanvas';
 import LineageViewSwitch, { atlasHref, explorerHref } from '../components/LineageViewSwitch';
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
-import { assetContext, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
+import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
 import { nodeDescription } from '../lineageExport';
 import { scopePanorama } from '../lineagePanoramaModel';
 import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
@@ -86,6 +86,7 @@ const LineagePanoramaPage = () => {
         }
         return count;
     }, [model]);
+    const objectCount = useMemo(() => model ? atlasObjectCount(model) : 0, [model]);
     const cameraKey = `${context}:${subgraph ? 'subgraph' : compactIds ? 'compact' : 'full'}`;
     const selectedId = active && model?.points.has(active.id) ? active.id : undefined;
     const chainMode = Boolean(selectedId && !compactIds && !subgraph);
@@ -155,7 +156,7 @@ const LineagePanoramaPage = () => {
           {model.districts.length > 0 && <span><b>{model.districts.length}</b> {metricLabel(model.districts.length, 'область', 'области', 'областей')}</span>}
           {context === 'sources' && <span><b>{model.territories.length}</b> {metricLabel(model.territories.length, 'территория', 'территории', 'территорий')}</span>}
           {(context === 'schema' || schemaCount > 0) && <span><b>{schemaCount}</b> {metricLabel(schemaCount, 'схема', 'схемы', 'схем')}</span>}
-          <span>Всего <b>{model.points.size}</b> {metricLabel(model.points.size, 'узел', 'узла', 'узлов')}</span>
+          <span>Всего <b>{objectCount}</b> {metricLabel(objectCount, 'узел', 'узла', 'узлов')}</span>
           <span><b>{model.flows.length}</b> {metricLabel(model.flows.length, 'зависимость', 'зависимости', 'зависимостей')}</span>
         </div>
         <span>Колесо — масштаб · Shift + перетаскивание — поворот · правая или средняя кнопка — сдвиг</span>
@@ -176,7 +177,7 @@ const LineagePanoramaPage = () => {
               <span className="lm-kicker">{chainMode ? 'ОБЪЕКТ И СВЯЗИ' : 'ВЫБРАННЫЙ ОБЪЕКТ'}</span>
               <strong title={active.qualified_name}>{active.display_name}</strong>
               <div><button type="button" className="lm-button" disabled={subgraphRoot === selectedId} onClick={() => { clearSearch(); setFocus(null); setSubgraphRoot(selectedId); }}>Подграф</button></div>
-              {subgraph && <span>Подграф: {model.points.size} об. · {model.flows.length} связей</span>}
+              {subgraph && <span>Подграф: {objectCount} об. · {model.flows.length} связей</span>}
               <span>{ruAssetLabel(active.asset_type)}{territory?.assetId === active.id ? ` · ${territory.count} ${metricLabel(territory.count, 'объект', 'объекта', 'объектов')}${active.asset_type === 'SCHEMA' ? ' внутри' : ''}` : ''}</span>
               {chainMode && (active.asset_type === 'SCHEMA' && territory?.assetId === active.id ? (
                 <>

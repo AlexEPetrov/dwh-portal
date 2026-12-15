@@ -12,6 +12,7 @@ from domains.catalog.runtime import (
     get_overview_service,
     reset_portal_store,
 )
+from tests.unit.helpers_auth import bypass_portal_auth
 from domains.catalog.services.collection_service import (
     CollectOptions,
     CollectResult,
@@ -24,6 +25,7 @@ def _client() -> TestClient:
     reset_portal_store()
     app = FastAPI()
     app.include_router(portal_router)
+    bypass_portal_auth(app)
     return TestClient(app)
 
 
@@ -125,6 +127,7 @@ def test_collect_endpoint_accepts_query_and_body_flags():
     reset_portal_store()
     app = FastAPI()
     app.include_router(portal_router)
+    bypass_portal_auth(app)
     app.dependency_overrides[get_collection_service] = lambda: fake
     client = TestClient(app)
 
@@ -184,6 +187,7 @@ def test_collect_endpoint_returns_500_when_a_collector_failed():
     reset_portal_store()
     app = FastAPI()
     app.include_router(portal_router)
+    bypass_portal_auth(app)
     app.dependency_overrides[get_collection_service] = lambda: fake
     client = TestClient(app)
     response = client.post("/api/v1/collect")
@@ -230,6 +234,7 @@ def test_asset_loads_are_paged_for_registry_extraction():
     ]
     app = FastAPI()
     app.include_router(portal_router)
+    bypass_portal_auth(app)
     app.dependency_overrides[get_extraction_load_service] = lambda: _FakeLoadService(
         {extraction_id: items}
     )
