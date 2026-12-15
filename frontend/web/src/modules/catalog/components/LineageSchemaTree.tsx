@@ -1,11 +1,11 @@
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
 import { Input, Tree, Typography } from 'antd';
 import type { DataNode } from 'antd/es/tree';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { relationSchemaId, schemaCatalog, type SchemaCatalogGroup } from '../lineageExport';
 import { sourceRoots } from '../lineagePanoramaModel';
 import { ruCardType as ruAssetLabel } from '../ruLabels';
-import { mergeTreeExpansion, treeExpansionKeys } from '../lineageTreeSelection';
+import { mergeTreeExpansion, treeContainsKey, treeExpansionKeys, treeScrollTop } from '../lineageTreeSelection';
 
 const normalize = (value: string) => value.toLocaleLowerCase('ru-RU');
 
@@ -28,7 +28,7 @@ const section = (key: string, title: string, nodes: LineageNode[]): DataNode | n
     key,
     selectable: false,
     title: `${title} · ${nodes.length}`,
-    children: nodes.map((node) => ({ key: node.id, isLeaf: true, title: node.display_name })),
+    children: nodes.map((node) => ({ key: node.id, isLeaf: true, title: <span data-tree-asset={node.id}>{node.display_name}</span> })),
   };
 };
 
@@ -41,11 +41,21 @@ type Props = {
   onOpenSchema: (schemaId: string) => void;
 };
 
-const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, onOpenSchema }: Props) => {
+export type LineageSchemaTreeHandle = {
+  /** Scroll the current selection into view. Does nothing until the user asks. */
+  showSelection: () => void;
+};
+
+const LineageSchemaTree = forwardRef<LineageSchemaTreeHandle, Props>(function LineageSchemaTree({ nodes, edges, selectedId, embedded, onOpenAsset, onOpenSchema }, ref) {
   const openSchemaRef = useRef(onOpenSchema);
   useLayoutEffect(() => { openSchemaRef.current = onOpenSchema; }, [onOpenSchema]);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<React.Key[]>([]);
+  const [revealNonce, setRevealNonce] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pendingReveal = useRef<string | null>(null);
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
   const needle = normalize(query.trim());
   const groups = useMemo(() => schemaCatalog(nodes), [nodes]);
   const sources = useMemo(() => catalogSources(nodes, edges), [nodes, edges]);
@@ -56,7 +66,7 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
       key: SOURCES_KEY,
       selectable: false,
       title: `Источники данных · ${listedSources.length}`,
-      children: listedSources.map((node) => ({ key: node.id, isLeaf: true, title: node.display_name })),
+      children: listedSources.map((node) => ({ key: node.id, isLeaf: true, title: <span data-tree-asset={node.id}>{node.display_name}</span> })),
     }] : [];
     const schemaGroups = groups.flatMap((group) => {
         const schemaHit = !needle || normalize(group.label).includes(needle);
@@ -75,7 +85,7 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
           key,
           selectable: true,
           title: (
-            <span className="lineage-export-tree__row">
+            <span className="lineage-export-tree__row" data-tree-asset={key}>
               <span>{group.label}</span>
               <button
                 type="button"
@@ -108,9 +118,45 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
   // visible row must not change the tree's geometry. Apply external reveals
   // before paint, without a second animated expansion pass.
   const autoKeys = useMemo(() => treeExpansionKeys(treeData, selectedId, Boolean(needle)), [treeData, selectedId, needle]);
+  const selectionVisible = Boolean(selectedId) && treeContainsKey(treeData, selectedId);
+  const needleRef = useRef(needle);
+  const selectionVisibleRef = useRef(selectionVisible);
+  needleRef.current = needle;
+  selectionVisibleRef.current = selectionVisible;
   useLayoutEffect(() => {
     setExpanded(previous => mergeTreeExpansion(previous, autoKeys, Boolean(needle)));
   }, [autoKeys, needle]);
+  useImperativeHandle(ref, () => ({
+    showSelection() {
+      const id = selectedIdRef.current;
+      if (!id) return;
+      pendingReveal.current = id;
+      // A catalog search can hide the row. Drop it only then, so the path can open.
+      if (needleRef.current && !selectionVisibleRef.current) setQuery('');
+      setRevealNonce((nonce) => nonce + 1);
+    },
+  }), []);
+  useLayoutEffect(() => {
+    const target = pendingReveal.current;
+    if (!target || target !== selectedId) {
+      if (target && target !== selectedId) pendingReveal.current = null;
+      return;
+    }
+    if (!treeContainsKey(treeData, target)) {
+      pendingReveal.current = null;
+      return;
+    }
+    const root = scrollRef.current;
+    const marked = root?.querySelector<HTMLElement>(`[data-tree-asset="${CSS.escape(target)}"]`);
+    const node = marked?.closest<HTMLElement>('.ant-tree-treenode') ?? marked;
+    // Ancestors may open on the next commit. Keep the request until the row exists.
+    if (!root || !node) return;
+    pendingReveal.current = null;
+    root.scrollTo({
+      top: treeScrollTop(root.getBoundingClientRect().top, root.scrollTop, root.clientHeight, node.getBoundingClientRect().top, node.offsetHeight),
+      behavior: 'smooth',
+    });
+  }, [revealNonce, expanded, selectedId, treeData]);
 
   return (
     <aside
@@ -131,7 +177,7 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-      <div className="lineage-export-tree-scroll" style={{ scrollbarGutter: 'stable' }}>
+      <div className="lineage-export-tree-scroll" ref={scrollRef} style={{ scrollbarGutter: 'stable' }}>
         {treeData.length ? (
           <Tree
             showLine={false}
@@ -152,6 +198,6 @@ const LineageSchemaTree = ({ nodes, edges, selectedId, embedded, onOpenAsset, on
       </div>
     </aside>
   );
-};
+});
 
 export default LineageSchemaTree;

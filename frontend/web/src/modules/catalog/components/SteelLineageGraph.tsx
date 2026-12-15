@@ -1,5 +1,5 @@
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ruCardType } from '../ruLabels';
 import { buildFlowEdges } from './lineageFlow';
 
@@ -23,6 +23,11 @@ const MODES: Array<[Mode, string]> = [
   ['down', 'Потребители'],
 ];
 
+export type SteelLineageGraphHandle = {
+  /** Return the catalog and object card after the graph was expanded over them. */
+  collapse: () => void;
+};
+
 /**
  * Column graph of direct data dependencies around one object:
  * sources on the left, the selected object in the middle, consumers on the right.
@@ -41,7 +46,7 @@ const readDepthPreference = (): LineageDepth => {
   }
 };
 
-const SteelLineageGraph = ({ nodes, edges, selectedAssetId, onFocusNode, onWideChange }: Props) => {
+const SteelLineageGraph = forwardRef<SteelLineageGraphHandle, Props>(function SteelLineageGraph({ nodes, edges, selectedAssetId, onFocusNode, onWideChange }, ref) {
   const [depth, setDepth] = useState(readDepthPreference);
   const chooseDepth = (value: LineageDepth) => {
     setDepth(value);
@@ -53,6 +58,7 @@ const SteelLineageGraph = ({ nodes, edges, selectedAssetId, onFocusNode, onWideC
   };
   const [mode, setMode] = useState<Mode>('both');
   const [wide, setWide] = useState(false);
+  useImperativeHandle(ref, () => ({ collapse: () => setWide(false) }), []);
   const viewport = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [wires, setWires] = useState<Wire[]>([]);
@@ -295,6 +301,6 @@ const SteelLineageGraph = ({ nodes, edges, selectedAssetId, onFocusNode, onWideC
       </footer>
     </section>
   );
-};
+});
 
 export default SteelLineageGraph;

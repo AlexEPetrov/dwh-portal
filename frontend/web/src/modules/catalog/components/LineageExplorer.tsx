@@ -13,9 +13,9 @@ import {
 import { LineageSnapshotContext, type LineageExportPayload } from '../lineageSnapshot';
 import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
 import LineageInspector from './LineageInspector';
-import LineageSchemaTree from './LineageSchemaTree';
+import LineageSchemaTree, { type LineageSchemaTreeHandle } from './LineageSchemaTree';
 import LineageViewSwitch, { atlasHref } from './LineageViewSwitch';
-import SteelLineageGraph from './SteelLineageGraph';
+import SteelLineageGraph, { type SteelLineageGraphHandle } from './SteelLineageGraph';
 import UnresolvedTargetsAlert from './UnresolvedTargetsAlert';
 import './lineageExplorer.css';
 
@@ -39,6 +39,8 @@ const LineageExplorer = () => {
   const inspected = useMemo(() => resolveAtlasAsset(graph?.nodes??[],requestedId,resolveAtlasAsset(schemaNodes??[],requestedId)),[graph,requestedId,schemaNodes]);
   const context = params.get('from')==='sources'||assetContext(inspected)==='sources'?'sources':'schema';
   const body = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<LineageSchemaTreeHandle>(null);
+  const graphRef = useRef<SteelLineageGraphHandle>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -57,6 +59,11 @@ const LineageExplorer = () => {
   }, [setParams, selectedId, context]);
   const openSchema = useCallback((id: string) => navigate(atlasHref(id,context)), [navigate,context]);
   const setWide = useCallback((wide: boolean) => body.current?.classList.toggle('sg-wide', wide), []);
+  const showInTree = useCallback(() => {
+    graphRef.current?.collapse();
+    body.current?.classList.remove('sg-wide');
+    treeRef.current?.showSelection();
+  }, []);
   useEffect(() => () => body.current?.classList.remove('sg-wide'), []);
 
   if (query.isPending || schema.isPending) {
@@ -124,6 +131,7 @@ const LineageExplorer = () => {
       ) : null}
       <div className="lineage-export-body" ref={body}>
         <LineageSchemaTree
+          ref={treeRef}
           embedded
           nodes={data.nodes}
           edges={data.edges}
@@ -151,13 +159,19 @@ const LineageExplorer = () => {
               <div className="modern-eyebrow">Связи данных</div>
               <strong>{selectedId ? inspected?.display_name ?? 'Граф связей' : 'Граф связей'}</strong>
             </div>
-            {selectedId ? <span className="modern-count">Известные зависимости</span> : null}
+            {selectedId ? (
+              <div className="modern-graph-actions">
+                <button type="button" className="modern-show-in-tree" onClick={showInTree}>Показать в дереве</button>
+                <span className="modern-count">Известные зависимости</span>
+              </div>
+            ) : null}
           </div>
           {inspected?.asset_type === 'SCHEMA' ? (
             <div className="modern-empty"><Empty description="Выберите объект схемы в дереве для просмотра его зависимостей." /><Link to={atlasHref(selectedId,context)}>Показать потоки схемы на Атласе ↗</Link></div>
           ) : selectedId ? (
             <div className="lineage-map-pane is-fill">
               <SteelLineageGraph
+                ref={graphRef}
                 nodes={data.nodes}
                 edges={data.edges}
                 selectedAssetId={selectedId}

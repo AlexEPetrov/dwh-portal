@@ -11,7 +11,7 @@
   color-scheme: dark;
 }
 
-#lineage-root[data-lineage-theme='dark'] :is(.lineage-export-explorer__bar, .lineage-export-tree--embedded, .lineage-export-tree-page, .lineage-export-inspector, .modern-graph-head, .sg-tools, .sg-node, .sg-expand, .sg-footer, .lineage-view-switch, .ant-input, .ant-input-affix-wrapper, .ant-btn-default),
+#lineage-root[data-lineage-theme='dark'] :is(.lineage-export-explorer__bar, .lineage-export-tree--embedded, .lineage-export-tree-page, .lineage-export-inspector, .modern-graph-head, .sg-tools, .sg-node, .sg-expand, .modern-show-in-tree, .sg-footer, .lineage-view-switch, .ant-input, .ant-input-affix-wrapper, .ant-btn-default),
 #lineage-root[data-lineage-theme='dark'] .lineage-inspector,
 #lineage-root .la-page[data-atlas-theme='dark'] :is(.lineage-inspector, .ant-btn-default) {
   background: var(--surface) !important;
@@ -28,7 +28,7 @@
   background: radial-gradient(#405574 .7px, transparent .7px) 0 0 / 24px 24px;
 }
 
-#lineage-root[data-lineage-theme='dark'] :is(.sg-node:hover, .sg-node.selected, .sg-expand:hover, .sg-expand[aria-pressed='true'], .sg-toolgroup button:hover, .sg-toolgroup button[aria-pressed='true'], .lineage-view-switch > [aria-current='page'], .lineage-view-switch > a:hover),
+#lineage-root[data-lineage-theme='dark'] :is(.sg-node:hover, .sg-node.selected, .sg-expand:hover, .sg-expand[aria-pressed='true'], .modern-show-in-tree:hover, .sg-toolgroup button:hover, .sg-toolgroup button[aria-pressed='true'], .lineage-view-switch > [aria-current='page'], .lineage-view-switch > a:hover),
 #lineage-root[data-lineage-theme='dark'] .lineage-inspector__connections li,
 #lineage-root .la-page[data-atlas-theme='dark'] .lineage-inspector__connections li {
   background: var(--selected) !important;

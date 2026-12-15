@@ -380,6 +380,13 @@
   font-variant-numeric:tabular-nums;
 }
 
+:where(#lineage-root) .modern-graph-actions {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex:0 0 auto;
+}
+
 :where(#lineage-root) .modern-empty {
   display:grid;
   place-items:center;
@@ -2255,7 +2262,8 @@ body:has(#lineage-root) .ant-modal-content {
   font-size:14px;
 }
 
-:where(#lineage-root) .sg-expand {
+:where(#lineage-root) .sg-expand,
+:where(#lineage-root) .modern-show-in-tree {
   border:1px solid var(--line);
   background:#fff;
   color:var(--accent);
@@ -2267,7 +2275,8 @@ body:has(#lineage-root) .ant-modal-content {
 }
 
 :where(#lineage-root) .sg-expand:hover,
-:where(#lineage-root) .sg-expand[aria-pressed=true] {
+:where(#lineage-root) .sg-expand[aria-pressed=true],
+:where(#lineage-root) .modern-show-in-tree:hover {
   background:var(--selected);
 }
 

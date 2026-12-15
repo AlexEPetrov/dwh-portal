@@ -26,6 +26,23 @@ export const treeExpansionKeys = <K extends TreeKey>(tree: readonly Branch<K>[],
     return result;
 };
 
+/** Whether a catalog row exists in the current tree, including rows hidden by a collapsed parent. */
+export const treeContainsKey = <K extends TreeKey>(tree: readonly Branch<K>[], key: K | undefined): boolean => {
+    if (key === undefined) return false;
+    const visit = (items: readonly Branch<K>[]): boolean => {
+        for (const item of items) {
+            if (item.key === key) return true;
+            if (item.children?.length && visit(item.children)) return true;
+        }
+        return false;
+    };
+    return visit(tree);
+};
+
+/** Scroll offset that places a row in the middle of the catalog pane, never above zero. */
+export const treeScrollTop = (containerTop: number, containerScrollTop: number, containerHeight: number, nodeTop: number, nodeHeight: number): number =>
+    Math.max(0, nodeTop - containerTop + containerScrollTop - containerHeight / 2 + nodeHeight / 2);
+
 /** Preserve manually opened branches and the same array when nothing changed. */
 export const mergeTreeExpansion = <K extends TreeKey>(previous: K[], required: readonly K[], searching: boolean): K[] => {
     const next = searching ? [...new Set(required)] : [...new Set([...previous, ...required])];

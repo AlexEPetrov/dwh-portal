@@ -570,7 +570,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                     grid.set(k, list);
                 }
                 ctx.globalAlpha = l.alpha;
-                ctx.fillStyle = dark ? 'rgba(46, 68, 95, 0.48)' : '#f8fafc';
+                ctx.fillStyle = ink('#edf3f9');
                 ctx.fillRect(r.l, r.t, tw, 17);
                 ctx.fillStyle = ink('#24476e');
                 ctx.textAlign = 'center';
