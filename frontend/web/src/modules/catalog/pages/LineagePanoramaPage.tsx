@@ -42,6 +42,8 @@ const LineagePanoramaPage = () => {
     const [kind, setKind] = useState('all');
     const [letter, setLetter] = useState('all');
     const [compactIds, setCompactIds] = useState<ReadonlySet<string> | null>(null);
+    const [subgraphRoot, setSubgraphRoot] = useState<string | null>(null);
+    const [overviewRevision, setOverviewRevision] = useState(0);
     const [page, setPage] = useState(0);
     const [inspectorOpen, setInspectorOpen] = useState(false);
     const allNodes = catalog?.nodes ?? [];
@@ -64,17 +66,26 @@ const LineagePanoramaPage = () => {
     const matchIds=useMemo(()=>new Set(results.map(n=>n.id)),[results]);
     const fullSearch=useMemo(()=>fullModel&&searching?atlasSearch(fullModel,matchIds):undefined,[fullModel,searching,matchIds]);
     const compactGraph=useMemo(()=>graph&&fullModel&&compactIds?atlasSearchScope(fullModel,atlasSearch(fullModel,compactIds),graph.nodes,graph.edges):null,[graph,fullModel,compactIds]);
-    const model=useMemo(()=>compactGraph?buildAtlasModel(compactGraph.nodes,compactGraph.edges):fullModel,[compactGraph,fullModel]);
+    const subgraph = useMemo(() => {
+        if (!graph || !subgraphRoot || !fullModel?.points.has(subgraphRoot)) return null;
+        const schema = fullModel.points.get(subgraphRoot)?.node.asset_type === 'SCHEMA';
+        const members = schema ? fullModel.territoryByNode.get(subgraphRoot)?.regions.flatMap(region => region.nodes.map(node => node.id)) : undefined;
+        return scopePanorama(graph.nodes, graph.edges, subgraphRoot, 'both', false, members, false);
+    }, [graph, fullModel, subgraphRoot]);
+    const projection = subgraph ?? compactGraph;
+    const model=useMemo(()=>projection?buildAtlasModel(projection.nodes,projection.edges):fullModel,[projection,fullModel]);
+    const cameraKey = `${context}:${subgraph ? 'subgraph' : compactIds ? 'compact' : 'full'}`;
     const selectedId = active && model?.points.has(active.id) ? active.id : undefined;
-    const chainMode = Boolean(selectedId && !compactIds);
+    const chainMode = Boolean(selectedId && !compactIds && !subgraph);
     const mapSearch=useMemo(()=>model&&searching?atlasSearch(model,matchIds):undefined,[model,searching,matchIds]);
-    const focusMatches=()=>{setCompactIds(new Set(fullSearch?.matches??[]));setSearchOpen(false);setFocus(null);};
+    const focusMatches=()=>{setSubgraphRoot(null);setCompactIds(new Set(fullSearch?.matches??[]));setSearchOpen(false);setFocus(null);};
     const clearSearch=()=>{setSearch('');setFilter('all');setKind('all');setLetter('all');setPage(0);setCompactIds(null);setSearchOpen(false);};
     const select = (id: string, reveal = false) => {
         const node = resolveAtlasAsset(allNodes, id) ?? resolveAtlasAsset(graph?.nodes ?? [], id);
         if (!node)
             return;
         if(compactIds&&!model?.points.has(id))setCompactIds(null);
+        if (subgraphRoot && !model?.points.has(id)) setSubgraphRoot(null);
         const nextContext = context === 'sources' || assetContext(node) === 'sources' ? 'sources' : 'schema';
         const nextGraph = nextContext === 'sources' ? catalog : schemaGraph;
         const resolved = resolveAtlasAsset(nextGraph?.nodes ?? [], id, node);
@@ -93,13 +104,21 @@ const LineagePanoramaPage = () => {
             setFocus(null);
         setSearchOpen(false);
     };
-    const reset = () => { setFocus(null); clearSearch(); navigate(atlasHref(undefined, context), { replace: true }); };
+    const reset = () => { setSubgraphRoot(null); setFocus(null); clearSearch(); navigate(atlasHref(undefined, context), { replace: true }); };
     const switchContext = (next: AtlasContext) => {
         if (next === context)
             return;
+        if (next === 'sources' && active?.asset_type === 'SCHEMA') {
+            setOverviewRevision(revision => revision + 1);
+            setSubgraphRoot(null);
+            setFocus(null);
+            clearSearch();
+            navigate(atlasHref(undefined, next));
+            return;
+        }
         const target = resolveAtlasAsset(next === 'schema' ? schemaGraph?.nodes ?? [] : allNodes, active?.id, active);
         setFocus(null);
-        setCompactIds(null);setSearchOpen(false);
+        setSubgraphRoot(null);setCompactIds(null);setSearchOpen(false);
         navigate(atlasHref(target?.id, next));
     };
     const selectedEdges = useMemo(() => fullModel && active ? (fullModel.incident.get(active.id) ?? []).map(f => f.edge) : [], [fullModel, active]);
@@ -125,16 +144,18 @@ const LineagePanoramaPage = () => {
       {requested && !active && <Alert type="warning" showIcon message="Выбранный объект отсутствует в текущем каталоге"/>}
       <div className={`lm-workspace la-workspace${showInspector ? ' has-inspector' : ''}`}>
         <section className="lm-map-panel">
-          <LineagePanoramaCanvas key={`${context}:${compactIds?'compact':'full'}`} model={model} selected={selectedId} focus={focus} onSelect={select} onReset={reset} cameraKey={`${context}:${compactIds?'compact':'full'}`} highlightedEdges={chainMode ? undefined : highlightedEdges} search={mapSearch} chainMode={chainMode} dark={dark}/>
+          <LineagePanoramaCanvas key={`${cameraKey}:${overviewRevision}:${subgraph ? subgraphRoot : ''}`} model={model} selected={selectedId} focus={focus} onSelect={select} onReset={reset} cameraKey={cameraKey} highlightedEdges={chainMode || subgraph ? undefined : highlightedEdges} search={mapSearch} chainMode={chainMode} dark={dark} fitOverview={Boolean(subgraph)} resetCameraOnMount={overviewRevision > 0 && context === 'sources' && !selectedId && !compactIds}/>
           {active && selectedId && (
             <aside className="la-chain-card" aria-label={chainMode ? 'Объект и связи' : 'Выбранный объект'}>
               <div className="la-chain-actions">
-                {chainMode && <button type="button" className="lm-button" onClick={reset}>Вся карта</button>}
+                {subgraph || chainMode ? <button type="button" className="lm-button" onClick={reset}>Вся карта</button> : null}
                 <button type="button" className="lm-button" onClick={() => setInspectorOpen(open => !open)} aria-expanded={showInspector}>Свойства</button>
                 <Link className="lm-button" to={explorerHref(selectedId, context)}>В Проводник</Link>
               </div>
               <span className="lm-kicker">{chainMode ? 'ОБЪЕКТ И СВЯЗИ' : 'ВЫБРАННЫЙ ОБЪЕКТ'}</span>
               <strong title={active.qualified_name}>{active.display_name}</strong>
+              <div><button type="button" className="lm-button" disabled={subgraphRoot === selectedId} onClick={() => { clearSearch(); setFocus(null); setSubgraphRoot(selectedId); }}>Подграф</button></div>
+              {subgraph && <span>Подграф: {model.points.size} об. · {model.flows.length} связей</span>}
               <span>{ruAssetLabel(active.asset_type)}{territory?.assetId === active.id ? ` · ${territory.count} об.` : ''}</span>
               {chainMode && (active.asset_type === 'SCHEMA' && territory?.assetId === active.id ? (
                 <>

@@ -27,8 +27,10 @@ const MODES: Array<[Mode, string]> = [
  * Column graph of direct data dependencies around one object:
  * sources on the left, the selected object in the middle, consumers on the right.
  */
+const DEFAULT_DEPTH = 3;
+
 const SteelLineageGraph = ({ nodes, edges, selectedAssetId, onFocusNode, onWideChange }: Props) => {
-  const [depth, setDepth] = useState(1);
+  const [depth, setDepth] = useState(DEFAULT_DEPTH);
   const [mode, setMode] = useState<Mode>('both');
   const [wide, setWide] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
@@ -41,7 +43,7 @@ const SteelLineageGraph = ({ nodes, edges, selectedAssetId, onFocusNode, onWideC
   }, [wide, onWideChange]);
 
   useEffect(() => {
-    setDepth(1);
+    setDepth(DEFAULT_DEPTH);
     setMode('both');
   }, [selectedAssetId]);
 

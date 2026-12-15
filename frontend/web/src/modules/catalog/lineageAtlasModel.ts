@@ -75,9 +75,9 @@ const pack = (items: {
     w: number;
     h: number;
     move: (x: number, y: number) => void;
-}[], gap: number) => {
+}[], gap: number, aspect = 1.5) => {
     const area = items.reduce((sum, r) => sum + (r.w + gap) * (r.h + gap), 0);
-    const target = items.reduce((m, r) => Math.max(m, r.w), Math.max(Math.sqrt(area * 1.5), 1));
+    const target = items.reduce((m, r) => Math.max(m, r.w), Math.max(Math.sqrt(area * aspect), 1));
     let x = gap, y = gap, row = 0, width = 0;
     for (const r of items) {
         if (x > gap && x + r.w > target + gap) {
@@ -258,7 +258,11 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
         // Pack within each category, retaining all individual provider territories.
         for (const d of groups.values()) {
             d.territories.sort((a, b) => cmp(a.label, b.label) || cmp(a.id, b.id));
-            const inner = pack(d.territories.map(t => ({ w: t.w, h: t.h, move: (x: number, y: number) => { t.x = x + t.w / 2; t.y = y + t.h / 2 + 44; } })), 60);
+            const vertical = d.territories.every(t => {
+                const type = byId.get(t.assetId)?.asset_type;
+                return type === 'PROCESS' || type === 'STORAGE_LOCATION';
+            });
+            const inner = pack(d.territories.map(t => ({ w: t.w, h: t.h, move: (x: number, y: number) => { t.x = x + t.w / 2; t.y = y + t.h / 2 + 44; } })), 60, vertical ? .65 : undefined);
             d.w = inner.width;
             d.h = inner.height + 44;
             districts.push(d);
@@ -266,6 +270,11 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
     }
     type Box = Territory | District;
     const boxes: Box[] = districts.length ? districts : [...territories.values()];
+    const verticalExtent = new Map<Box, number>();
+    const isVerticalBox = (box: Box) => ('territories' in box ? box.territories : [box]).every(t => {
+        const type = byId.get(t.assetId)?.asset_type;
+        return type === 'PROCESS' || type === 'STORAGE_LOCATION';
+    });
     const boxOf = (t: Territory): Box => districtByTerritory.get(t.id) ?? t;
     const links = [...flows.values()].flatMap(f => { const a = boxOf(f.from), b = boxOf(f.to); return a === b ? [] : [{ from: a.id, to: b.id }]; });
     const ranks = flowRanks(boxes.map(b => b.id), links);
@@ -338,10 +347,16 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
         // Reuse existing component height; do not grow the world or shrink cards to make space.
         const sparse = queue.length >= 3 && queue.length <= 16;
         for (const [index, { boxes: lane, height }] of placedLanes.entries()) {
+            if (lane.length === 1 && isVerticalBox(lane[0])) {
+                const box = lane[0];
+                const neighbourHeight = Math.max(placedLanes[index - 1]?.height ?? 0, placedLanes[index + 1]?.height ?? 0);
+                const target = Math.min(neighbourHeight, box.h * 2);
+                if (target > box.h) verticalExtent.set(box, target);
+            }
             const slack = h - height;
             const gaps = lane.length - 1;
             const extraGap = sparse && gaps > 0 && gaps <= 3 ? Math.min(80, slack * .6 / gaps) : 0;
-            const stagger = sparse && gaps === 0 ? Math.min(100, slack * .22) * (index % 2 ? 1 : -1) : 0;
+            const stagger = sparse && gaps === 0 && !verticalExtent.has(lane[0]) ? Math.min(100, slack * .22) * (index % 2 ? 1 : -1) : 0;
             const top = (slack - extraGap * gaps) / 2 + stagger;
             lane.forEach((box, row) => { positions.get(box)!.y += top + row * extraGap; });
         }
@@ -380,6 +395,29 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
         const p = model.points.get(t.headerAssetId)!;
         p.x = t.x;
         p.y = t.y - t.h / 2 + 18;
+    }
+    // Borrow height from adjacent lanes without enlarging the packed component.
+    for (const [box, height] of verticalExtent) {
+        const factor = height / box.h;
+        const center = box.y;
+        const stretchY = (y: number) => center + (y - center) * factor;
+        for (const t of 'territories' in box ? box.territories : [box]) {
+            t.y = stretchY(t.y);
+            t.h *= factor;
+            if (t.headerAssetId) {
+                const header = model.points.get(t.headerAssetId)!;
+                header.y = stretchY(header.y);
+            }
+            for (const r of t.regions) {
+                r.y = stretchY(r.y);
+                r.h *= factor;
+                for (const n of r.nodes) {
+                    const point = model.points.get(n.id)!;
+                    point.y = stretchY(point.y);
+                }
+            }
+        }
+        box.h = height;
     }
     // The reference uses an oblique plane: compress vertical distances and area
     // together, preserving every coordinate and non-overlap at every zoom.

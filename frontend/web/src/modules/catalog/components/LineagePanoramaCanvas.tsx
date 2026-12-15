@@ -10,7 +10,19 @@ type Camera = {
     pitch: number;
 };
 const ORBIT_START_PITCH = .75;
-const palette: Record<string, string> = { SCHEMA: '#41658c', TABLE: '#386ba7', VIEW: '#b7cce3', MATERIALIZED_VIEW: '#91a9c4', DATA_SOURCE: '#7285a7', EXTRACTION_SOURCE: '#547ba3', PROCESS: '#5079a5', STORAGE_LOCATION: '#8094ad' };
+const nodeGlyphs: Readonly<Record<string, string>> = {
+    SCHEMA: 'M1 1H11V11H1Z M3 6H9 M6 3V9',
+    TABLE: 'M1 2H11V10H1Z',
+    VIEW: 'M1 6L6 1L11 6L6 11Z',
+    MATERIALIZED_VIEW: 'M3 1H11V9H10 M1 3H9V11H1Z',
+    DATA_SOURCE: 'M11 6A5 5 0 1 1 1 6A5 5 0 1 1 11 6Z',
+    EXTRACTION_SOURCE: 'M6 1L11 10H1Z',
+    PROCESS: 'M3 1H9L12 6L9 11H3L0 6Z',
+    STORAGE_LOCATION: 'M1 3C1 0 11 0 11 3V9C11 12 1 12 1 9Z M1 3C1 6 11 6 11 3',
+};
+const fallbackGlyph = 'M3 1H9L11 3V9L9 11H3L1 9V3Z';
+const palette: Record<string, string> = { SCHEMA: '#64748b', TABLE: '#4a7bc2', VIEW: '#8eaedf', MATERIALIZED_VIEW: '#a3b5d0', DATA_SOURCE: '#ae8547', EXTRACTION_SOURCE: '#bd9b64', PROCESS: '#9378c1', STORAGE_LOCATION: '#56868b' };
+const typeColor = (type?: string) => type ? palette[type] ?? '#7893b0' : '#7893b0';
 const nightInk: Readonly<Record<string, string>> = {
     '#d9e4ef': '#0b1220', '#e5eef9': '#233e60', '#edf3f9': '#18283e', '#356ca9': '#6ba7ea',
     '#b9ccdf': '#4a6280', '#b4cce7': '#294a70', '#d8e5f2': '#21344d', '#c4d5e7': '#475f7e',
@@ -31,13 +43,15 @@ const savedCameras = new Map<string, {
     worldW: number;
     worldH: number;
 }>();
-const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, cameraKey, highlightedEdges, search, chainMode, dark }: {
+const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, cameraKey, highlightedEdges, search, chainMode, dark, fitOverview, resetCameraOnMount }: {
     model: AtlasModel;
     cameraKey: string;
     highlightedEdges?: ReadonlySet<string>;
     search?: AtlasSearch;
     chainMode?: boolean;
     dark?: boolean;
+    fitOverview?: boolean;
+    resetCameraOnMount?: boolean;
     onReset: () => void;
     selected?: string;
     focus: {
@@ -50,6 +64,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     const [size, setSize] = useState({ w: 1, h: 1 }), [camera, setCamera] = useState<Camera | null>(null), [mode, setMode] = useState<'pan' | 'rotate'>('pan');
     const [hover, setHover] = useState<ObjectPoint | Territory | District | null>(null);
     const hoveredPoint = hover && 'node' in hover ? hover : null;
+    const legendTypes = useMemo(() => [...new Set([...model.points.values()].map(point => point.node.asset_type))], [model]);
+    const glyphPaths = useMemo(() => new Map(legendTypes.map(type => [type, new Path2D(nodeGlyphs[type] ?? fallbackGlyph)])), [legendTypes]);
     const chain = useMemo(() => chainMode && selected ? atlasChainContext(model, selected) : null, [chainMode, model, selected]);
     const selectedSchema = selected && model.points.get(selected)?.node.asset_type === 'SCHEMA' ? chain?.group : undefined;
     const drag = useRef<{
@@ -167,10 +183,10 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         initialized.current = model;
         setHover(null);
         const saved = savedCameras.get(cameraKey);
-        if (saved && saved.selected === selected && saved.worldW === model.width && saved.worldH === model.height) {
+        if (!fitOverview && !resetCameraOnMount && saved && saved.selected === selected && saved.worldW === model.width && saved.worldH === model.height) {
             setCamera({ ...saved.camera, x: saved.camera.x + (size.w - saved.w) / 2, y: saved.camera.y + (size.h - saved.h) / 2 });
         }
-        else if (selected && !focus)
+        else if (selected && !focus && !fitOverview)
             center(selected);
         else
             setCamera(null);
@@ -245,6 +261,13 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 collapsed.add(d.id);
         }
         const visibleT = model.territories.filter(t => { const d = model.districtByTerritory.get(t.id); return (!d || !collapsed.has(d.id)) && visible(t); });
+        const standalone = new Map<Territory, ObjectPoint>();
+        for (const territory of visibleT) {
+            const point = model.points.get(territory.assetId);
+            if (territory.count === 1 && point && point.node.asset_type !== 'SCHEMA' && model.territoryByNode.get(point.node.id) === territory) {
+                standalone.set(territory, point);
+            }
+        }
         const expandedT = new Set(visibleT.filter(t => Math.min(t.w, t.h) * cam.scale >= 42 && cam.scale * PITCH >= 12).map(t => t.id));
         const visibleR = model.regions.filter(r => { const t = model.territoryByNode.get(r.nodes[0].id); return t && expandedT.has(t.id) && visible(r); });
         const visiblePoints = new Set<string>();
@@ -299,43 +322,75 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             ctx.clearRect(0, 0, w, h);
             const labels: Label[] = [];
             const drawn: typeof hits.current = [];
-            const box = (r: Box, fill: string, stroke: string, a: number, hot = false) => { ctx.globalAlpha = a; const c = corners(r); polygon(c, 3); ctx.fillStyle = ink('#d9e4ef'); ctx.fill(); polygon(c); ctx.fillStyle = ink(fill); ctx.fill(); ctx.strokeStyle = ink(stroke); ctx.lineWidth = hot ? 1.8 : 1; ctx.stroke(); ctx.globalAlpha = 1; };
+            const box = (r: Box, fill: string, stroke: string | null, a: number, hot = false, tint?: string) => {
+                const c = corners(r);
+                ctx.globalAlpha = a;
+                if (stroke) {
+                    polygon(c, 3);
+                    ctx.fillStyle = ink('#d9e4ef');
+                    ctx.fill();
+                }
+                polygon(c);
+                ctx.fillStyle = ink(fill);
+                ctx.fill();
+                if (tint) {
+                    ctx.fillStyle = `${typeColor(tint)}${dark ? '32' : '26'}`;
+                    ctx.fill();
+                }
+                if (stroke) {
+                    ctx.strokeStyle = ink(stroke);
+                    ctx.lineWidth = hot ? 1.8 : 1;
+                    ctx.stroke();
+                }
+                ctx.globalAlpha = 1;
+            };
             const label = (name: string, p: Point, priority: number, max: number, a: number, hot = false, below = false) => { if (inView(p, 0) && max >= 28)
                 labels.push({ name, p, priority, max, alpha: a, hot, below }); };
             districtHits.current = visibleDistricts.filter(d => collapsed.has(d.id));
-            territoryHits.current = visibleT;
+            territoryHits.current = visibleT.filter(t => !standalone.has(t));
+            const labelledHeaders = new Set<string>();
             for (const d of visibleDistricts) {
                 const hot = d === hover || search?.districts.has(d.id) || d === activeDistrict;
                 const a = hot ? 1 : alpha('district', d.id) * (chain && !chain.districts.has(d) ? .3 : 1);
-                box(d, hot ? '#e5eef9' : '#edf3f9', d === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot);
+                if (collapsed.has(d.id)) {
+                    box(d, hot ? '#e5eef9' : '#edf3f9', d === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot);
+                }
                 label(`${d.label} · ${search?.districts.has(d.id) ? `${search.districts.get(d.id)} найдено` : `${d.count} об.`}`, project({ x: d.x, y: d.y - d.h / 2 + 20 }), hot ? 0 : 2, Math.min(300, d.w * cam.scale - 6), a, hot);
                 if (collapsed.has(d.id))
                     for (const t of d.territories) {
                         if (!visible(t))
                             continue;
                         const hot = search?.territories.has(t.id) || t === activeTerritory;
-                        box(t, hot ? '#b4cce7' : '#d8e5f2', hot ? '#356ca9' : '#c4d5e7', hot ? 1 : alpha('territory', t.id) * (chain && !chain.territories.has(t) ? .3 : 1), hot);
+                        box(t, hot ? '#b4cce7' : '#d8e5f2', null, hot ? 1 : alpha('territory', t.id) * (chain && !chain.territories.has(t) ? .3 : 1), hot, model.points.get(t.assetId)?.node.asset_type ?? t.regions[0]?.type);
                         if (hot && search && search.matches.size <= 12)
                             label(t.label, project({ x: t.x, y: t.y }), 0, 180, 1, true);
                     }
             }
             for (const t of visibleT) {
+                if (standalone.has(t)) continue;
                 const hot = t === hover || t === activeTerritory || search?.territories.has(t.id);
                 const contextOpacity = chain && !chain.territories.has(t) ? .3 : 1;
                 const a = hot ? 1 : alpha('territory', t.id) * contextOpacity;
-                box(t, hot ? '#e3edf9' : '#f8fafc', t === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot);
-                label(`${t.label}${search?.territories.has(t.id) ? ` · ${search.territories.get(t.id)}` : ''}`, project({ x: t.x, y: t.y - t.h / 2 + 18 }), hot ? 1 : 3, Math.min(260, t.w * cam.scale - 4), a, hot);
+                box(t, hot ? '#e3edf9' : '#f8fafc', t === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot, model.points.get(t.assetId)?.node.asset_type ?? (t.regions.length === 1 ? t.regions[0].type : undefined));
+                const header = t.headerAssetId ? model.points.get(t.headerAssetId) : undefined;
+                const position = project({ x: t.x, y: t.y - t.h / 2 + 18 });
+                const maxWidth = Math.min(260, t.w * cam.scale - 4);
+                const typedHeader = header && (fitOverview || header.node.id === selected || (model.incident.get(selected ?? '') ?? []).some(flow => flow.from === header || flow.to === header));
+                if (typedHeader && inView(position, 0) && maxWidth >= 28) labelledHeaders.add(header.node.id);
+                label(`${typedHeader ? `${ruAssetLabel(header.node.asset_type)} · ` : ''}${t.label}${search?.territories.has(t.id) ? ` · ${search.territories.get(t.id)}` : ''}`, position, typedHeader ? -1 : hot ? 1 : 3, maxWidth, a, Boolean(typedHeader || hot));
                 if (!expandedT.has(t.id))
                     for (const r of t.regions) {
                         if (visible(r))
-                            box(r, (palette[r.type] ?? '#7893b0') + '44', '#c1d2e4', alpha('region', r.id) * contextOpacity, Boolean(search?.regions.has(r.id)));
+                            box(r, typeColor(r.type) + '44', null, alpha('region', r.id) * contextOpacity);
                     }
             }
             for (const r of visibleR) {
                 const territory = model.territoryByNode.get(r.nodes[0].id);
+                if (territory && standalone.has(territory)) continue;
                 const hot = (selectedSchema && territory === selectedSchema) || search?.regions.has(r.id) || r.nodes.some(n => n.id === selected);
                 const a = hot ? 1 : alpha('region', r.id) * (chain && territory && !chain.territories.has(territory) ? .3 : 1);
-                box(r, hot ? '#dce9f8' : '#edf3f9', hot ? '#739ac7' : '#c7d7e8', a, hot);
+                const separateGroups = territory && territory.regions.length > 1;
+                if (separateGroups) box(r, hot ? '#dce9f8' : '#edf3f9', null, a * .65, false, r.type);
                 if (r.nodes.length > 1 || ['TABLE', 'VIEW', 'MATERIALIZED_VIEW'].includes(r.type))
                     label(`${r.nodes.length} · ${typeName(r.type)}`, project({ x: r.x, y: r.y - r.h / 2 }), hot ? 2 : 4, Math.min(240, r.w * cam.scale), a, hot);
             }
@@ -345,7 +400,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 w?: number;
                 h?: number;
             };
-            const endpoint = (p: ObjectPoint, force: boolean): Endpoint => { const t = model.territoryByNode.get(p.node.id)!; const d = model.districtByTerritory.get(t.id); if (d && collapsed.has(d.id))
+            const endpoint = (p: ObjectPoint, force: boolean): Endpoint => { const t = model.territoryByNode.get(p.node.id)!; const d = model.districtByTerritory.get(t.id); if (standalone.has(t)) return { id: p.node.id, x: p.x, y: p.y }; if (d && collapsed.has(d.id))
                 return d; if (!expandedT.has(t.id))
                 return t; if (t.headerAssetId === p.node.id)
                 return { id: `header:${p.node.id}`, x: p.x, y: p.y }; if (p.region && (!visiblePoints.has(p.node.id) || (level !== 'labels' && model.flows.length > 75 && !force)))
@@ -378,8 +433,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const groupFlow = chain?.group && fromGroup && toGroup && fromGroup !== toGroup &&
                     (fromGroup === chain.group || toGroup === chain.group);
                 const hot = Boolean(f.from.node.id === hoveredPoint?.node.id || f.to.node.id === hoveredPoint?.node.id || search?.edges.has(f.edge.id));
-                const a = groupFlow ? fromGroup : schemaInternal && f.from.region ? f.from.region : endpoint(f.from, hot);
-                const b = groupFlow ? toGroup : schemaInternal && f.to.region ? f.to.region : endpoint(f.to, hot);
+                const a = groupFlow && !standalone.has(fromGroup) ? fromGroup : schemaInternal && f.from.region ? f.from.region : endpoint(f.from, hot);
+                const b = groupFlow && !standalone.has(toGroup) ? toGroup : schemaInternal && f.to.region ? f.to.region : endpoint(f.to, hot);
                 if (a.id === b.id)
                     continue;
                 const key = JSON.stringify([a.id, b.id]);
@@ -430,22 +485,27 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 drawEdge(a, b, true, 1, 1);
             }
             const mark = (p: ObjectPoint) => {
-                if (!focusedPoints.has(p) && model.territoryByNode.get(p.node.id)?.headerAssetId === p.node.id) return;
+                const territory = model.territoryByNode.get(p.node.id);
+                const isStandalone = territory && standalone.get(territory) === p;
+                if (!isStandalone && !fitOverview && !focusedPoints.has(p) && territory?.headerAssetId === p.node.id) return;
                 const v = project(p);
                 if (!inView(v, 10))
                     return;
                 const linked = focusedPoints.has(p);
                 const hot = p.node.id === selected || p === hoveredPoint || Boolean(search?.matches.has(p.node.id));
-                const territory = model.territoryByNode.get(p.node.id);
                 const radius = markerRadius, a = hot || focusedPoints.has(p) ? 1 : alpha('point', p.node.id) * (chain && territory && !chain.territories.has(territory) ? .3 : 1);
                 ctx.globalAlpha = a;
-                ctx.beginPath();
-                ctx.roundRect(v.x - radius, v.y - radius * .7, radius * 2, radius * 1.4, 2);
-                ctx.fillStyle = ink(hot ? '#245b9b' : palette[p.node.asset_type] ?? '#7893b0');
-                ctx.fill();
+                ctx.save();
+                const scale = radius / 6;
+                ctx.translate(v.x - radius, v.y - radius);
+                ctx.scale(scale, scale);
+                const glyph = glyphPaths.get(p.node.asset_type)!;
+                ctx.fillStyle = typeColor(p.node.asset_type);
+                ctx.fill(glyph);
                 ctx.strokeStyle = ink(hot ? '#174e90' : '#6b8eae');
-                ctx.lineWidth = hot ? 2 : .7;
-                ctx.stroke();
+                ctx.lineWidth = (hot ? 1.6 : .9) / scale;
+                ctx.stroke(glyph);
+                ctx.restore();
                 if (p === hoveredPoint) {
                     ctx.beginPath();
                     ctx.arc(v.x, v.y, radius + 4, 0, Math.PI * 2);
@@ -455,15 +515,26 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 }
                 ctx.globalAlpha = 1;
                 drawn.push({ point: p, x: v.x, y: v.y, r: Math.max(6, radius + 3) });
-                if (hot || linked || level === 'labels' || p.region?.nodes.length === 1)
-                    label(atlasPointLabel(p.node), { x: v.x, y: v.y + radius + 7 }, hot ? -2 : linked ? -1 : 5, 260, a, hot || linked, true);
+                if (!labelledHeaders.has(p.node.id) && (isStandalone || hot || linked || level === 'labels' || p.region?.nodes.length === 1 || fitOverview && model.points.size <= 24)) {
+                    const name = atlasPointLabel(p.node);
+                    label(isStandalone || hot || linked || fitOverview && model.points.size <= 24 ? `${ruAssetLabel(p.node.asset_type)} · ${name}` : name, { x: v.x, y: v.y + radius + 7 }, hot ? -2 : linked ? -1 : 5, 300, a, hot || linked, true);
+                }
             };
             for (const id of visiblePoints) {
                 const point = model.points.get(id)!;
                 if (!focusedPoints.has(point)) mark(point);
             }
             for (const point of focusedPoints) mark(point);
-            if (activePoint && !focusedPoints.has(activePoint) && !visiblePoints.has(activePoint.node.id) && (!activeDistrict || !collapsed.has(activeDistrict.id)))
+            for (const point of standalone.values()) {
+                if (!visiblePoints.has(point.node.id) && !focusedPoints.has(point)) mark(point);
+            }
+            if (fitOverview && model.points.size <= 24) {
+                for (const point of model.points.values()) {
+                    const territory = model.territoryByNode.get(point.node.id);
+                    if (!visiblePoints.has(point.node.id) && !focusedPoints.has(point) && !(territory && standalone.has(territory))) mark(point);
+                }
+            }
+            else if (activePoint && !(activeTerritory && standalone.has(activeTerritory)) && !focusedPoints.has(activePoint) && !visiblePoints.has(activePoint.node.id) && (!activeDistrict || !collapsed.has(activeDistrict.id)))
                 mark(activePoint);
             // One shared spatial collision index for every label type. No labels
             // on tiny tiles, and no fixed-size text pile-up at fit-to-world.
@@ -500,7 +571,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                     grid.set(k, list);
                 }
                 ctx.globalAlpha = l.alpha;
-                ctx.fillStyle = ink('#f8fafc');
+                ctx.fillStyle = dark ? 'rgba(46, 68, 95, 0.48)' : '#f8fafc';
                 ctx.fillRect(r.l, r.t, tw, 17);
                 ctx.fillStyle = ink('#24476e');
                 ctx.textAlign = 'center';
@@ -518,7 +589,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         };
         draw(performance.now());
         return () => cancelAnimationFrame(frame);
-    }, [model, cam, size, selected, hover, level, highlightedEdges, search, chain, selectedSchema, dark]);
+    }, [model, cam, size, selected, hover, level, highlightedEdges, search, chain, selectedSchema, dark, fitOverview, glyphPaths]);
     const hit = (e: {
         currentTarget: HTMLCanvasElement;
         clientX: number;
@@ -607,6 +678,17 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 onSelect(id);
             }
         }}/>
+  <details className="lp-legend">
+    <summary>Типы узлов</summary>
+    <ul>
+      {legendTypes.map(type => (
+        <li key={type}>
+          <svg viewBox="-1 -1 14 14" aria-hidden="true"><path d={nodeGlyphs[type] ?? fallbackGlyph} style={{ fill: typeColor(type) }} /></svg>
+          {ruAssetLabel(type)}
+        </li>
+      ))}
+    </ul>
+  </details>
   {hover && (
     <div className="lp-hover">
       <b>{'node' in hover ? hover.node.qualified_name || hover.node.display_name : hover.label}</b>

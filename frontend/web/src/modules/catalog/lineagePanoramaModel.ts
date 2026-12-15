@@ -5,68 +5,71 @@ export type GraphParts = { nodes: LineageNode[]; edges: LineageEdge[] };
 export type Direction = 'downstream' | 'both';
 
 /** Membership is not a dependency. Walk each direction independently, never through siblings. */
-export const scopePanorama = (nodes: readonly LineageNode[], edges: readonly LineageEdge[], root: string, direction: Direction, includeMembers = false, memberIds: readonly string[] = []): GraphParts => {
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  if (!byId.has(root)) return { nodes: [], edges: [] };
-  const next = new Map<string, string[]>();
-  const prev = new Map<string, string[]>();
-  const add = (index: Map<string, string[]>, a: string, b: string) => {
-    const values = index.get(a) ?? [];
-    values.push(b);
-    index.set(a, values);
-  };
-  for (const edge of edges) {
-    if (edge.relationship_type === 'CONTAINS') continue;
-    const ends = flowEndpoints(edge, byId);
-    if (!ends) continue;
-    add(next, ends.left.id, ends.right.id);
-    add(prev, ends.right.id, ends.left.id);
-  }
-  const seeds = new Set([root, ...memberIds.filter(id => byId.has(id))]);
-  if (includeMembers) {
-    const children = new Map<string, string[]>();
-    for (const edge of edges) if (edge.relationship_type === 'CONTAINS' && byId.has(edge.to_asset_id)) add(children, edge.from_asset_id, edge.to_asset_id);
-    const queue = [...seeds];
-    for (let i = 0; i < queue.length; i += 1) for (const child of children.get(queue[i]) ?? []) {
-      if (!seeds.has(child)) { seeds.add(child); queue.push(child); }
+export const scopePanorama = (nodes: readonly LineageNode[], edges: readonly LineageEdge[], root: string, direction: Direction, includeMembers = false, memberIds: readonly string[] = [], includeAncestors = true): GraphParts => {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    if (!byId.has(root)) return { nodes: [], edges: [] };
+    const next = new Map<string, string[]>();
+    const prev = new Map<string, string[]>();
+    const add = (index: Map<string, string[]>, a: string, b: string) => {
+        const values = index.get(a) ?? [];
+        values.push(b);
+        index.set(a, values);
+    };
+    for (const edge of edges) {
+        if (edge.relationship_type === 'CONTAINS') continue;
+        const ends = flowEndpoints(edge, byId);
+        if (!ends) continue;
+        add(next, ends.left.id, ends.right.id);
+        add(prev, ends.right.id, ends.left.id);
     }
-  }
-  const walk = (index: Map<string, string[]>) => {
-    const seen = new Set(seeds);
-    const queue = [...seeds];
+    const seeds = new Set([root, ...memberIds.filter(id => byId.has(id))]);
+    if (includeMembers) {
+        const children = new Map<string, string[]>();
+        for (const edge of edges) if (edge.relationship_type === 'CONTAINS' && byId.has(edge.to_asset_id)) add(children, edge.from_asset_id, edge.to_asset_id);
+        const queue = [...seeds];
+        for (let i = 0; i < queue.length; i += 1) for (const child of children.get(queue[i]) ?? []) {
+            if (!seeds.has(child)) { seeds.add(child); queue.push(child); }
+        }
+    }
+    const walk = (index: Map<string, string[]>) => {
+        const seen = new Set(seeds);
+        const queue = [...seeds];
+        for (let i = 0; i < queue.length; i += 1) {
+            for (const id of index.get(queue[i]) ?? []) {
+                if (!seen.has(id)) { seen.add(id); queue.push(id); }
+            }
+        }
+        return seen;
+    };
+    const kept = walk(next);
+    if (direction === 'both') for (const id of walk(prev)) kept.add(id);
+    if (!includeAncestors) {
+        return { nodes: nodes.filter(node => kept.has(node.id)), edges: edges.filter(edge => kept.has(edge.from_asset_id) && kept.has(edge.to_asset_id)) };
+    }
+    // Include explicit ancestors for context, not their other members.
+    const parents = new Map<string, string[]>();
+    for (const edge of edges) {
+        if (edge.relationship_type === 'CONTAINS' && byId.has(edge.from_asset_id)) add(parents, edge.to_asset_id, edge.from_asset_id);
+    }
+    const queue = [...kept];
     for (let i = 0; i < queue.length; i += 1) {
-      for (const id of index.get(queue[i]) ?? []) {
-        if (!seen.has(id)) { seen.add(id); queue.push(id); }
-      }
+        for (const parent of parents.get(queue[i]) ?? []) {
+            if (!kept.has(parent)) { kept.add(parent); queue.push(parent); }
+        }
     }
-    return seen;
-  };
-  const kept = walk(next);
-  if (direction === 'both') for (const id of walk(prev)) kept.add(id);
-  // Include explicit ancestors for context, not their other members.
-  const parents = new Map<string, string[]>();
-  for (const edge of edges) {
-    if (edge.relationship_type === 'CONTAINS' && byId.has(edge.from_asset_id)) add(parents, edge.to_asset_id, edge.from_asset_id);
-  }
-  const queue = [...kept];
-  for (let i = 0; i < queue.length; i += 1) {
-    for (const parent of parents.get(queue[i]) ?? []) {
-      if (!kept.has(parent)) { kept.add(parent); queue.push(parent); }
-    }
-  }
-  return { nodes: nodes.filter((node) => kept.has(node.id)), edges: edges.filter((edge) => kept.has(edge.from_asset_id) && kept.has(edge.to_asset_id)) };
+    return { nodes: nodes.filter((node) => kept.has(node.id)), edges: edges.filter((edge) => kept.has(edge.from_asset_id) && kept.has(edge.to_asset_id)) };
 };
 
 /** Catalog roots: external sources plus extractions with no owning data source. */
 export const sourceRoots = (nodes: readonly LineageNode[], edges: readonly LineageEdge[]) => {
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const owned = new Set<string>();
-  for (const edge of edges) {
-    if (edge.relationship_type !== 'EXTRACTS_TO') continue;
-    const ends = flowEndpoints(edge, byId);
-    if (ends?.left.asset_type === 'DATA_SOURCE' && ends.right.asset_type === 'EXTRACTION_SOURCE') owned.add(ends.right.id);
-  }
-  return nodes.filter((node) => node.asset_type === 'DATA_SOURCE' || (node.asset_type === 'EXTRACTION_SOURCE' && !owned.has(node.id)));
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const owned = new Set<string>();
+    for (const edge of edges) {
+        if (edge.relationship_type !== 'EXTRACTS_TO') continue;
+        const ends = flowEndpoints(edge, byId);
+        if (ends?.left.asset_type === 'DATA_SOURCE' && ends.right.asset_type === 'EXTRACTION_SOURCE') owned.add(ends.right.id);
+    }
+    return nodes.filter((node) => node.asset_type === 'DATA_SOURCE' || (node.asset_type === 'EXTRACTION_SOURCE' && !owned.has(node.id)));
 };
 
 const RELATIONS = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
@@ -125,8 +128,9 @@ export const scopeSchemaFlow = (nodes: readonly LineageNode[], edges: readonly L
     const members = nodes.filter(n => RELATIONS.has(n.asset_type) && schemaKey(n) === schemaKey(raw)).map(n => n.id);
     return { rootId: raw.id, ...scopePanorama(all, edges, raw.id, 'both', true, members) };
 };
-const shape = (count: number, small = false) => {
-    const cols = small && count <= 4 ? 1 : Math.max(1, Math.ceil(Math.sqrt(count * 1.25)));
+const shape = (count: number, small = false, vertical = false) => {
+    const oneColumn = (small && count <= 4) || (vertical && count <= 3);
+    const cols = oneColumn ? 1 : Math.max(1, Math.ceil(Math.sqrt(count * (vertical ? .6 : 1.25))));
     return { cols, w: Math.max(small ? 250 : 0, cols * PITCH + PAD * 2), h: Math.ceil(count / cols) * PITCH + PAD * 2 };
 };
 /** The reference panorama: schema rows, type lanes, variable-area regions, every asset has a position.
@@ -172,7 +176,8 @@ export const buildPanoramaModel = (nodes: readonly LineageNode[], edges: readonl
     }
     for (const r of regions.values()) {
         r.nodes.sort((a, b) => compare(a.display_name, b.display_name) || compare(a.id, b.id));
-        Object.assign(r, shape(r.nodes.length, mode === 'schema' && nodes.length <= 20));
+        const vertical = Boolean(atlasOwners) && (r.type === 'PROCESS' || r.type === 'STORAGE_LOCATION');
+        Object.assign(r, shape(r.nodes.length, mode === 'schema' && nodes.length <= 20, vertical));
     }
     const rawFlows = edges.flatMap(edge => {
         if (edge.relationship_type === 'CONTAINS')
@@ -187,10 +192,12 @@ export const buildPanoramaModel = (nodes: readonly LineageNode[], edges: readonl
             regions: Region[];
             anchors: ObjectPoint[];
         }>();
-        const row = (key: string, label: string) => { let r = rows.get(key); if (!r) {
-            r = { label, regions: [], anchors: [] };
-            rows.set(key, r);
-        } return r; };
+        const row = (key: string, label: string) => {
+            let r = rows.get(key); if (!r) {
+                r = { label, regions: [], anchors: [] };
+                rows.set(key, r);
+            } return r;
+        };
         for (const a of anchors)
             row(a.node.id, a.node.display_name).anchors.push(a);
         for (const r of regions.values())
@@ -329,48 +336,48 @@ export const buildPanoramaModel = (nodes: readonly LineageNode[], edges: readonl
 export const panoramaLevel = (scale: number) => scale * PITCH >= 64 ? 'labels' : scale * PITCH >= 5 ? 'objects' : 'regions';
 /** Longest-path ranks on the SCC condensation DAG. Iterative DFS avoids stack overflow. */
 export const flowRanks = (ids: readonly string[], links: readonly { from: string; to: string }[]) => {
-  const next = new Map(ids.map((id) => [id, [] as string[]]));
-  const prev = new Map(ids.map((id) => [id, [] as string[]]));
-  for (const { from, to } of links) {
-    if (!next.has(from) || !next.has(to)) continue;
-    next.get(from)!.push(to); prev.get(to)!.push(from);
-  }
-  const seen = new Set<string>();
-  const finished: string[] = [];
-  for (const id of ids) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const stack = [{ id, index: 0 }];
-    while (stack.length) {
-      const frame = stack[stack.length - 1];
-      const children = next.get(frame.id)!;
-      if (frame.index === children.length) { finished.push(frame.id); stack.pop(); continue; }
-      const child = children[frame.index++];
-      if (!seen.has(child)) { seen.add(child); stack.push({ id: child, index: 0 }); }
+    const next = new Map(ids.map((id) => [id, [] as string[]]));
+    const prev = new Map(ids.map((id) => [id, [] as string[]]));
+    for (const { from, to } of links) {
+        if (!next.has(from) || !next.has(to)) continue;
+        next.get(from)!.push(to); prev.get(to)!.push(from);
     }
-  }
-  const component = new Map<string, number>();
-  let count = 0;
-  for (const id of finished.reverse()) {
-    if (component.has(id)) continue;
-    const queue = [id]; component.set(id, count);
-    for (let i = 0; i < queue.length; i += 1) for (const parent of prev.get(queue[i])!) {
-      if (!component.has(parent)) { component.set(parent, count); queue.push(parent); }
+    const seen = new Set<string>();
+    const finished: string[] = [];
+    for (const id of ids) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const stack = [{ id, index: 0 }];
+        while (stack.length) {
+            const frame = stack[stack.length - 1];
+            const children = next.get(frame.id)!;
+            if (frame.index === children.length) { finished.push(frame.id); stack.pop(); continue; }
+            const child = children[frame.index++];
+            if (!seen.has(child)) { seen.add(child); stack.push({ id: child, index: 0 }); }
+        }
     }
-    count += 1;
-  }
-  const dag = Array.from({ length: count }, () => new Set<number>());
-  const indegree = Array(count).fill(0) as number[];
-  const rank = Array(count).fill(0) as number[];
-  for (const { from, to } of links) {
-    const a = component.get(from), b = component.get(to);
-    if (a === undefined || b === undefined || a === b || dag[a].has(b)) continue;
-    dag[a].add(b); indegree[b] += 1;
-  }
-  const queue = indegree.flatMap((degree, i) => degree === 0 ? [i] : []);
-  for (let i = 0; i < queue.length; i += 1) for (const child of dag[queue[i]]) {
-    rank[child] = Math.max(rank[child], rank[queue[i]] + 1);
-    if (--indegree[child] === 0) queue.push(child);
-  }
-  return new Map(ids.map((id) => [id, rank[component.get(id)!]]));
+    const component = new Map<string, number>();
+    let count = 0;
+    for (const id of finished.reverse()) {
+        if (component.has(id)) continue;
+        const queue = [id]; component.set(id, count);
+        for (let i = 0; i < queue.length; i += 1) for (const parent of prev.get(queue[i])!) {
+            if (!component.has(parent)) { component.set(parent, count); queue.push(parent); }
+        }
+        count += 1;
+    }
+    const dag = Array.from({ length: count }, () => new Set<number>());
+    const indegree = Array(count).fill(0) as number[];
+    const rank = Array(count).fill(0) as number[];
+    for (const { from, to } of links) {
+        const a = component.get(from), b = component.get(to);
+        if (a === undefined || b === undefined || a === b || dag[a].has(b)) continue;
+        dag[a].add(b); indegree[b] += 1;
+    }
+    const queue = indegree.flatMap((degree, i) => degree === 0 ? [i] : []);
+    for (let i = 0; i < queue.length; i += 1) for (const child of dag[queue[i]]) {
+        rank[child] = Math.max(rank[child], rank[queue[i]] + 1);
+        if (--indegree[child] === 0) queue.push(child);
+    }
+    return new Map(ids.map((id) => [id, rank[component.get(id)!]]));
 };
