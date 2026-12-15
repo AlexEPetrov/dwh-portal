@@ -9,9 +9,10 @@ import {
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
 import { Button, Segmented, Space, Tooltip } from 'antd';
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { ruAssetLabel } from '../ruLabels';
+import LineageUniverseHud, { type LineageUniverseHudHandle } from './LineageUniverseHud';
 import { STAGE_ORDER, TYPE_ACCENT, buildFlowEdges } from './lineageFlow';
 import './lineageUniverse.css';
-import { ruAssetLabel } from '../ruLabels';
 import { schemaGroups, schemaPatches } from './schemaNebulae';
 
 export type UniverseOrigin = { x: number; y: number; z: number };
@@ -410,7 +411,7 @@ const LineageUniverseScene = ({
   onFrontParade,
 }: Props) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<LineageUniverseHudHandle>(null);
   const toolRef = useRef<DragTool>('orbit');
   const controlsRef = useRef<SceneControls>({
     zoomIn: () => undefined,
@@ -1761,6 +1762,11 @@ const LineageUniverseScene = ({
       ctx.restore();
     };
 
+    // This cache is scoped to one scene model; camera motion alone does not change HUD content.
+    let hudGuide: string | null = null;
+    let hudGuideActive = false;
+    let hudTipId: string | null | undefined;
+
     const drawFrame = () => {
       const now = performance.now();
       pulse += reduced ? 0 : 0.03;
@@ -2777,44 +2783,44 @@ const LineageUniverseScene = ({
       }
 
       if (hoverGuide) {
-        const guide = sectionGuides.find((item) => item.label === hoverGuide);
         const active = kindFilterRef.current === hoverGuide;
-        overlay.dataset.visible = '1';
-        overlay.innerHTML = `<strong>${hoverGuide}</strong><span>Тип · ${
-          guide?.count ?? '—'
-        } источников</span><em>фильтр каталога</em><small>${
-          active ? 'Клик — снять фильтр по типу' : 'Клик — фильтр только по этому типу'
-        }</small>`;
+        if (hudGuide !== hoverGuide || hudGuideActive !== active) {
+          hudGuide = hoverGuide;
+          hudGuideActive = active;
+          hudTipId = undefined;
+          const guide = sectionGuides.find((item) => item.label === hoverGuide);
+          overlay.show({
+            title: hoverGuide,
+            summary: `Тип · ${guide?.count ?? '—'} источников`,
+            detail: 'фильтр каталога',
+            action: active ? 'Клик — снять фильтр по типу' : 'Клик — фильтр только по этому типу',
+          });
+        }
       } else {
-        const tipId = hoverId ?? listHighlight ?? focusId;
-        const tip = tipId ? byId.get(tipId) : null;
-        const tipBody = tipId ? bodyMap.get(tipId) : null;
-        if (tip) {
-          overlay.dataset.visible = '1';
-          const bridgeNames = (tipBody?.bridgeHubIds ?? [])
-            .map((id) => byId.get(id)?.display_name || id)
-            .join(' · ');
-          const statsLine =
-            formatStatsLine(tipBody?.stats) ||
-            formatStatsLine(statsFromNode(tip));
-          const action =
-            mode === 'roots'
+        const tipId = hoverId ?? listHighlight ?? focusId ?? null;
+        hudGuide = null;
+        if (hudTipId !== tipId) {
+          hudTipId = tipId;
+          const tip = tipId ? byId.get(tipId) : undefined;
+          const tipBody = tipId ? bodyMap.get(tipId) : undefined;
+          if (tip) {
+            const bridges = tipBody?.bridgeHubIds;
+            const kind = tip.kind?.trim();
+            const action = mode === 'roots'
               ? 'Выберите схему, чтобы открыть её связи'
-              : tipBody?.bridgeHubIds?.length
-                ? `Мост между источниками: ${bridgeNames}`
+              : bridges?.length
+                ? `Мост между источниками: ${bridges.map((id) => byId.get(id)?.display_name || id).join(' · ')}`
                 : 'Кликните, чтобы открыть связи объекта';
-          const kindBit = tip.kind?.trim() ? ` · ${tip.kind.trim()}` : '';
-          const statsBit = statsLine
-            ? `<em class="lineage-universe-hud-stats">${statsLine}</em>`
-            : `<em>${tip.qualified_name || tip.id}</em>`;
-          const qnBit = statsLine
-            ? `<em>${tip.qualified_name || tip.id}</em>`
-            : '';
-          overlay.innerHTML = `<strong>${tip.display_name}</strong><span>${ruAssetLabel(tip.asset_type)}${kindBit}${
-            tipBody?.bridgeHubIds?.length ? ' · несколько источников' : ''
-          }</span>${statsBit}${qnBit}<small>${action}</small>`;
-        } else {
-          overlay.dataset.visible = '0';
+            overlay.show({
+              title: tip.display_name,
+              summary: `${ruAssetLabel(tip.asset_type)}${kind ? ` · ${kind}` : ''}${bridges?.length ? ' · несколько источников' : ''}`,
+              detail: tip.qualified_name || tip.id,
+              stats: formatStatsLine(tipBody?.stats) || formatStatsLine(statsFromNode(tip)) || undefined,
+              action,
+            });
+          } else {
+            overlay.show(null);
+          }
         }
       }
 
@@ -3102,7 +3108,7 @@ const LineageUniverseScene = ({
   return (
     <div className="lineage-universe-scene">
       <canvas ref={canvasRef} className="lineage-universe-canvas" />
-      <div ref={overlayRef} className="lineage-universe-hud-card" data-visible="0" />
+      <LineageUniverseHud ref={overlayRef} />
       {mode === 'chain' && schemasEnabled && (
         <section className="lineage-universe-schemas" aria-label="Схемы текущей цепочки">
           <strong>Схемы в выбранной цепочке</strong>

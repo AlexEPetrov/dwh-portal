@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PITCH, type ObjectPoint, type Point, type Region } from '../lineagePanoramaModel';
 import { atlasFocusBounds, atlasLevel, atlasPointLabel, type AtlasModel, type AtlasSearch, type District, type Territory } from '../lineageAtlasModel';
+import { PITCH, type ObjectPoint, type Point, type Region } from '../lineagePanoramaModel';
 import { ruCardType as ruAssetLabel } from '../ruLabels';
 type Camera = {
     x: number;
@@ -37,7 +37,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
 }) => {
     const ref = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null);
     const [size, setSize] = useState({ w: 1, h: 1 }), [camera, setCamera] = useState<Camera | null>(null), [mode, setMode] = useState<'pan' | 'rotate'>('pan');
-    const [hover, setHover] = useState<ObjectPoint | null>(null);
+    const [hover, setHover] = useState<ObjectPoint | Territory | District | null>(null);
+    const hoveredPoint = hover && 'node' in hover ? hover : null;
     const drag = useRef<{
         x: number;
         y: number;
@@ -60,6 +61,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     liveCamera.current = cam;
     const stopAnimation = () => cancelAnimationFrame(animation.current);
     const moveCamera = (target: Camera) => {
+        setHover(null);
         stopAnimation();
         const start = liveCamera.current, time = performance.now();
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -147,7 +149,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         const el = ref.current;
         if (!el)
             return;
-        const wheel = (e: WheelEvent) => { e.preventDefault(); const r = el.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * .0015), { x: e.clientX - r.left, y: e.clientY - r.top }); };
+        const wheel = (e: WheelEvent) => { e.preventDefault(); setHover(null); const r = el.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * .0015), { x: e.clientX - r.left, y: e.clientY - r.top }); };
         el.addEventListener('wheel', wheel, { passive: false });
         return () => el.removeEventListener('wheel', wheel);
     }, [fit, size]);
@@ -249,8 +251,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             districtHits.current = visibleDistricts.filter(d => collapsed.has(d.id));
             territoryHits.current = visibleT;
             for (const d of visibleDistricts) {
-                const hot = search?.districts.has(d.id) || d === activeDistrict, a = hot ? 1 : alpha('district', d.id);
-                box(d, hot ? '#e5eef9' : '#edf3f9', hot ? '#356ca9' : '#b9ccdf', a, hot);
+                const hot = d === hover || search?.districts.has(d.id) || d === activeDistrict, a = hot ? 1 : alpha('district', d.id);
+                box(d, hot ? '#e5eef9' : '#edf3f9', d === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot);
                 label(`${d.label} · ${search?.districts.has(d.id) ? `${search.districts.get(d.id)} найдено` : `${d.count} об.`}`, project({ x: d.x, y: d.y - d.h / 2 + 20 }), hot ? 0 : 2, Math.min(300, d.w * cam.scale - 6), a, hot);
                 if (collapsed.has(d.id))
                     for (const t of d.territories) {
@@ -263,8 +265,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                     }
             }
             for (const t of visibleT) {
-                const hot = t === activeTerritory || search?.territories.has(t.id), a = hot ? 1 : alpha('territory', t.id);
-                box(t, hot ? '#e3edf9' : '#f8fafc', hot ? '#356ca9' : '#b9ccdf', a, hot);
+                const hot = t === hover || t === activeTerritory || search?.territories.has(t.id), a = hot ? 1 : alpha('territory', t.id);
+                box(t, hot ? '#e3edf9' : '#f8fafc', t === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot);
                 label(`${t.label}${search?.territories.has(t.id) ? ` · ${search.territories.get(t.id)}` : ''}`, project({ x: t.x, y: t.y - t.h / 2 + 18 }), hot ? 1 : 3, Math.min(260, t.w * cam.scale - 4), a, hot);
                 if (!expandedT.has(t.id))
                     for (const r of t.regions) {
@@ -297,7 +299,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 opacity: number;
             }>();
             for (const f of model.flows) {
-                const hot = f.from.node.id === selected || f.to.node.id === selected || f.from.node.id === hover?.node.id || f.to.node.id === hover?.node.id || Boolean(highlightedEdges?.has(f.edge.id)) || Boolean(search?.edges.has(f.edge.id));
+                const hot = f.from.node.id === selected || f.to.node.id === selected || f.from.node.id === hoveredPoint?.node.id || f.to.node.id === hoveredPoint?.node.id || Boolean(highlightedEdges?.has(f.edge.id)) || Boolean(search?.edges.has(f.edge.id));
                 const a = endpoint(f.from, hot), b = endpoint(f.to, hot);
                 if (a.id === b.id)
                     continue;
@@ -339,7 +341,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const v = project(p);
                 if (!inView(v, 10))
                     return;
-                const hot = p.node.id === selected || p.node.id === hover?.node.id || Boolean(search?.matches.has(p.node.id));
+                const hot = p.node.id === selected || p === hoveredPoint || Boolean(search?.matches.has(p.node.id));
                 const radius = clamp(cam.scale * 13, 2.3, 9), a = hot ? 1 : alpha('point', p.node.id);
                 ctx.globalAlpha = a;
                 ctx.beginPath();
@@ -349,6 +351,13 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 ctx.strokeStyle = hot ? '#174e90' : '#6b8eae';
                 ctx.lineWidth = hot ? 2 : .7;
                 ctx.stroke();
+                if (p === hoveredPoint) {
+                    ctx.beginPath();
+                    ctx.arc(v.x, v.y, radius + 4, 0, Math.PI * 2);
+                    ctx.strokeStyle = '#123f72';
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                }
                 ctx.globalAlpha = 1;
                 drawn.push({ point: p, x: v.x, y: v.y, r: Math.max(6, radius + 3) });
                 if (hot || level === 'labels' || p.region?.nodes.length === 1)
@@ -426,18 +435,12 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 d = dist;
             }
         }
-        return best;
+        if (best) return best;
+        const world = unproject({ x, y });
+        const contains = (box: Territory | District) =>
+            Math.abs(world.x - box.x) <= box.w / 2 && Math.abs(world.y - box.y) <= box.h / 2;
+        return territoryHits.current.find(contains) ?? districtHits.current.find(contains) ?? null;
     };
-    const territoryHit = (e: {
-        currentTarget: HTMLCanvasElement;
-        clientX: number;
-        clientY: number;
-    }) => { const r = e.currentTarget.getBoundingClientRect(), p = unproject({ x: e.clientX - r.left, y: e.clientY - r.top }); return territoryHits.current.find(r => Math.abs(p.x - r.x) <= r.w / 2 && Math.abs(p.y - r.y) <= r.h / 2); };
-    const districtHit = (e: {
-        currentTarget: HTMLCanvasElement;
-        clientX: number;
-        clientY: number;
-    }) => { const r = e.currentTarget.getBoundingClientRect(), p = unproject({ x: e.clientX - r.left, y: e.clientY - r.top }); return districtHits.current.find(d => Math.abs(p.x - d.x) <= d.w / 2 && Math.abs(p.y - d.y) <= d.h / 2); };
     const revealDistrict = (d: District, e: {
         currentTarget: HTMLCanvasElement;
         clientX: number;
@@ -449,7 +452,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         moveCamera({ angle: 0, scale, x: size.w / 2 - (p.x - model.width / 2) * scale, y: size.h / 2 - (p.y - model.height / 2) * scale });
     };
     return <div className="lp-canvas-shell" ref={host}>
-  <canvas ref={ref} aria-label="Атлас объектов и направленных зависимостей" data-level={level} onPointerDown={e => {
+  <canvas ref={ref} aria-label="Атлас объектов и направленных зависимостей" data-level={level} data-actionable={hover ? 'true' : undefined} onPointerDown={e => {
             if (e.button !== 0)
                 return;
             stopAnimation();
@@ -458,7 +461,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         }} onPointerMove={e => {
             const d = drag.current;
             if (!d) {
-                setHover(hit(e));
+                if (e.pointerType !== 'touch') setHover(hit(e));
                 return;
             }
             const dx = e.clientX - d.x, dy = e.clientY - d.y;
@@ -476,39 +479,30 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 e.currentTarget.releasePointerCapture(e.pointerId);
             if (d?.moved)
                 return;
-            const p = hit(e);
-            if (p) {
-                onSelect(p.node.id);
-                return;
-            }
-            const r = territoryHit(e);
-            if (r)
-                onSelect(r.assetId);
+            const target = hit(e);
+            if (!target) return;
+            if ('node' in target) onSelect(target.node.id);
+            else if ('assetId' in target) onSelect(target.assetId);
+            else revealDistrict(target, e);
+        }} onPointerCancel={() => { drag.current = null; setHover(null); }} onPointerLeave={() => setHover(null)} onDoubleClick={e => {
+            const target = hit(e);
+            if (!target) return;
+            if ('territories' in target) revealDistrict(target, e);
             else {
-                const d = districtHit(e);
-                if (d)
-                    revealDistrict(d, e);
-            }
-        }} onPointerCancel={() => { drag.current = null; }} onPointerLeave={() => setHover(null)} onDoubleClick={e => {
-            const p = hit(e);
-            if (p) {
-                center(p.node.id);
-                onSelect(p.node.id);
-            }
-            else {
-                const t = territoryHit(e);
-                if (t) {
-                    center(t.assetId);
-                    onSelect(t.assetId);
-                }
-                else {
-                    const d = districtHit(e);
-                    if (d)
-                        revealDistrict(d, e);
-                }
+                const id = 'node' in target ? target.node.id : target.assetId;
+                center(id);
+                onSelect(id);
             }
         }}/>
-  {hover && <div className="lp-hover"><b>{hover.node.qualified_name || hover.node.display_name}</b><span>{ruAssetLabel(hover.node.asset_type)} · {model.incident.get(hover.node.id)?.length ?? 0} связей</span></div>}
+  {hover && (
+    <div className="lp-hover">
+      <b>{'node' in hover ? hover.node.qualified_name || hover.node.display_name : hover.label}</b>
+      <span>{'node' in hover
+        ? `${ruAssetLabel(hover.node.asset_type)} · ${model.incident.get(hover.node.id)?.length ?? 0} связей`
+        : `${'territories' in hover ? 'Область' : 'Территория'} · ${hover.count} об.`}</span>
+      <span>{'territories' in hover ? 'Клик — приблизить область' : 'Клик — выбрать и показать свойства'}</span>
+    </div>
+  )}
   <div className="lp-controls"><span>{level === 'regions' ? 'Территории' : level === 'objects' ? 'Объекты' : 'Названия и связи'} · {Math.round(cam.scale / fit.scale * 100)}%</span><button aria-pressed={mode === 'pan'} onClick={() => setMode('pan')}>Сдвиг</button><button aria-pressed={mode === 'rotate'} onClick={() => setMode('rotate')}>Поворот</button><button aria-label="Отдалить" onClick={() => zoom(1 / 1.25)}>−</button><button aria-label="Приблизить" onClick={() => zoom(1.25)}>+</button>{[['←', 48, 0], ['↑', 0, 48], ['↓', 0, -48], ['→', -48, 0]].map(([label, dx, dy]) => <button key={label} onClick={() => { stopAnimation(); setCamera(old => { const c = old ?? fit; return { ...c, x: c.x + Number(dx), y: c.y + Number(dy) }; }); }}>{label}</button>)}<button onClick={() => { stopAnimation(); setCamera(null); onReset(); }}>Вся область</button></div>
  </div>;
 };
