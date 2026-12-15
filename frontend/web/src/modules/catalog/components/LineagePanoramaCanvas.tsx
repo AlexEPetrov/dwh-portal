@@ -354,7 +354,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 if (collapsed.has(d.id)) {
                     box(d, hot ? '#e5eef9' : '#edf3f9', d === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot);
                 }
-                label(`${d.label} · ${search?.districts.has(d.id) ? `${search.districts.get(d.id)} найдено` : `${d.count} об.`}`, project({ x: d.x, y: d.y - d.h / 2 + 20 }), hot ? 0 : 2, Math.min(300, d.w * cam.scale - 6), a, hot);
+                label(`${d.label} · ${search?.districts.has(d.id) ? `${search.districts.get(d.id)} найдено` : `${d.count} об.`}`, project({ x: d.x, y: d.y - d.h / 2 + 20 }), hot ? 0 : 2, Math.min(300, d.w * cam.scale - 6), a, hot, true);
                 if (collapsed.has(d.id))
                     for (const t of d.territories) {
                         if (!visible(t))
@@ -376,7 +376,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const maxWidth = Math.min(260, t.w * cam.scale - 4);
                 const typedHeader = header && (fitOverview || header.node.id === selected || (model.incident.get(selected ?? '') ?? []).some(flow => flow.from === header || flow.to === header));
                 if (typedHeader && inView(position, 0) && maxWidth >= 28) labelledHeaders.add(header.node.id);
-                label(`${typedHeader ? `${ruAssetLabel(header.node.asset_type)} · ` : ''}${t.label}${search?.territories.has(t.id) ? ` · ${search.territories.get(t.id)}` : ''}`, position, typedHeader ? -1 : hot ? 1 : 3, maxWidth, a, Boolean(typedHeader || hot));
+                label(`${typedHeader ? `${ruAssetLabel(header.node.asset_type)} · ` : ''}${t.label}${search?.territories.has(t.id) ? ` · ${search.territories.get(t.id)}` : ''}`, position, typedHeader ? -1 : hot ? 1 : 3, maxWidth, a, Boolean(typedHeader || hot), true);
                 if (!expandedT.has(t.id))
                     for (const r of t.regions) {
                         if (visible(r))
@@ -391,7 +391,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const separateGroups = territory && territory.regions.length > 1;
                 if (separateGroups) box(r, hot ? '#dce9f8' : '#edf3f9', null, a * .65, false, r.type);
                 if (r.nodes.length > 1 || ['TABLE', 'VIEW', 'MATERIALIZED_VIEW'].includes(r.type))
-                    label(`${r.nodes.length} · ${ruCountedType(r.type, r.nodes.length)}`, project({ x: r.x, y: r.y - r.h / 2 }), hot ? 2 : 4, Math.min(240, r.w * cam.scale), a, hot);
+                    label(`${r.nodes.length} · ${ruCountedType(r.type, r.nodes.length)}`, project({ x: r.x, y: r.y - r.h / 2 }), hot ? 2 : 4, Math.min(240, r.w * cam.scale), a, hot, true);
             }
             // Context follows the visible hierarchy; selected links bypass aggregation.
             type Endpoint = Point & {
@@ -570,8 +570,6 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                     grid.set(k, list);
                 }
                 ctx.globalAlpha = l.alpha;
-                ctx.fillStyle = ink('#edf3f9');
-                ctx.fillRect(r.l, r.t, tw, 17);
                 ctx.fillStyle = ink('#24476e');
                 ctx.textAlign = 'center';
                 let name = l.name;
