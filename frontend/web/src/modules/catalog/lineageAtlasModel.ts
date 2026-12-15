@@ -1,7 +1,7 @@
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
 import { flowEndpoints } from './components/lineageFlow';
 import { relationSchemaId } from './lineageExport';
-import { buildPanoramaModel, flowRanks, type PanoramaModel, type Region, type Point, PITCH } from './lineagePanoramaModel';
+import { buildPanoramaModel, flowRanks, PITCH, type PanoramaModel, type Point, type Region } from './lineagePanoramaModel';
 export type Territory = Point & {
     id: string;
     label: string;
@@ -302,6 +302,7 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
             columns.set(rank, col);
         }
         const positions = new Map<Box, Point>();
+        const placedLanes: { boxes: Box[]; height: number }[] = [];
         const area = queue.reduce((sum, k) => { const b = byBox.get(k)!; return sum + (b.w + 80) * (b.h + 80); }, 0);
         const targetHeight = Math.max(600, Math.sqrt(area) * .85);
         let x = 0, h = 0;
@@ -328,21 +329,30 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
                     positions.set(b, { x: x + w / 2, y: y + b.h / 2 });
                     y += b.h + 80;
                 }
+                placedLanes.push({ boxes: lane, height: y - 80 });
                 h = Math.max(h, y - 80);
                 x += w + 80;
             }
             x += 100;
         }
-        // Centre the short lanes (each x coordinate identifies a lane).
-        const laneHeights = new Map<number, number>();
-        for (const [b, p] of positions)
-            laneHeights.set(p.x, Math.max(laneHeights.get(p.x) ?? 0, p.y + b.h / 2));
-        for (const p of positions.values())
-            p.y += (h - laneHeights.get(p.x)!) / 2;
-        components.push({ w: x - 180, h, key: id, count: queue.length, move: (dx, dy) => { for (const [b, p] of positions) {
-                b.x = p.x + dx;
-                b.y = p.y + dy;
-            } } });
+        // Reuse existing component height; do not grow the world or shrink cards to make space.
+        const sparse = queue.length >= 3 && queue.length <= 16;
+        for (const [index, { boxes: lane, height }] of placedLanes.entries()) {
+            const slack = h - height;
+            const gaps = lane.length - 1;
+            const extraGap = sparse && gaps > 0 && gaps <= 3 ? Math.min(80, slack * .6 / gaps) : 0;
+            const stagger = sparse && gaps === 0 ? Math.min(100, slack * .22) * (index % 2 ? 1 : -1) : 0;
+            const top = (slack - extraGap * gaps) / 2 + stagger;
+            lane.forEach((box, row) => { positions.get(box)!.y += top + row * extraGap; });
+        }
+        components.push({
+            w: x - 180, h, key: id, count: queue.length, move: (dx, dy) => {
+                for (const [b, p] of positions) {
+                    b.x = p.x + dx;
+                    b.y = p.y + dy;
+                }
+            }
+        });
     }
     components.sort((a, b) => b.count - a.count || b.w * b.h - a.w * a.h || cmp(a.key, b.key));
     const world = pack(components, 100);
@@ -392,11 +402,48 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
         d.h *= vertical;
     }
     world.height *= vertical;
-    return { ...model, ...world,
+    return {
+        ...model, ...world,
         regions: model.regions.filter(r => !headerRegions.has(r.id)),
         aggregate: model.aggregate.filter(f => !headerRegions.has(f.from.id) && !headerRegions.has(f.to.id)),
-        districts, districtByTerritory, territories: [...territories.values()], territoryByNode, territoryFlows: [...flows.values()] };
+        districts, districtByTerritory, territories: [...territories.values()], territoryByNode, territoryFlows: [...flows.values()]
+    };
 };
+/** Local flow context over the existing layout. Membership alone is not a dependency. */
+export const atlasChainContext = (model: AtlasModel, id: string) => {
+    const point = model.points.get(id);
+    if (!point) return null;
+    const home = model.territoryByNode.get(id);
+    const group = home?.assetId === id ? home : undefined;
+    const points = new Set([id]);
+    const territories = new Set<Territory>(home ? [home] : []);
+    for (const flow of model.incident.get(id) ?? []) {
+        points.add(flow.from.node.id);
+        points.add(flow.to.node.id);
+    }
+    for (const pointId of points) {
+        const territory = model.territoryByNode.get(pointId);
+        if (territory) territories.add(territory);
+    }
+    if (group) {
+        for (const flow of model.territoryFlows) {
+            if (flow.from === group) territories.add(flow.to);
+            if (flow.to === group) territories.add(flow.from);
+        }
+    }
+    const districts = new Set<District>();
+    for (const territory of territories) {
+        const district = model.districtByTerritory.get(territory.id);
+        if (district) districts.add(district);
+    }
+    const boxes = group ? [...territories] : [...points].map(pointId => ({ ...model.points.get(pointId)!, w: 160, h: 110 }));
+    const left = Math.min(...boxes.map(box => box.x - box.w / 2));
+    const right = Math.max(...boxes.map(box => box.x + box.w / 2));
+    const top = Math.min(...boxes.map(box => box.y - box.h / 2));
+    const bottom = Math.max(...boxes.map(box => box.y + box.h / 2));
+    return { group, points, territories, districts, bounds: { x: (left + right) / 2, y: (top + bottom) / 2, w: right - left, h: bottom - top } };
+};
+
 /** Focus a territory and its direct neighbours without relaying out the world. */
 export const atlasFocusBounds = (model: AtlasModel, id: string, highlightedEdges?: ReadonlySet<string>) => {
     const t = model.territoryByNode.get(id);

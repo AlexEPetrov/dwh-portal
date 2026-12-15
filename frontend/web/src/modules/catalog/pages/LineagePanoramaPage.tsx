@@ -1,17 +1,21 @@
-import { Alert, Spin } from 'antd';
+import { useOptionalThemeMode } from '@asset-management/app-shell/theme';
+import { createAppTheme } from '@asset-management/ui-kit/theme';
+import { Alert, ConfigProvider, Spin } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import LineagePanoramaCanvas from '../components/LineagePanoramaCanvas';
 import LineageInspector from '../components/LineageInspector';
+import LineagePanoramaCanvas from '../components/LineagePanoramaCanvas';
 import LineageViewSwitch, { atlasHref, explorerHref } from '../components/LineageViewSwitch';
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
-import { nodeDescription } from '../lineageExport';
 import { assetContext, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
-import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
+import { nodeDescription } from '../lineageExport';
 import { scopePanorama } from '../lineagePanoramaModel';
+import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
 import { ruCardType as ruAssetLabel } from '../ruLabels';
+const DARK_THEME = createAppTheme('dark');
 /** Overview and old panorama routes are two entry points into the same world. */
 const LineagePanoramaPage = () => {
+    const dark = useOptionalThemeMode()?.resolvedMode === 'dark';
     const { assetId } = useParams<{
         assetId: string;
     }>();
@@ -39,7 +43,7 @@ const LineagePanoramaPage = () => {
     const [letter, setLetter] = useState('all');
     const [compactIds, setCompactIds] = useState<ReadonlySet<string> | null>(null);
     const [page, setPage] = useState(0);
-    const [inspectorOpen, setInspectorOpen] = useState(true);
+    const [inspectorOpen, setInspectorOpen] = useState(false);
     const allNodes = catalog?.nodes ?? [];
     const categories = useMemo(() => {
         const counts = new Map<string, number>();
@@ -61,6 +65,11 @@ const LineagePanoramaPage = () => {
     const fullSearch=useMemo(()=>fullModel&&searching?atlasSearch(fullModel,matchIds):undefined,[fullModel,searching,matchIds]);
     const compactGraph=useMemo(()=>graph&&fullModel&&compactIds?atlasSearchScope(fullModel,atlasSearch(fullModel,compactIds),graph.nodes,graph.edges):null,[graph,fullModel,compactIds]);
     const model=useMemo(()=>compactGraph?buildAtlasModel(compactGraph.nodes,compactGraph.edges):fullModel,[compactGraph,fullModel]);
+    const selectedId = active && model?.points.has(active.id) ? active.id : undefined;
+    const chainMode = Boolean(selectedId && !compactIds);
+    const cameraFocus = useMemo(() => chainMode && selectedId
+        ? { id: selectedId, revision: focus?.id === selectedId ? focus.revision : 0 }
+        : focus, [chainMode, selectedId, focus]);
     const mapSearch=useMemo(()=>model&&searching?atlasSearch(model,matchIds):undefined,[model,searching,matchIds]);
     const focusMatches=()=>{setCompactIds(new Set(fullSearch?.matches??[]));setSearchOpen(false);setFocus(null);};
     const clearSearch=()=>{setSearch('');setFilter('all');setKind('all');setLetter('all');setPage(0);setCompactIds(null);setSearchOpen(false);};
@@ -80,7 +89,7 @@ const LineagePanoramaPage = () => {
         updated.set('focus', resolved?.id ?? id);
         if (updated.toString() !== params.toString())
             setParams(updated);
-        setInspectorOpen(true);
+        if (updated.toString() !== params.toString()) setInspectorOpen(false);
         if (reveal || nextContext !== context)
             setFocus(old => ({ id: resolved?.id ?? id, revision: (old?.revision ?? 0) + 1 }));
         else
@@ -103,27 +112,47 @@ const LineagePanoramaPage = () => {
     const targets = payload?.unresolved_targets ?? [];
     const showInspector=Boolean(active&&inspectorOpen&&model?.points.has(active.id));
     const visiblePage = Math.min(page, Math.max(0, Math.ceil(results.length / 40) - 1));
-    return <main className="lm-page lp-page la-page">
+    const content = <main className="lm-page lp-page la-page" data-atlas-theme={dark ? 'dark' : undefined}>
     <header className="lm-header la-header"><div><div className="lm-kicker">ПРОИСХОЖДЕНИЕ ДАННЫХ</div><h1>Атлас данных</h1></div><LineageViewSwitch view="atlas" assetId={active?.id} context={context}/></header>
     {raw.isPending || schema.isPending ? <div className="lm-state"><Spin /></div> : raw.isError || schema.isError ? <Alert type="error" showIcon message="Не удалось загрузить атлас" description={raw.error?.message ?? schema.error?.message}/> : !model || !graph ? <Alert type="info" showIcon message="Нет данных каталога"/> : <>
       <div className="lm-toolbar la-toolbar">
         <div className="lm-switch" role="group" aria-label="Контекст атласа"><button aria-pressed={context === 'schema'} onClick={() => switchContext('schema')}>От схем</button><button aria-pressed={context === 'sources'} onClick={() => switchContext('sources')}>От источников данных</button></div>
-        <div className="la-breadcrumb"><button onClick={reset}>Вся область</button>{territory && <><span>/</span><button onClick={() => select(territory.assetId, true)}>{territory.label}</button></>}{active && active.id !== territory?.assetId && <><span>/</span><span title={active.qualified_name}>{active.display_name}</span></>}</div>
+        <div className="la-breadcrumb"><button onClick={reset}>Вся карта</button>{territory && <><span>/</span><button onClick={() => select(territory.assetId, true)}>{territory.label}</button></>}{active && active.id !== territory?.assetId && <><span>/</span><span title={active.qualified_name}>{active.display_name}</span></>}</div>
         <div className="la-search"><div className="la-search-top"><input aria-label="Поиск по каталогу" placeholder="Поиск по Атласу…" value={search} onFocus={()=>setSearchOpen(true)} onChange={e=>{setSearch(e.target.value);setLetter('all');setPage(0);setSearchOpen(true);}} onKeyDown={e=>{if(e.key==='Escape')setSearchOpen(false);if(e.key==='Enter'&&results[visiblePage*40])select(results[visiblePage*40].id,true);}}/><button aria-label="Очистить поиск" onClick={clearSearch}>×</button><button className="lm-button" aria-label="Результаты поиска" aria-expanded={searchOpen} onClick={()=>setSearchOpen(v=>!v)}>▾</button></div>
         {searchOpen&&<div className="la-search-popover"><div className="la-search-filters"><select aria-label="Тип объекта" value={filter} onChange={e=>{setFilter(e.target.value);setLetter('all');setPage(0);}}><option value="all">Все типы · {allNodes.length}</option>{categories.map(([type,count])=><option key={type} value={type}>{ruAssetLabel(type)} · {count}</option>)}</select><select aria-label="Категория" value={kind} onChange={e=>{setKind(e.target.value);setLetter('all');setPage(0);}}><option value="all">Все категории</option>{kinds.map(k=><option key={k} value={k}>{k}</option>)}</select>{(baseResults.length>40||letter!=='all')&&<select aria-label="Первая буква" value={letter} onChange={e=>{setLetter(e.target.value);setPage(0);}}><option value="all">Все буквы</option>{letters.map(([l,count])=><option key={l} value={l}>{l} · {count}</option>)}</select>}</div>
         <button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Показать найденное на отдельной карте</button><div className="lm-object-results">{results.slice(visiblePage*40,(visiblePage+1)*40).map(n=><button key={n.id} onClick={()=>select(n.id,true)}><b>{n.display_name}</b><small>{ruAssetLabel(n.asset_type)} · {n.qualified_name}</small></button>)}{!results.length&&<p>Ничего не найдено</p>}</div><div className="lm-pagination"><button disabled={!visiblePage} onClick={()=>setPage(visiblePage-1)}>←</button><span>{results.length} найдено · {visiblePage+1}/{Math.max(1,Math.ceil(results.length/40))}</span><button disabled={(visiblePage+1)*40>=results.length} onClick={()=>setPage(visiblePage+1)}>→</button></div></div>}</div>
       </div>
-      <div className="la-summary"><div className="lm-inline-metrics"><b>{model.districts.length||model.territories.length}</b> {model.districts.length?'областей':'территорий'} <b>{model.points.size}</b> объектов <b>{model.flows.length}</b> зависимостей</div><span>Колесо — детализация · перетаскивание — сдвиг · двойной щелчок — приблизить</span></div>
-      <div className="la-search-status" role="status">{searching?<><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></>:<span>Поиск выделяет объекты и их непосредственные связи на карте.</span>}</div>
+      <div className="la-summary"><div className="lm-inline-metrics"><b>{model.districts.length||model.territories.length}</b> {model.districts.length?'областей':'территорий'} <b>{model.points.size}</b> объектов <b>{model.flows.length}</b> зависимостей</div><span>Колесо — масштаб · Shift + перетаскивание — поворот · правая или средняя кнопка — сдвиг</span></div>
+      {(searching || !chainMode) && <div className="la-search-status" role="status">{searching?<><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></>:<span>Выберите объект на карте или в поиске, чтобы увидеть его цепочку.</span>}</div>}
       {targets.length > 0 && <UnresolvedTargetsAlert targets={targets}/>}
       {requested && !active && <Alert type="warning" showIcon message="Выбранный объект отсутствует в текущем каталоге"/>}
       <div className={`lm-workspace la-workspace${showInspector ? ' has-inspector' : ''}`}>
-        <section className="lm-map-panel"><LineagePanoramaCanvas key={`${context}:${compactIds?'compact':'full'}`} model={model} selected={model.points.has(active?.id??'')?active?.id:undefined} focus={focus} onSelect={select} onReset={reset} cameraKey={`${context}:${compactIds?'compact':'full'}`} highlightedEdges={highlightedEdges} search={mapSearch}/></section>
+        <section className="lm-map-panel">
+          <LineagePanoramaCanvas key={`${context}:${compactIds?'compact':'full'}`} model={model} selected={selectedId} focus={cameraFocus} onSelect={select} onReset={reset} cameraKey={`${context}:${compactIds?'compact':'full'}`} highlightedEdges={chainMode ? undefined : highlightedEdges} search={mapSearch} chainMode={chainMode} dark={dark}/>
+          {active && selectedId && (
+            <aside className="la-chain-card" aria-label={chainMode ? 'Объект и связи' : 'Выбранный объект'}>
+              <div className="la-chain-actions">
+                {chainMode && <button type="button" className="lm-button" onClick={reset}>Вся карта</button>}
+                <button type="button" className="lm-button" onClick={() => setInspectorOpen(open => !open)} aria-expanded={showInspector}>Свойства</button>
+                <Link className="lm-button" to={explorerHref(selectedId, context)}>В Проводник</Link>
+              </div>
+              <span className="lm-kicker">{chainMode ? 'ОБЪЕКТ И СВЯЗИ' : 'ВЫБРАННЫЙ ОБЪЕКТ'}</span>
+              <strong title={active.qualified_name}>{active.display_name}</strong>
+              <span>{ruAssetLabel(active.asset_type)}{territory?.assetId === active.id ? ` · ${territory.count} об.` : ''}</span>
+              {chainMode && (active.asset_type === 'SCHEMA' && territory?.assetId === active.id ? (
+                <>
+                  <span>{territory.internal} внутри схемы · {territoryLinks.reduce((sum, flow) => sum + flow.count, 0)} между схемами</span>
+                  <div className="la-chain-key"><span>→ Связи внутри схемы</span><span>→ Межсхемные потоки</span></div>
+                </>
+              ) : <div className="la-chain-key"><span>→ Связи объекта</span><span>→ Фоновые потоки по группам</span></div>)}
+            </aside>
+          )}
+        </section>
         {active && showInspector && <aside className="lm-inspector la-inspector"><div className="la-inspector-head"><div className="lm-kicker">ВЫБРАННЫЙ ОБЪЕКТ</div><button aria-label="Закрыть инспектор" onClick={() => setInspectorOpen(false)}>×</button></div><h2>{active.display_name}</h2><p>{ruAssetLabel(active.asset_type)}</p>{territory && active.id === territory.assetId && <p>{territory.count} объектов · {territory.internal} внутренних зависимостей</p>}<div className="la-inspector-actions"><button className="lm-button" onClick={() => select(active.id, true)}>Приблизить</button><Link className="lm-button" to={explorerHref(active.id, context)}>Открыть в Проводнике ↗</Link></div>{territoryLinks.length > 0 && <section className="lm-link-list"><h3>Потоки территории</h3>{territoryLinks.slice(0, 20).map(f => <button key={JSON.stringify([f.from.id, f.to.id])} onClick={() => select((f.from === territory ? f.to : f.from).assetId, true)}><span>{f.from === territory ? '→' : '←'} {(f.from === territory ? f.to : f.from).label}</span><b>{f.count}</b></button>)}{territoryLinks.length > 20 && <p>Показано 20 из {territoryLinks.length}; остальные доступны на карте.</p>}</section>}<LineageInspector nodes={graph.nodes} edges={selectedEdges} assetId={active.id} focused description={nodeDescription(active)} showCard={false} showAtlas={false} showConnections={active.asset_type !== 'SCHEMA'} onFocusNode={id => select(id, true)}/></aside>}
-        {active && !inspectorOpen && model.points.has(active.id) && <button className="lm-button la-show-inspector" onClick={() => setInspectorOpen(true)}>Свойства объекта</button>}
       </div>
       <footer className="lm-footer"><span>Территории — принадлежность объектов. Стрелки — зависимости данных. При увеличении раскрываются области, объекты и точные связи.</span></footer>
     </>}
   </main>;
+    return <ConfigProvider theme={dark ? DARK_THEME : undefined}>{content}</ConfigProvider>;
 };
 export default LineagePanoramaPage;

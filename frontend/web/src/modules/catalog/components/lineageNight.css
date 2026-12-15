@@ -1,0 +1,71 @@
+/* Night-only overrides for Steel's light surfaces and the shared inspector. */
+#lineage-root[data-lineage-theme='dark'],
+#lineage-root .la-page[data-atlas-theme='dark'] {
+  --surface: #19283d;
+  --canvas: #122034;
+  --ink: #e1edfa;
+  --muted: #afc2db;
+  --line: #415976;
+  --accent: #9acbff;
+  --selected: #263e5b;
+  color-scheme: dark;
+}
+
+#lineage-root[data-lineage-theme='dark'] :is(.lineage-export-explorer__bar, .lineage-export-tree--embedded, .lineage-export-tree-page, .lineage-export-inspector, .modern-graph-head, .sg-tools, .sg-node, .sg-expand, .sg-footer, .lineage-view-switch, .ant-input, .ant-input-affix-wrapper, .ant-btn-default),
+#lineage-root[data-lineage-theme='dark'] .lineage-inspector,
+#lineage-root .la-page[data-atlas-theme='dark'] :is(.lineage-inspector, .ant-btn-default) {
+  background: var(--surface) !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
+
+#lineage-root[data-lineage-theme='dark'] :is(.lineage-export-explorer, .lineage-export-body, .lineage-export-graph, .lineage-map-pane, .sg) {
+  background-color: var(--canvas) !important;
+  color: var(--ink) !important;
+}
+
+#lineage-root[data-lineage-theme='dark'] .sg-viewport {
+  background: radial-gradient(#405574 .7px, transparent .7px) 0 0 / 24px 24px;
+}
+
+#lineage-root[data-lineage-theme='dark'] :is(.sg-node:hover, .sg-node.selected, .sg-expand:hover, .sg-expand[aria-pressed='true'], .sg-toolgroup button:hover, .sg-toolgroup button[aria-pressed='true'], .lineage-view-switch > [aria-current='page'], .lineage-view-switch > a:hover),
+#lineage-root[data-lineage-theme='dark'] .lineage-inspector__connections li,
+#lineage-root .la-page[data-atlas-theme='dark'] .lineage-inspector__connections li {
+  background: var(--selected) !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
+
+#lineage-root[data-lineage-theme='dark'] .sg-node.selected {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--selected);
+}
+
+#lineage-root[data-lineage-theme='dark'] :is(.sg-column header, .sg-empty, .sg-footer) { border-color: var(--line); }
+#lineage-root[data-lineage-theme='dark'] :is(.sg-type, .sg-schema, .modern-eyebrow, .modern-separator) { color: var(--muted) !important; }
+#lineage-root[data-lineage-theme='dark'] :is(.ant-input::placeholder, .ant-tree-switcher) { color: var(--muted) !important; }
+#lineage-root[data-lineage-theme='dark'] .lineage-export-tree-scroll .ant-tree-node-content-wrapper:has(.lineage-export-tree__row) {
+  background: #1e3048;
+  color: var(--ink);
+}
+#lineage-root[data-lineage-theme='dark'] .lineage-export-tree-scroll .ant-tree-node-content-wrapper:hover,
+#lineage-root[data-lineage-theme='dark'] .ant-tree .ant-tree-node-selected {
+  background: var(--selected) !important;
+  color: var(--accent) !important;
+}
+#lineage-root[data-lineage-theme='dark'] .lineage-export-tree__open {
+  background: var(--canvas) !important;
+  border-color: var(--line) !important;
+  color: var(--accent) !important;
+}
+#lineage-root[data-lineage-theme='dark'] .lineage-export-tree__open:hover { background: var(--selected) !important; }
+#lineage-root[data-lineage-theme='dark'] .ant-btn-primary { color: var(--canvas) !important; }
+#lineage-root[data-lineage-theme='dark'] :is(.lineage-view-switch > a, .lineage-view-switch > span, .lineage-export-tree__open) { color: var(--accent); }
+#lineage-root[data-lineage-theme='dark'] .sg-wire { stroke: #7898ba; }
+#lineage-root[data-lineage-theme='dark'] .sg-wire.active { stroke: #9acbff; }
+#lineage-root[data-lineage-theme='dark'] .sg-wires marker path { fill: #9acbff; }
+
+#lineage-root[data-lineage-theme='dark'] .lineage-inspector__properties dt,
+#lineage-root .la-page[data-atlas-theme='dark'] .lineage-inspector__properties dt { color: var(--muted) !important; }
+#lineage-root[data-lineage-theme='dark'] .lineage-inspector__neighbour,
+#lineage-root .la-page[data-atlas-theme='dark'] .lineage-inspector__neighbour { color: var(--accent); }
