@@ -67,9 +67,6 @@ const LineagePanoramaPage = () => {
     const model=useMemo(()=>compactGraph?buildAtlasModel(compactGraph.nodes,compactGraph.edges):fullModel,[compactGraph,fullModel]);
     const selectedId = active && model?.points.has(active.id) ? active.id : undefined;
     const chainMode = Boolean(selectedId && !compactIds);
-    const cameraFocus = useMemo(() => chainMode && selectedId
-        ? { id: selectedId, revision: focus?.id === selectedId ? focus.revision : 0 }
-        : focus, [chainMode, selectedId, focus]);
     const mapSearch=useMemo(()=>model&&searching?atlasSearch(model,matchIds):undefined,[model,searching,matchIds]);
     const focusMatches=()=>{setCompactIds(new Set(fullSearch?.matches??[]));setSearchOpen(false);setFocus(null);};
     const clearSearch=()=>{setSearch('');setFilter('all');setKind('all');setLetter('all');setPage(0);setCompactIds(null);setSearchOpen(false);};
@@ -113,7 +110,7 @@ const LineagePanoramaPage = () => {
     const showInspector=Boolean(active&&inspectorOpen&&model?.points.has(active.id));
     const visiblePage = Math.min(page, Math.max(0, Math.ceil(results.length / 40) - 1));
     const content = <main className="lm-page lp-page la-page" data-atlas-theme={dark ? 'dark' : undefined}>
-    <header className="lm-header la-header"><div><div className="lm-kicker">ПРОИСХОЖДЕНИЕ ДАННЫХ</div><h1>Атлас данных</h1></div><LineageViewSwitch view="atlas" assetId={active?.id} context={context}/></header>
+    <header className="lineage-export-explorer__bar lineage-screen-header"><div className="modern-brand"><span className="modern-mark" aria-hidden /><strong>Происхождение данных</strong><span className="modern-separator">/</span><h1>Атлас данных</h1></div><LineageViewSwitch view="atlas" assetId={active?.id} context={context}/></header>
     {raw.isPending || schema.isPending ? <div className="lm-state"><Spin /></div> : raw.isError || schema.isError ? <Alert type="error" showIcon message="Не удалось загрузить атлас" description={raw.error?.message ?? schema.error?.message}/> : !model || !graph ? <Alert type="info" showIcon message="Нет данных каталога"/> : <>
       <div className="lm-toolbar la-toolbar">
         <div className="lm-switch" role="group" aria-label="Контекст атласа"><button aria-pressed={context === 'schema'} onClick={() => switchContext('schema')}>От схем</button><button aria-pressed={context === 'sources'} onClick={() => switchContext('sources')}>От источников данных</button></div>
@@ -128,7 +125,7 @@ const LineagePanoramaPage = () => {
       {requested && !active && <Alert type="warning" showIcon message="Выбранный объект отсутствует в текущем каталоге"/>}
       <div className={`lm-workspace la-workspace${showInspector ? ' has-inspector' : ''}`}>
         <section className="lm-map-panel">
-          <LineagePanoramaCanvas key={`${context}:${compactIds?'compact':'full'}`} model={model} selected={selectedId} focus={cameraFocus} onSelect={select} onReset={reset} cameraKey={`${context}:${compactIds?'compact':'full'}`} highlightedEdges={chainMode ? undefined : highlightedEdges} search={mapSearch} chainMode={chainMode} dark={dark}/>
+          <LineagePanoramaCanvas key={`${context}:${compactIds?'compact':'full'}`} model={model} selected={selectedId} focus={focus} onSelect={select} onReset={reset} cameraKey={`${context}:${compactIds?'compact':'full'}`} highlightedEdges={chainMode ? undefined : highlightedEdges} search={mapSearch} chainMode={chainMode} dark={dark}/>
           {active && selectedId && (
             <aside className="la-chain-card" aria-label={chainMode ? 'Объект и связи' : 'Выбранный объект'}>
               <div className="la-chain-actions">

@@ -433,6 +433,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const v = project(p);
                 if (!inView(v, 10))
                     return;
+                const linked = focusedPoints.has(p);
                 const hot = p.node.id === selected || p === hoveredPoint || Boolean(search?.matches.has(p.node.id));
                 const territory = model.territoryByNode.get(p.node.id);
                 const radius = markerRadius, a = hot || focusedPoints.has(p) ? 1 : alpha('point', p.node.id) * (chain && territory && !chain.territories.has(territory) ? .3 : 1);
@@ -453,8 +454,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 }
                 ctx.globalAlpha = 1;
                 drawn.push({ point: p, x: v.x, y: v.y, r: Math.max(6, radius + 3) });
-                if (hot || level === 'labels' || p.region?.nodes.length === 1)
-                    label(atlasPointLabel(p.node), { x: v.x, y: v.y + radius + 7 }, hot ? 0 : 5, 260, a, hot, true);
+                if (hot || linked || level === 'labels' || p.region?.nodes.length === 1)
+                    label(atlasPointLabel(p.node), { x: v.x, y: v.y + radius + 7 }, hot ? -2 : linked ? -1 : 5, 260, a, hot || linked, true);
             };
             for (const id of visiblePoints) {
                 const point = model.points.get(id)!;

@@ -3,18 +3,18 @@ import { getAssetLineage } from '@shared/api/generated';
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { assetContext, catalogWithSchemas, resolveAtlasAsset } from '../lineageAtlasModel';
 import {
   businessLineageExport,
   downloadLineageExport,
   mergeLineageGraphs,
   nodeDescription,
 } from '../lineageExport';
-import { assetContext, catalogWithSchemas, resolveAtlasAsset } from '../lineageAtlasModel';
-import LineageViewSwitch, { atlasHref } from './LineageViewSwitch';
 import { LineageSnapshotContext, type LineageExportPayload } from '../lineageSnapshot';
 import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
 import LineageInspector from './LineageInspector';
 import LineageSchemaTree from './LineageSchemaTree';
+import LineageViewSwitch, { atlasHref } from './LineageViewSwitch';
 import SteelLineageGraph from './SteelLineageGraph';
 import UnresolvedTargetsAlert from './UnresolvedTargetsAlert';
 import './lineageExplorer.css';
@@ -103,12 +103,12 @@ const LineageExplorer = () => {
 
   return (
     <div className="lineage-export-explorer">
-      <header className="lineage-export-explorer__bar">
+      <header className="lineage-export-explorer__bar lineage-screen-header">
         <div className="modern-brand">
           <span className="modern-mark" aria-hidden />
           <strong>Происхождение данных</strong>
           <span className="modern-separator">/</span>
-          <span>Проводник</span>
+          <h1>Проводник</h1>
         </div>
         <div className="sg-route-actions">
           {!exportSnapshot ? (

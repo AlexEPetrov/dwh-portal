@@ -10,7 +10,7 @@ const MENU_LABEL_REFRESH_EVENT = 'atrm:menu-label-refresh';
  * Rendering mechanics live in app-shell; this file only describes this app.
  */
 export const applicationLayout = {
-  title: 'DWH Portal',
+  title: 'DWH Портал',
   subtitle: 'Каталог объектов DWH, хранение, lineage и структурные изменения.',
   headerCenter: <HeaderNavigation />,
   expandSidebarLabel: 'Развернуть меню',
