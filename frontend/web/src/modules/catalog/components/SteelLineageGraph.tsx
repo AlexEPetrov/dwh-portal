@@ -27,10 +27,30 @@ const MODES: Array<[Mode, string]> = [
  * Column graph of direct data dependencies around one object:
  * sources on the left, the selected object in the middle, consumers on the right.
  */
-const DEFAULT_DEPTH = 3;
+const DEPTH_OPTIONS = [1, 2, 3, 4, 5] as const;
+type LineageDepth = (typeof DEPTH_OPTIONS)[number];
+const DEFAULT_DEPTH: LineageDepth = 4;
+const DEPTH_STORAGE_KEY = 'dwh-portal.lineage.depth';
+
+const readDepthPreference = (): LineageDepth => {
+  try {
+    const saved = window.localStorage.getItem(DEPTH_STORAGE_KEY);
+    return DEPTH_OPTIONS.find(value => String(value) === saved) ?? DEFAULT_DEPTH;
+  } catch {
+    return DEFAULT_DEPTH;
+  }
+};
 
 const SteelLineageGraph = ({ nodes, edges, selectedAssetId, onFocusNode, onWideChange }: Props) => {
-  const [depth, setDepth] = useState(DEFAULT_DEPTH);
+  const [depth, setDepth] = useState(readDepthPreference);
+  const chooseDepth = (value: LineageDepth) => {
+    setDepth(value);
+    try {
+      window.localStorage.setItem(DEPTH_STORAGE_KEY, String(value));
+    } catch {
+      // The current selection remains usable if browser storage is unavailable.
+    }
+  };
   const [mode, setMode] = useState<Mode>('both');
   const [wide, setWide] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
@@ -43,7 +63,6 @@ const SteelLineageGraph = ({ nodes, edges, selectedAssetId, onFocusNode, onWideC
   }, [wide, onWideChange]);
 
   useEffect(() => {
-    setDepth(DEFAULT_DEPTH);
     setMode('both');
   }, [selectedAssetId]);
 
@@ -173,8 +192,8 @@ const SteelLineageGraph = ({ nodes, edges, selectedAssetId, onFocusNode, onWideC
       <div className="sg-tools">
         <div className="sg-toolgroup">
           <span>Глубина</span>
-          {[1, 2, 3, 4].map((value) => (
-            <button key={value} type="button" aria-pressed={depth === value} onClick={() => setDepth(value)}>
+          {DEPTH_OPTIONS.map((value) => (
+            <button key={value} type="button" aria-pressed={depth === value} onClick={() => chooseDepth(value)}>
               {value}
             </button>
           ))}

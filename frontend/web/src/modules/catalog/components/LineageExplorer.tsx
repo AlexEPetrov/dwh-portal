@@ -104,10 +104,9 @@ const LineageExplorer = () => {
   return (
     <div className="lineage-export-explorer">
       <header className="lineage-export-explorer__bar lineage-screen-header">
-        <div className="modern-brand">
-          <span className="modern-mark" aria-hidden />
+        <div className="lineage-screen-brand">
           <strong>Происхождение данных</strong>
-          <span className="modern-separator">/</span>
+          <span aria-hidden="true">/</span>
           <h1>Проводник</h1>
         </div>
         <div className="sg-route-actions">

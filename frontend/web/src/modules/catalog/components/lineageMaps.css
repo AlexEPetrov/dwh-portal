@@ -85,8 +85,9 @@
 .la-search-popover input,.la-search-popover select { font:inherit; padding:7px; border:1px solid #c7d7e8; border-radius:4px; color:#19314d; background:#fff; }
 .la-search-popover .lm-object-results { max-height:min(45vh,340px); }
 .la-summary { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; color:#516b86; font-size:11px; }
-.lineage-screen-header .modern-brand { min-width:0; white-space:nowrap; overflow:hidden; }
-.lineage-screen-header h1 { min-width:0; margin:0; font:inherit; font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+.lineage-screen-header .lineage-screen-brand { display:flex; align-items:center; gap:9px; min-width:0; white-space:nowrap; overflow:hidden; font:400 13px/20px var(--font, system-ui); color:inherit; }
+.lineage-screen-header .lineage-screen-brand strong { font-weight:600; }
+.lineage-screen-header .lineage-screen-brand h1 { min-width:0; margin:0; font:inherit; letter-spacing:normal; color:inherit; overflow:hidden; text-overflow:ellipsis; }
 .la-page > .lineage-screen-header { margin:-12px -18px 0; }
 #lineage-root .la-page[data-atlas-theme='dark'] .lineage-screen-header { background:var(--lm-paper)!important; border-color:var(--lm-line)!important; color:var(--lm-ink); }
 .la-inspector-head { display:flex; align-items:center; justify-content:space-between; }

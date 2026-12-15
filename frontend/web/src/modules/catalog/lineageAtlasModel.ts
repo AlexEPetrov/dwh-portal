@@ -95,7 +95,7 @@ const pack = (items: {
 /** A single stable world: territory membership is independent of flow and zoom.
  * Layout each weakly connected component by directed ranks, then pack components.
  * No data is removed at coarse zoom. Unknown types use explicit membership. */
-export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly LineageEdge[]): AtlasModel => {
+export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly LineageEdge[], context: AtlasContext = 'sources'): AtlasModel => {
     const byId = new Map(nodes.map(n => [n.id, n]));
     const parents = new Map<string, string>();
     for (const e of edges)
@@ -183,6 +183,9 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
             t.regions = t.regions.filter(r => r !== p.region);
         }
         p.region = undefined;
+        if (p.node.asset_type === 'SCHEMA') {
+            t.count = t.regions.reduce((total, region) => total + region.nodes.filter(node => node.asset_type !== 'SCHEMA').length, 0);
+        }
     }
     const gap = 46;
     // Regions retain the reference's area and object coordinates relative to their own centre.
@@ -226,7 +229,15 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
     // or dependency edges. Use actual kind metadata, not name heuristics.
     const districts: District[] = [];
     const districtByTerritory = new Map<string, District>();
-    if (territories.size > 32) {
+    const databaseNames = new Set<string>();
+    if (context === 'schema') {
+        for (const t of territories.values()) {
+            const node = byId.get(t.assetId);
+            const database = node?.database?.trim();
+            if (node && (node.asset_type === 'SCHEMA' || relation.has(node.asset_type)) && database) databaseNames.add(database);
+        }
+    }
+    if (context === 'schema' ? databaseNames.size > 1 : territories.size > 32) {
         const groups = new Map<string, District>();
         for (const t of territories.values()) {
             const n = byId.get(t.assetId);
@@ -239,7 +250,7 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
                 key = JSON.stringify(['source', kind]);
             }
             else if (type === 'SCHEMA' || relation.has(type)) {
-                label = n?.database || 'База не указана';
+                label = (context === 'schema' ? n?.database?.trim() : n?.database) || 'База не указана';
                 key = JSON.stringify(['database', label]);
             }
             else {
@@ -252,7 +263,7 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
                 groups.set(key, d);
             }
             d.territories.push(t);
-            d.count += t.count + Number(anchorIds.has(t.assetId));
+            d.count += t.count + Number(anchorIds.has(t.assetId) || type === 'SCHEMA');
             districtByTerritory.set(t.id, d);
         }
         // Pack within each category, retaining all individual provider territories.
