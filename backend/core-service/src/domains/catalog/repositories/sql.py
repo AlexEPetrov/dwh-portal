@@ -67,14 +67,47 @@ _STORAGE_TYPE_VALUES = (
 )
 
 
+class _SqlCollectionTransaction:
+    def __init__(self, session: Session, store: SqlPortalStore) -> None:
+        self._session = session
+        self.store = store
+
+    @contextmanager
+    def stage(self) -> Iterator[None]:
+        with self._session.begin_nested():
+            self.store._defer_collection_runs = True
+            try:
+                yield
+            finally:
+                self.store._defer_collection_runs = False
+
+
 class SqlPortalStore:
     """Portal snapshot store backed by app DB schema `sol_dwh_portal` (portal_* tables)."""
 
-    def __init__(self, session_factory: Callable[[], Session] | None = None) -> None:
+    def __init__(
+        self,
+        session_factory: Callable[[], Session] | None = None,
+        *,
+        session: Session | None = None,
+    ) -> None:
         self._session_factory = session_factory or SessionProvider.create_session
+        self._bound_session = session
+        self._defer_collection_runs = False
+
+    @contextmanager
+    def collection_transaction(self) -> Iterator[_SqlCollectionTransaction]:
+        with self._session_factory() as session, session.begin():
+            store = SqlPortalStore(session=session)
+            yield _SqlCollectionTransaction(session, store)
 
     @contextmanager
     def _session(self, *, commit: bool = False) -> Iterator[Session]:
+        if self._bound_session is not None:
+            yield self._bound_session
+            if commit:
+                self._bound_session.flush()
+            return
         session = self._session_factory()
         try:
             yield session
@@ -767,6 +800,10 @@ class SqlPortalStore:
             return [self._diagnostic_from_row(row) for row in session.scalars(stmt).all()]
 
     def add_collection_run(self, run: CollectionRun) -> CollectionRun:
+        if self._defer_collection_runs:
+            # The workflow writes the returned status after releasing or rolling back the savepoint.
+            # A failed SQL operation may leave the stage session unusable until that rollback.
+            return run
         with self._session(commit=True) as session:
             row = PortalCollectionRunDbModel(
                 id=run.id,

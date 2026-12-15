@@ -14,7 +14,7 @@ Use it together with:
 - repository rules [`rules/README.md`](../../rules/README.md);
 - applicable canonical workflows under [`rules/workflows/`](../../rules/workflows/);
 - current behavioral specs under `openspec/specs/**` resolved through repository policy;
-- [`docs/design/adr/active/platform/core-service-architecture-style-guide.md`](../../docs/design/adr/active/platform/core-service-architecture-style-guide.md) when architecture/application-layer conventions are affected.
+- [`docs/adr/active/core-service/architecture-style-guide.md`](../../docs/adr/active/core-service/architecture-style-guide.md) when architecture/application-layer conventions are affected.
 
 This file is a **service-level router and operational guide**. It does not define current business/calculation semantics.
 
@@ -70,7 +70,7 @@ The strictest policy resolved by root/catalog always wins.
 
 Detailed coding/architecture conventions live in:
 
-TODO
+[`docs/adr/active/core-service/architecture-style-guide.md`](../../docs/adr/active/core-service/architecture-style-guide.md).
 
 Do not duplicate detailed style-guide rules here.
 

@@ -1,0 +1,128 @@
+import datetime
+
+import pytest
+from sqlalchemy import create_engine, event, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
+
+from application.catalog import collect_snapshots as workflow
+from domains.catalog.models import CollectionRun, CollectorStatus
+from domains.catalog.repositories.sql import SqlPortalStore
+from domains.catalog.services.collection_service import CollectionService
+from infrastructure.db.models.portal import PORTAL_SCHEMA, PortalCollectionRunDbModel
+from settings.portal import PortalSettings
+
+
+@pytest.fixture
+def portal_database(tmp_path):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'portal.db'}",
+        execution_options={"schema_translate_map": {PORTAL_SCHEMA: None}},
+    )
+
+    @event.listens_for(engine, "connect")
+    def disable_legacy_transactions(connection, _record):
+        connection.isolation_level = None
+
+    @event.listens_for(engine, "begin")
+    def begin(connection):
+        # In sqlite's legacy mode a savepoint can otherwise precede BEGIN.
+        connection.exec_driver_sql("BEGIN")
+
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE snapshot (name TEXT PRIMARY KEY)"))
+        connection.execute(text("INSERT INTO snapshot VALUES ('previous')"))
+        connection.execute(text("""
+            CREATE TABLE portal_collection_runs (
+                id TEXT PRIMARY KEY, collector_name TEXT, started_at DATETIME,
+                finished_at DATETIME, status TEXT, message TEXT, details JSON
+            )
+        """))
+    try:
+        yield sessionmaker(bind=engine)
+    finally:
+        engine.dispose()
+
+
+def _write_snapshot(store, name):
+    with store._session(commit=True) as session:
+        session.execute(text("INSERT INTO snapshot VALUES (:name)"), {"name": name})
+
+
+def _record_run(store, name, status):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return store.add_collection_run(
+        CollectionRun(collector_name=name, started_at=now, finished_at=now, status=status)
+    )
+
+
+def _published(session_factory):
+    with session_factory() as session:
+        return (
+            session.execute(text("SELECT name FROM snapshot ORDER BY name")).scalars().all(),
+            dict(
+                session.execute(
+                    select(
+                        PortalCollectionRunDbModel.collector_name, PortalCollectionRunDbModel.status
+                    )
+                ).all()
+            ),
+        )
+
+
+def test_failed_stage_rolls_back_but_airflow_and_failure_status_are_published(
+    portal_database,
+    monkeypatch,
+):
+    def collect(store, *, run_stage, **_):
+        def catalog():
+            _write_snapshot(store, "incomplete catalog")
+            try:
+                _write_snapshot(store, "previous")
+            except IntegrityError:
+                return _record_run(store, "catalog", CollectorStatus.FAILED)
+            pytest.fail("Expected duplicate snapshot to fail")
+
+        def airflow():
+            with store._session() as session:
+                assert session.execute(text("SELECT name FROM snapshot")).scalars().all() == [
+                    "previous"
+                ]
+            _write_snapshot(store, "airflow")
+            return _record_run(store, "airflow", CollectorStatus.SUCCESS)
+
+        runs = {"catalog": run_stage(catalog), "airflow": run_stage(airflow)}
+        assert _published(portal_database) == (["previous"], {})
+        return runs
+
+    monkeypatch.setattr(workflow, "run_daily_collection", collect)
+    service = CollectionService(SqlPortalStore(portal_database), PortalSettings(store="sql"))
+    result = service.run()
+    assert result.failed
+    assert _published(portal_database) == (
+        ["airflow", "previous"],
+        {"catalog": "FAILED", "airflow": "SUCCESS"},
+    )
+
+
+def test_interrupted_collection_rolls_back_released_stages_and_statuses(
+    portal_database,
+    monkeypatch,
+):
+    def collect(store, *, run_stage, **_):
+        def catalog():
+            _write_snapshot(store, "new catalog")
+            return _record_run(store, "catalog", CollectorStatus.PARTIAL)
+
+        def interrupted():
+            _write_snapshot(store, "incomplete airflow")
+            raise KeyboardInterrupt
+
+        run_stage(catalog)
+        run_stage(interrupted)
+
+    monkeypatch.setattr(workflow, "run_daily_collection", collect)
+    service = CollectionService(SqlPortalStore(portal_database), PortalSettings(store="sql"))
+    with pytest.raises(KeyboardInterrupt):
+        service.run()
+    assert _published(portal_database) == (["previous"], {})

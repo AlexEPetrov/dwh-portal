@@ -3,30 +3,27 @@ import { listAssets } from '@shared/api/generated';
 import { FilterClear, FilterToolbar, FreshnessBar, formatDateTime } from '@shared/ui/portal';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Alert,
-  Button,
-  Drawer,
-  Form,
-  Input,
-  Select,
-  Space,
-  Switch,
-  Table,
-  Tabs,
-  Tag,
-  Typography,
-  message,
+    Alert,
+    Button,
+    Drawer,
+    Form,
+    Input,
+    Select,
+    Space,
+    Switch,
+    Table,
+    Tabs,
+    Tag,
+    Typography,
+    message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useMemo, useState } from 'react';
-import {
-  loadExtractionSourceDraft,
-  type ExtractionSourceDraft,
-} from '../extractionOptions/loadDraft';
 import OptionsForm from '../extractionOptions/OptionsForm';
 import '../extractionOptions/optionsForm.css';
 import { compactPatternList, validateRegexPatternList } from '../extractionOptions/regex';
 import { extractSchemaKeyForTypeId } from '../extractionOptions/schema';
+import { useExtractionSourceEditor } from '../extractionOptions/useExtractionSourceEditor';
 
 const compactExtractOptions = (options: Record<string, unknown>): Record<string, unknown> => ({
   ...options,
@@ -36,10 +33,11 @@ const compactExtractOptions = (options: Record<string, unknown>): Record<string,
 });
 
 const ExtractionSourcesEditPage = () => {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<ExtractionSourceDraft | null>(null);
-  const [draftLoading, setDraftLoading] = useState(false);
-  const [draftError, setDraftError] = useState<string | null>(null);
+  const notifyUnsupportedSource = () => {
+    message.info('Редактор доступен только для док-источников реестра');
+  };
+  const { state: editor, open, close, setDraft } = useExtractionSourceEditor(notifyUnsupportedSource);
+  const draft = editor.status === 'ready' ? editor.draft : null;
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<'active' | 'deleted'>('active');
   const [page, setPage] = useState(1);
@@ -83,35 +81,12 @@ const ExtractionSourcesEditPage = () => {
     setPage(1);
   }, [q, status]);
 
-  const openEditor = async (row: AssetListItem) => {
+  const openEditor = (row: AssetListItem) => {
     if (row.source_provider !== 'extraction_registry') {
-      message.info('Редактор доступен только для док-источников реестра');
+      notifyUnsupportedSource();
       return;
     }
-    setSelectedId(row.id);
-    setDraftLoading(true);
-    setDraftError(null);
-    try {
-      const next = await loadExtractionSourceDraft(row.id);
-      if (next.sourceProvider !== 'extraction_registry') {
-        setSelectedId(null);
-        setDraft(null);
-        message.info('Редактор доступен только для док-источников реестра');
-        return;
-      }
-      setDraft(next);
-    } catch (error) {
-      setDraft(null);
-      setDraftError(error instanceof Error ? error.message : 'Не удалось открыть док-источник');
-    } finally {
-      setDraftLoading(false);
-    }
-  };
-
-  const closeEditor = () => {
-    setSelectedId(null);
-    setDraft(null);
-    setDraftError(null);
+    void open(row.id);
   };
 
   const patternErrors = useMemo(() => {
@@ -245,8 +220,8 @@ const ExtractionSourcesEditPage = () => {
       <Drawer
         className="extraction-source-drawer"
         width={760}
-        open={Boolean(selectedId)}
-        onClose={closeEditor}
+        open={editor.status !== 'closed'}
+        onClose={close}
         destroyOnClose
         title={draft?.name || 'Док-источник'}
         extra={
@@ -271,8 +246,8 @@ const ExtractionSourcesEditPage = () => {
           </Button>
         }
       >
-        {draftLoading ? <Typography.Text>Загрузка…</Typography.Text> : null}
-        {draftError ? <Alert type="error" showIcon message={draftError} /> : null}
+        {editor.status === 'loading' ? <Typography.Text>Загрузка…</Typography.Text> : null}
+        {editor.status === 'error' ? <Alert type="error" showIcon message={editor.message} /> : null}
         {draft ? (
           <Space direction="vertical" size={16} style={{ width: '100%', maxWidth: '100%', minWidth: 0 }}>
             <Space wrap size={8} style={{ maxWidth: '100%' }}>

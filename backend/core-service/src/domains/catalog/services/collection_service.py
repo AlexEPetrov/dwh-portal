@@ -3,10 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from application.catalog.collect_snapshots import collect_snapshots
 from domains.catalog.collectors.runner import run_daily_collection
-from domains.catalog.models import CollectorStatus
-from domains.catalog.repositories.ports import PortalStore
 from domains.catalog.db_targets import log_database_targets
+from domains.catalog.models import CollectorStatus
+from domains.catalog.repositories.collection_transactions import TransactionalCollectionStore
+from domains.catalog.repositories.ports import PortalStore
 from settings.portal import DwhCollectorSettings, PortalSettings
 
 AirflowLineageMode = Literal["catalog", "code"]
@@ -97,7 +99,10 @@ class CollectionService:
         log_database_targets(dwh_settings=dwh_settings)
         if reset:
             self._store.purge()
-        raw = run_daily_collection(self._store, settings=dwh_settings, schemas=schemas)
+        if not reset and isinstance(self._store, TransactionalCollectionStore):
+            raw = collect_snapshots(self._store, settings=dwh_settings, schemas=schemas)
+        else:
+            raw = run_daily_collection(self._store, settings=dwh_settings, schemas=schemas)
         runs = {
             name: CollectRunSummary(
                 status=_status_value(run.status),
