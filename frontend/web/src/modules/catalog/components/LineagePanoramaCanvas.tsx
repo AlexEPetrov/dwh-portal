@@ -373,6 +373,11 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             const labels: Label[] = [];
             const drawn: typeof hits.current = [];
             const drawnLabels: typeof labelHits.current = [];
+            // Hover moves the platform surface away from the child fills, not toward them.
+            // Keep the normal stroke width; the strong perimeter is reserved for selection.
+            const groupHover = dark
+                ? { fill: '#101c2d', stroke: '#607b97' }
+                : { fill: '#ffffff', stroke: '#8aa5bf' };
             const box = (r: Box, fill: string, stroke: string | null, a: number, hot = false, tint?: string) => {
                 drawFabricPlatform(ctx, corners(r), { dark: Boolean(dark), fill: ink(fill), stroke: stroke ? ink(stroke) : null, opacity: a, hot, tint, pitch: cam.pitch });
             };
@@ -388,8 +393,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const hot = selectedDistrict || matched;
                 const a = hot || hovered ? 1 : alpha('district', d.id) * (chain && !chain.districts.has(d) ? .3 : 1);
                 if (collapsed.has(d.id)) {
-                    const fill = selectedDistrict ? '#e5eef9' : matched ? '#dce9f8' : hovered ? (dark ? '#2c3e50' : '#e2ebf4') : '#edf3f9';
-                    box(d, fill, selectedDistrict ? '#356ca9' : '#b9ccdf', a, selectedDistrict);
+                    const fill = selectedDistrict ? '#e5eef9' : matched ? '#dce9f8' : hovered ? groupHover.fill : '#edf3f9';
+                    box(d, fill, selectedDistrict ? '#356ca9' : hovered && !matched ? groupHover.stroke : '#b9ccdf', a, selectedDistrict);
                 }
                 label(`${d.label} · ${search?.districts.has(d.id) ? `${search.districts.get(d.id)} найдено` : `${d.count} об.`}`, project({ x: d.x, y: d.y - d.h / 2 + 20 }), hot ? 0 : 2, Math.min(300, d.w * cam.scale - 6), a, hot, true);
                 if (collapsed.has(d.id))
@@ -411,8 +416,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const hot = selectedTerritory || matched;
                 const contextOpacity = chain && !chain.territories.has(t) ? .3 : 1;
                 const a = hot || hovered ? 1 : alpha('territory', t.id) * contextOpacity;
-                const fill = selectedTerritory ? '#e3edf9' : matched ? '#dce9f8' : hovered ? (dark ? '#2c3e50' : '#e2ebf4') : '#f8fafc';
-                box(t, fill, selectedTerritory ? '#356ca9' : '#b9ccdf', a, selectedTerritory, model.points.get(t.assetId)?.node.asset_type ?? (t.regions.length === 1 ? t.regions[0].type : undefined));
+                const fill = selectedTerritory ? '#e3edf9' : matched ? '#dce9f8' : hovered ? groupHover.fill : '#f8fafc';
+                box(t, fill, selectedTerritory ? '#356ca9' : hovered && !matched ? groupHover.stroke : '#b9ccdf', a, selectedTerritory, model.points.get(t.assetId)?.node.asset_type ?? (t.regions.length === 1 ? t.regions[0].type : undefined));
                 const header = t.headerAssetId ? model.points.get(t.headerAssetId) : undefined;
                 const position = project({ x: t.x, y: t.y - t.h / 2 + 18 });
                 const maxWidth = Math.min(260, t.w * cam.scale - 4);

@@ -49,7 +49,16 @@ body {
   --selected-row-bg-hover: #dbeafe;
 }
 
-.ant-table-tbody > tr.ant-table-row-selected > td,
-.ant-table-tbody > tr.ant-table-row-selected:hover > td {
+:root[data-theme='dark'] {
+  --selected-row-bg: #2b4264;
+  --selected-row-bg-hover: #304b6b;
+}
+
+.ant-table-tbody > tr.ant-table-row-selected > td {
   background-color: var(--selected-row-bg) !important;
+}
+
+.ant-table-tbody > tr.ant-table-row-selected:hover > td,
+.ant-table-tbody > tr.ant-table-row-selected > td.ant-table-cell-row-hover {
+  background-color: var(--selected-row-bg-hover) !important;
 }

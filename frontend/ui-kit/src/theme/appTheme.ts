@@ -151,6 +151,9 @@ export const createAppTheme = (mode: AppColorMode = 'light'): ThemeConfig => {
       ...(isDark
         ? {
           colorPrimary: '#82AAFF',
+          colorLink: '#a9c8ff',
+          colorLinkHover: '#c4dcff',
+          colorLinkActive: '#a0c0ff',
           colorBgLayout: '#111A2E',
           colorBgContainer: '#1C2B45',
           colorBgElevated: '#1e293b',
