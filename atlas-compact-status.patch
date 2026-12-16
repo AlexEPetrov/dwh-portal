@@ -1,0 +1,215 @@
+diff --git a/frontend/web/src/modules/catalog/components/LineageExplorer.tsx b/frontend/web/src/modules/catalog/components/LineageExplorer.tsx
+index 0d4b105..8f191a4 100644
+--- a/frontend/web/src/modules/catalog/components/LineageExplorer.tsx
++++ b/frontend/web/src/modules/catalog/components/LineageExplorer.tsx
+@@ -101,2 +101,3 @@ import './lineageExplorer.css';
+           ) : null}
++          <UnresolvedTargetsAlert targets={data.unresolved_targets} />
+           <CatalogViewSwitch view="explorer" assetId={selectedId} context={context} />
+@@ -105,5 +106,2 @@ import './lineageExplorer.css';
+       {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
+-      {data.unresolved_targets.length ? (
+-        <UnresolvedTargetsAlert targets={data.unresolved_targets} />
+-      ) : null}
+       <div className="lineage-export-body" ref={body}>
+diff --git a/frontend/web/src/modules/catalog/components/UnresolvedTargetsAlert.tsx b/frontend/web/src/modules/catalog/components/UnresolvedTargetsAlert.tsx
+index 02f4b58..6f768c7 100644
+--- a/frontend/web/src/modules/catalog/components/UnresolvedTargetsAlert.tsx
++++ b/frontend/web/src/modules/catalog/components/UnresolvedTargetsAlert.tsx
+@@ -1,5 +1,6 @@
+-import { DownOutlined, ExclamationCircleFilled, UpOutlined } from '@ant-design/icons';
++import { ExclamationCircleFilled } from '@ant-design/icons';
+ import type { LineageResponse } from '@shared/api/generated';
+-import { Button, Popover, theme } from 'antd';
+-import { useRef, useState } from 'react';
++import { Popover, theme } from 'antd';
++import { useRef, useState, type CSSProperties } from 'react';
++import './lineageStatus.css';
+ 
+@@ -19,17 +20,24 @@ const UnresolvedTargetsAlert = ({ targets }: Props) => {
+   };
++  // The popup is portaled to document.body. Carry the active theme with it,
++  // rather than relying on CSS variables inherited from the Atlas/Explorer.
++  const popupTheme = {
++    '--lu-bg': token.colorBgElevated,
++    '--lu-ink': token.colorText,
++    '--lu-muted': token.colorTextSecondary,
++    '--lu-border': token.colorBorderSecondary,
++    '--lu-hover': token.colorFillSecondary,
++  } as CSSProperties;
+   const list = (
+     <div
++      className="lineage-unresolved-content"
+       role="region"
+       aria-label="Нерешённые цели в графе"
+-      style={{ width: 'min(460px, calc(100vw - 64px))' }}
+       onKeyDown={event => { if (event.key === 'Escape') close(); }}
+     >
+-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
++      <div className="lineage-unresolved-heading">
+         <strong>Цели, не найденные в каталоге: {targets.length}</strong>
+-        <Button size="small" type="text" onClick={close}>Свернуть</Button>
++        <button type="button" onClick={close}>Свернуть</button>
+       </div>
+-      <p style={{ margin: '6px 0', color: token.colorTextSecondary, fontSize: 12 }}>
+-        Связи обнаружены, но соответствующие объекты отсутствуют в текущем снимке каталога.
+-      </p>
+-      <ul style={{ maxHeight: 'min(240px, 40vh)', overflow: 'auto', overflowWrap: 'anywhere', margin: 0, paddingLeft: 20 }}>
++      <p>Связи обнаружены, но соответствующие объекты отсутствуют в текущем снимке каталога.</p>
++      <ul>
+         {targets.map(target => <li key={target.asset_id}>{target.qualified_name}</li>)}
+@@ -38,27 +46,26 @@ const UnresolvedTargetsAlert = ({ targets }: Props) => {
+   );
++  const label = `Нерешённые цели в графе: ${targets.length}`;
+ 
+   return (
+-    <div style={{ flex: '0 0 auto', alignSelf: 'flex-start', maxWidth: '100%' }}>
+-      <Popover trigger="click" placement="bottomLeft" open={expanded} onOpenChange={setExpanded} content={list}>
+-        <button
+-          ref={trigger}
+-          type="button"
+-          aria-expanded={expanded}
+-          onKeyDown={event => { if (event.key === 'Escape') close(); }}
+-          style={{
+-            display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 8,
+-            minHeight: 28, maxWidth: '100%', padding: '3px 9px', borderRadius: 5,
+-            border: `1px solid ${token.colorWarningBorder}`, background: token.colorWarningBg,
+-            color: token.colorWarningText, font: 'inherit', fontSize: 12, cursor: 'pointer',
+-          }}
+-        >
+-          <ExclamationCircleFilled aria-hidden="true" />
+-          <span>Нерешённые цели в графе: <b>{targets.length}</b></span>
+-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+-            {expanded ? 'Свернуть список' : 'Показать список'}
+-            {expanded ? <UpOutlined aria-hidden="true" /> : <DownOutlined aria-hidden="true" />}
+-          </span>
+-        </button>
+-      </Popover>
+-    </div>
++    <Popover trigger="click" placement="bottomLeft" arrow={false}
++      open={expanded} onOpenChange={setExpanded} content={list}
++      color={token.colorBgElevated} overlayClassName="lineage-unresolved-popover" overlayStyle={popupTheme}>
++      <button
++        ref={trigger}
++        type="button"
++        className="lineage-unresolved-trigger"
++        aria-expanded={expanded}
++        aria-label={`${expanded ? 'Свернуть' : 'Показать'} список: ${label}`}
++        title={label}
++        onKeyDown={event => { if (event.key === 'Escape') close(); }}
++        style={{
++          color: token.colorWarningText,
++          borderColor: token.colorWarningBorder,
++          background: token.colorWarningBg,
++        }}
++      >
++        <ExclamationCircleFilled aria-hidden="true" />
++        <b>{targets.length}</b>
++      </button>
++    </Popover>
+   );
+diff --git a/frontend/web/src/modules/catalog/components/lineageStatus.css b/frontend/web/src/modules/catalog/components/lineageStatus.css
+new file mode 100644
+index 0000000..02021b7
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/lineageStatus.css
+@@ -0,0 +1,60 @@
++/* Two compact rows above the map. Wrap only when the viewport requires it. */
++.la-page .la-status-strip {
++  display:flex; flex-direction:column; gap:3px; flex:0 0 auto; min-width:0;
++}
++.la-page .la-status-strip .la-summary {
++  justify-content:flex-start; gap:10px; min-height:26px;
++}
++.la-page .la-status-strip .lm-inline-metrics { gap:9px; }
++.la-page .la-status-strip .la-search-status {
++  min-height:0; gap:6px; font-size:11px;
++}
++.la-page .la-status-strip .la-search-status > span { margin-right:0; }
++.la-page .la-status-strip .la-search-status .lm-button { padding:3px 7px; }
++.la-page .la-control-hints {
++  display:flex; align-items:center; flex-wrap:wrap; gap:3px 0;
++  color:var(--lm-muted); font-size:11px; line-height:1.45;
++}
++.la-page .la-control-hints > span { white-space:nowrap; }
++.la-page .la-control-hints > span:not(:last-child)::after {
++  content:'·'; margin-inline:9px; opacity:.75;
++}
++.la-page .la-missing-object { color:#ad741c; font-size:11px; }
++.la-page[data-atlas-theme='dark'] .la-missing-object { color:#ebc078; }
++
++/* One icon and a counter, never a separate full-width banner. */
++.lineage-unresolved-trigger {
++  display:inline-flex; flex:0 0 auto; align-self:center; align-items:center;
++  justify-content:center; gap:5px; height:24px; padding:0 7px;
++  font:inherit; font-size:12px; line-height:1; white-space:nowrap;
++  border:1px solid; border-radius:5px; cursor:pointer;
++}
++.lineage-unresolved-trigger:hover { filter:brightness(.96); }
++.lineage-unresolved-trigger:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
++
++/* The legacy Steel rule forces .ant-popover-inner to white with !important.
++   Override only this popup, including when it lives outside #lineage-root. */
++.lineage-unresolved-popover .ant-popover-inner,
++body:has(#lineage-root) .lineage-unresolved-popover .ant-popover-inner {
++  background:var(--lu-bg)!important;
++  color:var(--lu-ink)!important;
++  border:1px solid var(--lu-border)!important;
++}
++.lineage-unresolved-content {
++  color:var(--lu-ink); width:min(460px, calc(100vw - 64px));
++  font-size:12px; line-height:1.55;
++}
++.lineage-unresolved-heading {
++  display:flex; align-items:center; justify-content:space-between; gap:12px;
++}
++.lineage-unresolved-heading button {
++  font:inherit; color:var(--lu-ink); background:transparent; border:0;
++  padding:3px 6px; border-radius:4px; cursor:pointer;
++}
++.lineage-unresolved-heading button:hover { background:var(--lu-hover); }
++.lineage-unresolved-heading button:focus-visible { outline:2px solid currentColor; }
++.lineage-unresolved-content p { margin:6px 0; color:var(--lu-muted); }
++.lineage-unresolved-content ul {
++  max-height:min(240px, 40vh); overflow:auto; overflow-wrap:anywhere;
++  margin:0; padding-left:20px; color:var(--lu-ink); scrollbar-gutter:stable;
++}
+diff --git a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+index 4f024ce..1f91c91 100644
+--- a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
++++ b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+@@ -182,15 +182,23 @@ const LineagePanoramaPage = () => {
+       </div>
+-      <div className="la-summary">
+-        <div className="lm-inline-metrics">
+-          {model.districts.length > 0 && <span><b>{model.districts.length}</b> {metricLabel(model.districts.length, 'область', 'области', 'областей')}</span>}
+-          {context === 'sources' && <span><b>{model.territories.length}</b> {metricLabel(model.territories.length, 'территория', 'территории', 'территорий')}</span>}
+-          {(context === 'schema' || schemaCount > 0) && <span><b>{schemaCount}</b> {metricLabel(schemaCount, 'схема', 'схемы', 'схем')}</span>}
+-          <span>Всего <b>{objectCount}</b> {metricLabel(objectCount, 'узел', 'узла', 'узлов')}</span>
+-          <span><b>{model.flows.length}</b> {metricLabel(model.flows.length, 'зависимость', 'зависимости', 'зависимостей')}</span>
++      <div className="la-status-strip">
++        <div className="la-summary">
++          <div className="lm-inline-metrics">
++            {model.districts.length > 0 && <span><b>{model.districts.length}</b> {metricLabel(model.districts.length, 'область', 'области', 'областей')}</span>}
++            {context === 'sources' && <span><b>{model.territories.length}</b> {metricLabel(model.territories.length, 'территория', 'территории', 'территорий')}</span>}
++            {(context === 'schema' || schemaCount > 0) && <span><b>{schemaCount}</b> {metricLabel(schemaCount, 'схема', 'схемы', 'схем')}</span>}
++            <span>Всего <b>{objectCount}</b> {metricLabel(objectCount, 'узел', 'узла', 'узлов')}</span>
++            <span><b>{model.flows.length}</b> {metricLabel(model.flows.length, 'зависимость', 'зависимости', 'зависимостей')}</span>
++          </div>
++          {targets.length > 0 && <UnresolvedTargetsAlert targets={targets}/>}
++          {requested && !active && <span className="la-missing-object" role="status" title="Выбранный объект отсутствует в текущем каталоге">⚠ Объект не найден</span>}
++          {searching && <div className="la-search-status" role="status"><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></div>}
++        </div>
++        <div className="la-control-hints" aria-label="Управление картой">
++          <span>Колесо — масштаб</span>
++          <span>Shift + перетаскивание — поворот</span>
++          <span>Правая или средняя кнопка — сдвиг</span>
++          <span>Клик по объекту — связи</span>
++          <span>Двойной клик — свойства</span>
+         </div>
+-        <span>Колесо — масштаб · Shift + перетаскивание — поворот · правая или средняя кнопка — сдвиг</span>
+       </div>
+-      <div className="la-search-status" role="status">{searching?<><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></>:<span>{chainMode ? 'Двойной клик — свойства объекта.' : 'Выберите объект на карте или в поиске, чтобы увидеть его цепочку.'}</span>}</div>
+-      {targets.length > 0 && <UnresolvedTargetsAlert targets={targets}/>}
+-      {requested && !active && <Alert type="warning" showIcon message="Выбранный объект отсутствует в текущем каталоге"/>}
+       <div className={`lm-workspace la-workspace${showInspector ? ' has-inspector' : ''}`}>

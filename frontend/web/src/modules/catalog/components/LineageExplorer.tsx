@@ -99,13 +99,11 @@ const LineageExplorer = () => {
               Скачать HTML-граф
             </Button>
           ) : null}
+          <UnresolvedTargetsAlert targets={data.unresolved_targets} />
           <CatalogViewSwitch view="explorer" assetId={selectedId} context={context} />
         </div>
       </header>
       {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
-      {data.unresolved_targets.length ? (
-        <UnresolvedTargetsAlert targets={data.unresolved_targets} />
-      ) : null}
       <div className="lineage-export-body" ref={body}>
         <LineageSchemaTree
           ref={treeRef}

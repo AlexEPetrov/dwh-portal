@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { atlasChainContext, atlasFocusBounds, atlasLevel, atlasPointLabel, type AtlasModel, type AtlasSearch, type District, type Territory } from '../lineageAtlasModel';
 import { PITCH, type ObjectPoint, type Point, type Region } from '../lineagePanoramaModel';
-import { ruCardType as ruAssetLabel, ruCountedType } from '../ruLabels';
+import { ruCardType as ruAssetLabel, ruCount, ruCountedType } from '../ruLabels';
 import { drawFabricNode, drawFabricPlatform, fabricAccent, fabricColors, fabricMarkerRadius, fabricObjectLabelsVisible, fabricNodeGeometry, fabricContains, fabricPlatformFaces, type FabricState } from './atlasFabric';
 import { lineageEdgeKind, lineageEdgeStyle, lineageBundleKey, lineageParallelOffsets, type LineageEdgeKind } from './lineageVisualSemantics';
 import LineageEdgeLegend from './LineageEdgeLegend';
@@ -14,17 +14,24 @@ type Camera = {
     pitch: number;
 };
 const ORBIT_START_PITCH = .75;
+// Open, single-weight signs. No miniature windows or nested outlines.
 const nodeGlyphs: Readonly<Record<string, string>> = {
-    SCHEMA: 'M1 1H11V11H1Z M1 4H11 M5 4V11',
-    TABLE: 'M1 1.5H11V10.5H1Z M1 4.5H11 M1 7.5H11 M5 4.5V10.5',
-    VIEW: 'M1 6Q6 -1 11 6Q6 13 1 6Z M7.5 6A1.5 1.5 0 1 1 4.5 6A1.5 1.5 0 1 1 7.5 6',
-    MATERIALIZED_VIEW: 'M3 1H11V9H10 M1 3H9V11H1Z M1 6H9 M1 8.5H9',
-    DATA_SOURCE: 'M1 3C1 0 11 0 11 3V9C11 12 1 12 1 9Z M1 3C1 6 11 6 11 3 M1 6C1 9 11 9 11 6',
-    EXTRACTION_SOURCE: 'M2 2H10L7 6V10L5 11V6Z',
-    PROCESS: 'M2 2H10V10H2Z M4 6H8 M6 4L8 6L6 8',
-    STORAGE_LOCATION: 'M1 3C1 0 11 0 11 3V9C11 12 1 12 1 9Z M1 3C1 6 11 6 11 3',
+    SCHEMA: 'M2 3H5L6.5 4.5H10 M2 8.5H10',
+    TABLE: 'M2 3H10 M2 6H10 M2 9H7',
+    VIEW: 'M2 6Q6 1 10 6Q6 11 2 6 M6 6h.01',
+    MATERIALIZED_VIEW: 'M2 3H10 M2 6H10 M2 9H10 M8 8L10 9L8 10',
+    DATA_SOURCE: 'M2 6H9 M6 3L9 6L6 9',
+    EXTRACTION_SOURCE: 'M2 3H10 M4 6H8 M6 9v.01',
+    PROCESS: 'M3 3L6 6L3 9 M7 3L10 6L7 9',
+    STORAGE_LOCATION: 'M2 4H10 M2 8H10 M3 2V10',
+    DBT_PROJECT: 'M2 3H5L6.5 4.5H10 M2 8.5H10',
+    DBT_PACKAGE: 'M2 3H10 M2 6H10 M2 9H7',
+    DBT_MODEL: 'M3 3L6 6L3 9 M7 3L10 6L7 9',
+    S3_BUCKET: 'M2 4H10 M2 8H10 M3 2V10',
+    S3_PREFIX: 'M2 3H5L6.5 4.5H10 M2 8.5H10',
+    S3_OBJECT: 'M2 3H10 M2 6H10 M2 9H7',
 };
-const fallbackGlyph = 'M3 1H9L11 3V9L9 11H3L1 9V3Z';
+const fallbackGlyph = 'M4 6H8';
 const typeColor = fabricAccent;
 const nightInk: Readonly<Record<string, string>> = {
     '#d9e4ef': '#0b1220', '#e5eef9': '#233e60', '#edf3f9': '#18283e', '#356ca9': '#6ba7ea',
@@ -361,10 +368,14 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             territoryHits.current = visibleT.filter(t => !standalone.has(t));
             const labelledHeaders = new Set<string>();
             for (const d of visibleDistricts) {
-                const hot = d === hover || search?.districts.has(d.id) || d === activeDistrict;
-                const a = hot ? 1 : alpha('district', d.id) * (chain && !chain.districts.has(d) ? .3 : 1);
+                const selectedDistrict = d === activeDistrict;
+                const matched = Boolean(search?.districts.has(d.id));
+                const hovered = d === hover;
+                const hot = selectedDistrict || matched;
+                const a = hot || hovered ? 1 : alpha('district', d.id) * (chain && !chain.districts.has(d) ? .3 : 1);
                 if (collapsed.has(d.id)) {
-                    box(d, hot ? '#e5eef9' : '#edf3f9', d === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot);
+                    const fill = selectedDistrict ? '#e5eef9' : matched ? '#dce9f8' : hovered ? (dark ? '#2c3e50' : '#e2ebf4') : '#edf3f9';
+                    box(d, fill, selectedDistrict ? '#356ca9' : '#b9ccdf', a, selectedDistrict);
                 }
                 label(`${d.label} · ${search?.districts.has(d.id) ? `${search.districts.get(d.id)} найдено` : `${d.count} об.`}`, project({ x: d.x, y: d.y - d.h / 2 + 20 }), hot ? 0 : 2, Math.min(300, d.w * cam.scale - 6), a, hot, true);
                 if (collapsed.has(d.id))
@@ -379,10 +390,15 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             }
             for (const t of visibleT) {
                 if (standalone.has(t)) continue;
-                const hot = t === hover || t === activeTerritory || search?.territories.has(t.id);
+                // Only an actual selection gets the strong perimeter. Hover changes the surface.
+                const selectedTerritory = t === activeTerritory;
+                const matched = Boolean(search?.territories.has(t.id));
+                const hovered = t === hover;
+                const hot = selectedTerritory || matched;
                 const contextOpacity = chain && !chain.territories.has(t) ? .3 : 1;
-                const a = hot ? 1 : alpha('territory', t.id) * contextOpacity;
-                box(t, hot ? '#e3edf9' : '#f8fafc', t === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot, model.points.get(t.assetId)?.node.asset_type ?? (t.regions.length === 1 ? t.regions[0].type : undefined));
+                const a = hot || hovered ? 1 : alpha('territory', t.id) * contextOpacity;
+                const fill = selectedTerritory ? '#e3edf9' : matched ? '#dce9f8' : hovered ? (dark ? '#2c3e50' : '#e2ebf4') : '#f8fafc';
+                box(t, fill, selectedTerritory ? '#356ca9' : '#b9ccdf', a, selectedTerritory, model.points.get(t.assetId)?.node.asset_type ?? (t.regions.length === 1 ? t.regions[0].type : undefined));
                 const header = t.headerAssetId ? model.points.get(t.headerAssetId) : undefined;
                 const position = project({ x: t.x, y: t.y - t.h / 2 + 18 });
                 const maxWidth = Math.min(260, t.w * cam.scale - 4);
@@ -711,23 +727,28 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     <ul>
       {legendTypes.map(type => (
         <li key={type}>
-          <svg viewBox="-1 -1 14 14" aria-hidden="true"><path d={nodeGlyphs[type] ?? fallbackGlyph} style={{ fill: 'none', stroke: typeColor(type) }} /></svg>
+          <svg viewBox="-1 -1 14 14" aria-hidden="true"><path d={nodeGlyphs[type] ?? fallbackGlyph} style={{ fill: 'none', stroke: typeColor(type), strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }} /></svg>
           {ruAssetLabel(type)}
         </li>
       ))}
     </ul>
     <LineageEdgeLegend dark={Boolean(dark)} kinds={[...new Set(model.flows.map(flow => lineageEdgeKind(flow.edge.relationship_type)))]}/>
   </details>
+  <div className="lp-bottom-dock">
   {hover && (
     <div className="lp-hover">
       <b>{'node' in hover ? hover.node.qualified_name || hover.node.display_name : hover.label}</b>
       <span>{'node' in hover
-        ? `${ruAssetLabel(hover.node.asset_type)} · ${model.incident.get(hover.node.id)?.length ?? 0} связей`
-        : `${'territories' in hover ? 'Область' : 'Территория'} · ${hover.count} об.`}</span>
+        ? `${ruAssetLabel(hover.node.asset_type)} · ${model.incident.get(hover.node.id)?.length ?? 0} ${ruCount(model.incident.get(hover.node.id)?.length ?? 0, 'связь', 'связи', 'связей')}`
+        : `${'territories' in hover ? 'Область' : (() => {
+            const header = model.points.get(hover.headerAssetId ?? hover.id);
+            return header ? ruAssetLabel(header.node.asset_type) : 'Группа объектов';
+          })()} · ${hover.count} ${ruCount(hover.count, 'объект', 'объекта', 'объектов')}`}</span>
       <span>{'territories' in hover ? 'Клик — приблизить область' : 'Клик — связи · двойной клик — свойства'}</span>
     </div>
   )}
   <div className="lp-controls"><span>{level === 'regions' ? 'Территории' : level === 'objects' ? 'Объекты' : 'Названия и связи'} · {Math.round(cam.scale / fit.scale * 100)}%</span><button aria-pressed={mode === 'pan'} onClick={() => setMode('pan')}>Сдвиг</button><button aria-pressed={mode === 'rotate'} onClick={chooseRotate}>Поворот</button><button aria-label="Отдалить" onClick={() => zoom(1 / 1.25)}>−</button><button aria-label="Приблизить" onClick={() => zoom(1.25)}>+</button>{[['←', 48, 0], ['↑', 0, 48], ['↓', 0, -48], ['→', -48, 0]].map(([label, dx, dy]) => <button key={label} onClick={() => { stopAnimation(); setCamera(old => { const c = old ?? fit; return { ...c, x: c.x + Number(dx), y: c.y + Number(dy) }; }); }}>{label}</button>)}<button onClick={() => { stopAnimation(); setCamera(null); setMode('pan'); onReset(); }}>Вся область</button></div>
+  </div>
  </div>;
 };
 export default LineagePanoramaCanvas;

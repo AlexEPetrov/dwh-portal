@@ -129,58 +129,63 @@ export function drawFabricPlatform(ctx: CanvasRenderingContext2D, points: Fabric
     }
     ctx.restore();
 }
-/** At overview scale retain the density silhouette. At working scale draw a
- * matte, type-accented module; selection is not the same as hover or a match. */
+/** Mix two opaque six-digit palette colours without adding visual layers. */
+function mixNodeColor(base: string, accent: string, weight: number): string {
+    const a = Number.parseInt(base.slice(1), 16), b = Number.parseInt(accent.slice(1), 16);
+    return '#' + [16, 8, 0].map(shift => Math.round(((a >> shift) & 255) * (1 - weight) + ((b >> shift) & 255) * weight).toString(16).padStart(2, '0')).join('');
+}
+/** Choose the higher contrast sign against the actual painted surface. */
+function nodeSignColor(surface: string): string {
+    const rgb = Number.parseInt(surface.slice(1), 16);
+    const linear = (shift: number) => {
+        const v = ((rgb >> shift) & 255) / 255;
+        return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    };
+    const l = .2126 * linear(16) + .7152 * linear(8) + .0722 * linear(0);
+    return l > .18 ? '#101b29' : '#f7f9fc';
+}
+/** A type sign is useful only when the roof has room for it. Selection and
+ * hover must never override the detail threshold. */
+export const fabricGlyphVisible = (radius: number, pitch: number): boolean =>
+    radius >= 11 && radius * 1.4 * Math.cos(pitch) >= 12;
+
+/** A single matte surface, with a single emphasis contour. Keep the original
+ * footprint and depth so hit testing and connection anchors stay unchanged. */
 export function drawFabricNode(ctx: CanvasRenderingContext2D, p: FabricPoint, radius: number, type: string, glyph: Path2D, state: FabricState, opacity: number, dark: boolean, view: FabricView = { angle: 0, pitch: 0 }) {
     const c = fabricColors(dark), accent = fabricAccent(type);
     const selected = state === 'selected', hover = state === 'hover', match = state === 'match', linked = state === 'linked';
     const emphasized = selected || hover || match;
     const w = radius * 2, h = radius * 1.4;
-    const x = p.x - w / 2, y = p.y - h / 2;
-    const r = Math.min(4, radius * .28);
+    const rotated = Math.abs(view.angle) > .001 || view.pitch > .001;
+    const geometry = fabricNodeGeometry(p, radius, view);
+    const sign = fabricGlyphVisible(radius, view.pitch);
     ctx.save(); ctx.globalAlpha = opacity;
-    if (Math.abs(view.angle) > .001 || view.pitch > .001) {
-        const { top: corners, rise: depth } = fabricNodeGeometry(p, radius, view);
-        drawSides(ctx, corners, depth, dark, c.edge);
-        roundedPolygon(ctx, corners, 0);
-        ctx.fillStyle = selected || match ? c.focusFace : radius < 6 ? accent : c.face;
-        ctx.fill(); ctx.strokeStyle = emphasized ? c.focus : linked ? c.link : c.edge;
-        ctx.lineWidth = selected ? 2 : hover ? 1.6 : .9; ctx.stroke();
-        if (radius >= 8) {
-            // Symbols lie on the module's top face, not on a screen-facing billboard.
-            ctx.save(); ctx.translate(p.x,p.y-depth);
-            ctx.transform(Math.cos(view.angle),Math.sin(view.angle)*Math.cos(view.pitch),-Math.sin(view.angle),Math.cos(view.angle)*Math.cos(view.pitch),0,0);
-            ctx.fillStyle=accent;ctx.fillRect(-radius+2,-h/2+2,Math.max(1.5,radius*.15),h-4);
-            const s=Math.min(1.2,radius/9);ctx.translate(-6*s+1,-6*s);ctx.scale(s,s);
-            ctx.strokeStyle=emphasized?c.accent:c.ink;ctx.lineWidth=1.05/s;ctx.stroke(glyph);ctx.restore();
-        }
-        ctx.restore(); return;
-    }
-    if (radius < 6 && !emphasized) {
-        ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
-        ctx.fillStyle = accent; ctx.fill(); ctx.restore(); return;
-    }
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
-    ctx.fillStyle = selected || match ? c.focusFace : c.face; ctx.fill();
-    ctx.strokeStyle = emphasized ? c.focus : linked ? c.link : c.edge;
-    ctx.lineWidth = selected ? 2 : hover ? 1.6 : match ? 1.3 : .9; ctx.stroke();
-    if (radius >= 8) {
-        ctx.beginPath(); ctx.roundRect(x + 2, y + 2, Math.max(1.5, radius * .15), h - 4, 1);
-        ctx.fillStyle = accent; ctx.fill();
-        const s = Math.min(1.2, radius / 9);
-        ctx.translate(p.x - 6 * s + 1, p.y - 6 * s); ctx.scale(s, s);
-        ctx.strokeStyle = emphasized ? c.accent : c.ink; ctx.lineWidth = 1.05 / s;
-        ctx.stroke(glyph);
+    if (rotated) {
+        drawSides(ctx, geometry.top, geometry.rise, dark, c.edge);
+        roundedPolygon(ctx, geometry.top, geometry.rise > .3 ? 0 : Math.min(2, radius * .18));
     } else {
-        ctx.beginPath(); ctx.roundRect(x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2), 1);
-        ctx.fillStyle = accent; ctx.fill();
+        ctx.beginPath();
+        ctx.roundRect(p.x - w / 2, p.y - h / 2, w, h, Math.min(3, radius * .23));
+    }
+    // At small scales the tile itself conveys the type. At detail scale a
+    // restrained tint leaves sufficient contrast for the simple type sign.
+    const surface = mixNodeColor(c.face, accent, selected ? .88 : hover ? .76 : match ? .67 : sign ? (dark ? .36 : .24) : linked ? .82 : .65);
+    ctx.fillStyle = surface;
+    ctx.fill();
+    if (emphasized) {
+        ctx.strokeStyle = selected ? c.accent : c.focus;
+        ctx.lineWidth = selected ? 1.8 : match ? 1.4 : 1.25;
+        ctx.stroke();
+    }
+    if (sign) {
+        ctx.translate(p.x, p.y - geometry.rise);
+        ctx.transform(Math.cos(view.angle), Math.sin(view.angle) * Math.cos(view.pitch), -Math.sin(view.angle), Math.cos(view.angle) * Math.cos(view.pitch), 0, 0);
+        const s = Math.min(1.45, radius / 10);
+        ctx.translate(-6 * s, -6 * s); ctx.scale(s, s);
+        ctx.strokeStyle = nodeSignColor(surface);
+        ctx.lineWidth = 1.7 / s;
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.stroke(glyph);
     }
     ctx.restore();
-    if (selected || hover) {
-        ctx.save(); ctx.globalAlpha = opacity;
-        ctx.beginPath(); ctx.roundRect(x - 3, y - 3, w + 6, h + 6, r + 2);
-        ctx.strokeStyle = c.focus; ctx.lineWidth = selected ? 1.2 : .9;
-        if (hover) ctx.setLineDash([3, 2]);
-        ctx.stroke(); ctx.restore();
-    }
 }

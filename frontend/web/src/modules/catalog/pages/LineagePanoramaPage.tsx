@@ -180,19 +180,27 @@ const LineagePanoramaPage = () => {
         {searchOpen&&<div className="la-search-popover"><div className="la-search-filters"><select aria-label="Тип объекта" value={filter} onChange={e=>{setFilter(e.target.value);setLetter('all');setPage(0);}}><option value="all">Все типы · {allNodes.length}</option>{categories.map(([type,count])=><option key={type} value={type}>{ruAssetLabel(type)} · {count}</option>)}</select><select aria-label="Категория" value={kind} onChange={e=>{setKind(e.target.value);setLetter('all');setPage(0);}}><option value="all">Все категории</option>{kinds.map(k=><option key={k} value={k}>{k}</option>)}</select>{(baseResults.length>40||letter!=='all')&&<select aria-label="Первая буква" value={letter} onChange={e=>{setLetter(e.target.value);setPage(0);}}><option value="all">Все буквы</option>{letters.map(([l,count])=><option key={l} value={l}>{l} · {count}</option>)}</select>}</div>
         <button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Показать найденное на отдельной карте</button><div className="lm-object-results">{results.slice(visiblePage*40,(visiblePage+1)*40).map(n=><button key={n.id} onClick={()=>select(n.id,true)}><b>{n.display_name}</b><small>{ruAssetLabel(n.asset_type)} · {n.qualified_name}</small></button>)}{!results.length&&<p>Ничего не найдено</p>}</div><div className="lm-pagination"><button disabled={!visiblePage} onClick={()=>setPage(visiblePage-1)}>←</button><span>{results.length} найдено · {visiblePage+1}/{Math.max(1,Math.ceil(results.length/40))}</span><button disabled={(visiblePage+1)*40>=results.length} onClick={()=>setPage(visiblePage+1)}>→</button></div></div>}</div>
       </div>
-      <div className="la-summary">
-        <div className="lm-inline-metrics">
-          {model.districts.length > 0 && <span><b>{model.districts.length}</b> {metricLabel(model.districts.length, 'область', 'области', 'областей')}</span>}
-          {context === 'sources' && <span><b>{model.territories.length}</b> {metricLabel(model.territories.length, 'территория', 'территории', 'территорий')}</span>}
-          {(context === 'schema' || schemaCount > 0) && <span><b>{schemaCount}</b> {metricLabel(schemaCount, 'схема', 'схемы', 'схем')}</span>}
-          <span>Всего <b>{objectCount}</b> {metricLabel(objectCount, 'узел', 'узла', 'узлов')}</span>
-          <span><b>{model.flows.length}</b> {metricLabel(model.flows.length, 'зависимость', 'зависимости', 'зависимостей')}</span>
+      <div className="la-status-strip">
+        <div className="la-summary">
+          <div className="lm-inline-metrics">
+            {model.districts.length > 0 && <span><b>{model.districts.length}</b> {metricLabel(model.districts.length, 'область', 'области', 'областей')}</span>}
+            {context === 'sources' && <span><b>{model.territories.length}</b> {metricLabel(model.territories.length, 'территория', 'территории', 'территорий')}</span>}
+            {(context === 'schema' || schemaCount > 0) && <span><b>{schemaCount}</b> {metricLabel(schemaCount, 'схема', 'схемы', 'схем')}</span>}
+            <span>Всего <b>{objectCount}</b> {metricLabel(objectCount, 'узел', 'узла', 'узлов')}</span>
+            <span><b>{model.flows.length}</b> {metricLabel(model.flows.length, 'зависимость', 'зависимости', 'зависимостей')}</span>
+          </div>
+          {targets.length > 0 && <UnresolvedTargetsAlert targets={targets}/>}
+          {requested && !active && <span className="la-missing-object" role="status" title="Выбранный объект отсутствует в текущем каталоге">⚠ Объект не найден</span>}
+          {searching && <div className="la-search-status" role="status"><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></div>}
         </div>
-        <span>Колесо — масштаб · Shift + перетаскивание — поворот · правая или средняя кнопка — сдвиг</span>
+        <div className="la-control-hints" aria-label="Управление картой">
+          <span>Колесо — масштаб</span>
+          <span>Shift + перетаскивание — поворот</span>
+          <span>Правая или средняя кнопка — сдвиг</span>
+          <span>Клик по объекту — связи</span>
+          <span>Двойной клик — свойства</span>
+        </div>
       </div>
-      <div className="la-search-status" role="status">{searching?<><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></>:<span>{chainMode ? 'Двойной клик — свойства объекта.' : 'Выберите объект на карте или в поиске, чтобы увидеть его цепочку.'}</span>}</div>
-      {targets.length > 0 && <UnresolvedTargetsAlert targets={targets}/>}
-      {requested && !active && <Alert type="warning" showIcon message="Выбранный объект отсутствует в текущем каталоге"/>}
       <div className={`lm-workspace la-workspace${showInspector ? ' has-inspector' : ''}`}>
         <section className="lm-map-panel">
           <LineagePanoramaCanvas key={`${cameraKey}:${overviewRevision}:${subgraph ? subgraphRoot : ''}`} model={model} selected={selectedId} focus={focus} onSelect={select} onOpenProperties={openProperties} onReset={reset} cameraKey={cameraKey} highlightedEdges={chainMode || subgraph ? undefined : highlightedEdges} search={mapSearch} chainMode={chainMode} dark={dark} fitOverview={Boolean(subgraph)} orientationRef={atlasOrientation} resetCameraOnMount={overviewRevision > 0 && context === 'sources' && !selectedId && !compactIds}/>

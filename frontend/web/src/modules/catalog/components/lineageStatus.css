@@ -1,0 +1,60 @@
+/* Two compact rows above the map. Wrap only when the viewport requires it. */
+.la-page .la-status-strip {
+  display:flex; flex-direction:column; gap:3px; flex:0 0 auto; min-width:0;
+}
+.la-page .la-status-strip .la-summary {
+  justify-content:flex-start; gap:10px; min-height:26px;
+}
+.la-page .la-status-strip .lm-inline-metrics { gap:9px; }
+.la-page .la-status-strip .la-search-status {
+  min-height:0; gap:6px; font-size:11px;
+}
+.la-page .la-status-strip .la-search-status > span { margin-right:0; }
+.la-page .la-status-strip .la-search-status .lm-button { padding:3px 7px; }
+.la-page .la-control-hints {
+  display:flex; align-items:center; flex-wrap:wrap; gap:3px 0;
+  color:var(--lm-muted); font-size:11px; line-height:1.45;
+}
+.la-page .la-control-hints > span { white-space:nowrap; }
+.la-page .la-control-hints > span:not(:last-child)::after {
+  content:'·'; margin-inline:9px; opacity:.75;
+}
+.la-page .la-missing-object { color:#ad741c; font-size:11px; }
+.la-page[data-atlas-theme='dark'] .la-missing-object { color:#ebc078; }
+
+/* One icon and a counter, never a separate full-width banner. */
+.lineage-unresolved-trigger {
+  display:inline-flex; flex:0 0 auto; align-self:center; align-items:center;
+  justify-content:center; gap:5px; height:24px; padding:0 7px;
+  font:inherit; font-size:12px; line-height:1; white-space:nowrap;
+  border:1px solid; border-radius:5px; cursor:pointer;
+}
+.lineage-unresolved-trigger:hover { filter:brightness(.96); }
+.lineage-unresolved-trigger:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+
+/* The legacy Steel rule forces .ant-popover-inner to white with !important.
+   Override only this popup, including when it lives outside #lineage-root. */
+.lineage-unresolved-popover .ant-popover-inner,
+body:has(#lineage-root) .lineage-unresolved-popover .ant-popover-inner {
+  background:var(--lu-bg)!important;
+  color:var(--lu-ink)!important;
+  border:1px solid var(--lu-border)!important;
+}
+.lineage-unresolved-content {
+  color:var(--lu-ink); width:min(460px, calc(100vw - 64px));
+  font-size:12px; line-height:1.55;
+}
+.lineage-unresolved-heading {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+}
+.lineage-unresolved-heading button {
+  font:inherit; color:var(--lu-ink); background:transparent; border:0;
+  padding:3px 6px; border-radius:4px; cursor:pointer;
+}
+.lineage-unresolved-heading button:hover { background:var(--lu-hover); }
+.lineage-unresolved-heading button:focus-visible { outline:2px solid currentColor; }
+.lineage-unresolved-content p { margin:6px 0; color:var(--lu-muted); }
+.lineage-unresolved-content ul {
+  max-height:min(240px, 40vh); overflow:auto; overflow-wrap:anywhere;
+  margin:0; padding-left:20px; color:var(--lu-ink); scrollbar-gutter:stable;
+}

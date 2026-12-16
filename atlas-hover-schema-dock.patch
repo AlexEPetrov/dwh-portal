@@ -1,0 +1,69 @@
+diff --git a/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx b/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
+--- a/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
++++ b/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
+@@ -3,3 +3,3 @@ import { atlasChainContext, atlasFocusBounds, atlasLevel, atlasPointLabel, type
+ import { PITCH, type ObjectPoint, type Point, type Region } from '../lineagePanoramaModel';
+-import { ruCardType as ruAssetLabel, ruCountedType } from '../ruLabels';
++import { ruCardType as ruAssetLabel, ruCount, ruCountedType } from '../ruLabels';
+ import { drawFabricNode, drawFabricPlatform, fabricAccent, fabricColors, fabricMarkerRadius, fabricObjectLabelsVisible, fabricNodeGeometry, fabricContains, fabricPlatformFaces, type FabricState } from './atlasFabric';
+@@ -370,6 +370,10 @@ const savedCameras = new Map<string, {
+             for (const d of visibleDistricts) {
+-                const hot = d === hover || search?.districts.has(d.id) || d === activeDistrict;
+-                const a = hot ? 1 : alpha('district', d.id) * (chain && !chain.districts.has(d) ? .3 : 1);
++                const selectedDistrict = d === activeDistrict;
++                const matched = Boolean(search?.districts.has(d.id));
++                const hovered = d === hover;
++                const hot = selectedDistrict || matched;
++                const a = hot || hovered ? 1 : alpha('district', d.id) * (chain && !chain.districts.has(d) ? .3 : 1);
+                 if (collapsed.has(d.id)) {
+-                    box(d, hot ? '#e5eef9' : '#edf3f9', d === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot);
++                    const fill = selectedDistrict ? '#e5eef9' : matched ? '#dce9f8' : hovered ? (dark ? '#2c3e50' : '#e2ebf4') : '#edf3f9';
++                    box(d, fill, selectedDistrict ? '#356ca9' : '#b9ccdf', a, selectedDistrict);
+                 }
+@@ -388,6 +392,11 @@ const savedCameras = new Map<string, {
+                 if (standalone.has(t)) continue;
+-                const hot = t === hover || t === activeTerritory || search?.territories.has(t.id);
++                // Only an actual selection gets the strong perimeter. Hover changes the surface.
++                const selectedTerritory = t === activeTerritory;
++                const matched = Boolean(search?.territories.has(t.id));
++                const hovered = t === hover;
++                const hot = selectedTerritory || matched;
+                 const contextOpacity = chain && !chain.territories.has(t) ? .3 : 1;
+-                const a = hot ? 1 : alpha('territory', t.id) * contextOpacity;
+-                box(t, hot ? '#e3edf9' : '#f8fafc', t === hover ? '#123f72' : hot ? '#356ca9' : '#b9ccdf', a, hot, model.points.get(t.assetId)?.node.asset_type ?? (t.regions.length === 1 ? t.regions[0].type : undefined));
++                const a = hot || hovered ? 1 : alpha('territory', t.id) * contextOpacity;
++                const fill = selectedTerritory ? '#e3edf9' : matched ? '#dce9f8' : hovered ? (dark ? '#2c3e50' : '#e2ebf4') : '#f8fafc';
++                box(t, fill, selectedTerritory ? '#356ca9' : '#b9ccdf', a, selectedTerritory, model.points.get(t.assetId)?.node.asset_type ?? (t.regions.length === 1 ? t.regions[0].type : undefined));
+                 const header = t.headerAssetId ? model.points.get(t.headerAssetId) : undefined;
+@@ -727,2 +736,3 @@ const savedCameras = new Map<string, {
+   </details>
++  <div className="lp-bottom-dock">
+   {hover && (
+@@ -731,4 +741,7 @@ const savedCameras = new Map<string, {
+       <span>{'node' in hover
+-        ? `${ruAssetLabel(hover.node.asset_type)} · ${model.incident.get(hover.node.id)?.length ?? 0} связей`
+-        : `${'territories' in hover ? 'Область' : 'Территория'} · ${hover.count} об.`}</span>
++        ? `${ruAssetLabel(hover.node.asset_type)} · ${model.incident.get(hover.node.id)?.length ?? 0} ${ruCount(model.incident.get(hover.node.id)?.length ?? 0, 'связь', 'связи', 'связей')}`
++        : `${'territories' in hover ? 'Область' : (() => {
++            const header = model.points.get(hover.headerAssetId ?? hover.id);
++            return header ? ruAssetLabel(header.node.asset_type) : 'Группа объектов';
++          })()} · ${hover.count} ${ruCount(hover.count, 'объект', 'объекта', 'объектов')}`}</span>
+       <span>{'territories' in hover ? 'Клик — приблизить область' : 'Клик — связи · двойной клик — свойства'}</span>
+@@ -737,2 +750,3 @@ const savedCameras = new Map<string, {
+   <div className="lp-controls"><span>{level === 'regions' ? 'Территории' : level === 'objects' ? 'Объекты' : 'Названия и связи'} · {Math.round(cam.scale / fit.scale * 100)}%</span><button aria-pressed={mode === 'pan'} onClick={() => setMode('pan')}>Сдвиг</button><button aria-pressed={mode === 'rotate'} onClick={chooseRotate}>Поворот</button><button aria-label="Отдалить" onClick={() => zoom(1 / 1.25)}>−</button><button aria-label="Приблизить" onClick={() => zoom(1.25)}>+</button>{[['←', 48, 0], ['↑', 0, 48], ['↓', 0, -48], ['→', -48, 0]].map(([label, dx, dy]) => <button key={label} onClick={() => { stopAnimation(); setCamera(old => { const c = old ?? fit; return { ...c, x: c.x + Number(dx), y: c.y + Number(dy) }; }); }}>{label}</button>)}<button onClick={() => { stopAnimation(); setCamera(null); setMode('pan'); onReset(); }}>Вся область</button></div>
++  </div>
+  </div>;
+diff --git a/frontend/web/src/modules/catalog/components/lineageMaps.css b/frontend/web/src/modules/catalog/components/lineageMaps.css
+--- a/frontend/web/src/modules/catalog/components/lineageMaps.css
++++ b/frontend/web/src/modules/catalog/components/lineageMaps.css
+@@ -57,3 +57,4 @@
+ .lp-canvas-shell canvas:active { cursor:grabbing; }
+-.lp-controls { position:absolute; bottom:12px; right:12px; left:12px; display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:3px; pointer-events:none; }
++.lp-bottom-dock { position:absolute; bottom:12px; right:12px; left:12px; display:flex; align-items:flex-end; justify-content:space-between; flex-wrap:wrap; gap:8px; pointer-events:none; }
++.lp-controls { flex:1 1 570px; min-width:0; display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:3px; pointer-events:none; }
+ .lp-controls button,.lp-controls span { pointer-events:auto; background:#fff; border:1px solid var(--lm-line); border-radius:4px; padding:5px 8px; color:var(--lm-ink); }
+@@ -61,3 +62,3 @@
+ .lp-controls button[aria-pressed='true'] { background:var(--lm-selected); color:var(--lm-accent); }
+-.lp-hover { position:absolute; left:12px; bottom:62px; display:flex; flex-direction:column; max-width:min(320px,90%); background:#fff; border:1px solid var(--lm-line); border-radius:6px; padding:10px 12px; pointer-events:none; overflow-wrap:anywhere; }
++.lp-hover { flex:0 1 auto; display:flex; flex-direction:column; min-width:0; max-width:min(320px,100%); box-sizing:border-box; background:var(--lm-paper); border:1px solid var(--lm-line); border-radius:6px; padding:10px 12px; pointer-events:none; overflow-wrap:anywhere; }
+ .lp-hover span { color:var(--lm-muted); font-size:11px; }

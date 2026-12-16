@@ -1,7 +1,8 @@
-import { DownOutlined, ExclamationCircleFilled, UpOutlined } from '@ant-design/icons';
+import { ExclamationCircleFilled } from '@ant-design/icons';
 import type { LineageResponse } from '@shared/api/generated';
-import { Button, Popover, theme } from 'antd';
-import { useRef, useState } from 'react';
+import { Popover, theme } from 'antd';
+import { useRef, useState, type CSSProperties } from 'react';
+import './lineageStatus.css';
 
 type Props = {
   targets: LineageResponse['unresolved_targets'];
@@ -17,50 +18,56 @@ const UnresolvedTargetsAlert = ({ targets }: Props) => {
     setExpanded(false);
     trigger.current?.focus();
   };
+  // The popup is portaled to document.body. Carry the active theme with it,
+  // rather than relying on CSS variables inherited from the Atlas/Explorer.
+  const popupTheme = {
+    '--lu-bg': token.colorBgElevated,
+    '--lu-ink': token.colorText,
+    '--lu-muted': token.colorTextSecondary,
+    '--lu-border': token.colorBorderSecondary,
+    '--lu-hover': token.colorFillSecondary,
+  } as CSSProperties;
   const list = (
     <div
+      className="lineage-unresolved-content"
       role="region"
       aria-label="Нерешённые цели в графе"
-      style={{ width: 'min(460px, calc(100vw - 64px))' }}
       onKeyDown={event => { if (event.key === 'Escape') close(); }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <div className="lineage-unresolved-heading">
         <strong>Цели, не найденные в каталоге: {targets.length}</strong>
-        <Button size="small" type="text" onClick={close}>Свернуть</Button>
+        <button type="button" onClick={close}>Свернуть</button>
       </div>
-      <p style={{ margin: '6px 0', color: token.colorTextSecondary, fontSize: 12 }}>
-        Связи обнаружены, но соответствующие объекты отсутствуют в текущем снимке каталога.
-      </p>
-      <ul style={{ maxHeight: 'min(240px, 40vh)', overflow: 'auto', overflowWrap: 'anywhere', margin: 0, paddingLeft: 20 }}>
+      <p>Связи обнаружены, но соответствующие объекты отсутствуют в текущем снимке каталога.</p>
+      <ul>
         {targets.map(target => <li key={target.asset_id}>{target.qualified_name}</li>)}
       </ul>
     </div>
   );
+  const label = `Нерешённые цели в графе: ${targets.length}`;
 
   return (
-    <div style={{ flex: '0 0 auto', alignSelf: 'flex-start', maxWidth: '100%' }}>
-      <Popover trigger="click" placement="bottomLeft" open={expanded} onOpenChange={setExpanded} content={list}>
-        <button
-          ref={trigger}
-          type="button"
-          aria-expanded={expanded}
-          onKeyDown={event => { if (event.key === 'Escape') close(); }}
-          style={{
-            display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 8,
-            minHeight: 28, maxWidth: '100%', padding: '3px 9px', borderRadius: 5,
-            border: `1px solid ${token.colorWarningBorder}`, background: token.colorWarningBg,
-            color: token.colorWarningText, font: 'inherit', fontSize: 12, cursor: 'pointer',
-          }}
-        >
-          <ExclamationCircleFilled aria-hidden="true" />
-          <span>Нерешённые цели в графе: <b>{targets.length}</b></span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            {expanded ? 'Свернуть список' : 'Показать список'}
-            {expanded ? <UpOutlined aria-hidden="true" /> : <DownOutlined aria-hidden="true" />}
-          </span>
-        </button>
-      </Popover>
-    </div>
+    <Popover trigger="click" placement="bottomLeft" arrow={false}
+      open={expanded} onOpenChange={setExpanded} content={list}
+      color={token.colorBgElevated} overlayClassName="lineage-unresolved-popover" overlayStyle={popupTheme}>
+      <button
+        ref={trigger}
+        type="button"
+        className="lineage-unresolved-trigger"
+        aria-expanded={expanded}
+        aria-label={`${expanded ? 'Свернуть' : 'Показать'} список: ${label}`}
+        title={label}
+        onKeyDown={event => { if (event.key === 'Escape') close(); }}
+        style={{
+          color: token.colorWarningText,
+          borderColor: token.colorWarningBorder,
+          background: token.colorWarningBg,
+        }}
+      >
+        <ExclamationCircleFilled aria-hidden="true" />
+        <b>{targets.length}</b>
+      </button>
+    </Popover>
   );
 };
 
