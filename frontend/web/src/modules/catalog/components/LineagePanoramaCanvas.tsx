@@ -626,6 +626,9 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                     ctx.beginPath(); ctx.roundRect(r.l, r.t, r.r - r.l, r.b - r.t, 4);
                     ctx.fillStyle = fabric.label; ctx.fill();
                 }
+                // Context fades geometry and links, not the ability to read names.
+                // Preserve the opacity ordering and keep small text legible at night.
+                ctx.globalAlpha = dark ? .68 + .32 * l.alpha : l.alpha;
                 ctx.fillStyle = l.hot ? fabric.accent : l.priority <= 3 ? fabric.ink : fabric.muted;
                 ctx.textAlign = 'center';
                 let name = l.name;

@@ -6,7 +6,7 @@ export type FabricView = { angle: number; pitch: number };
 export type FabricState = 'idle' | 'linked' | 'match' | 'hover' | 'selected';
 export const fabricColors = (dark: boolean) => dark ? {
     paper: '#172638', face: '#26384b', edge: '#40566e', depth: '#101b29',
-    ink: '#d9e5f2', muted: '#9cacc0', accent: '#9bc5ff', focus: '#79aef8',
+    ink: '#d9e5f2', muted: '#b4c3d4', accent: '#9bc5ff', focus: '#79aef8',
     focusFace: '#304b6b', link: '#71879f', label: '#182a40',
 } : {
     paper: '#f7f9fc', face: '#edf2f7', edge: '#b0bfce', depth: '#c4d0dc',
