@@ -301,6 +301,9 @@ class PythonLoaderAnalyzer:
         self.generated_configs: dict[_Symbol, Any] = {}
         self.invalidated_members: set[tuple[_Symbol, str]] = set()
         self.invalidated_globals: set[tuple[Path, str]] = set()
+        # An update of a nested payload does not change the enclosing map's keys.
+        # Keep only provable structure; never resurrect a mutated payload value.
+        self.invalidated_descendants: dict[tuple, set[tuple]] = {}
         self.mutable_origins: dict[int, tuple[Any, set[tuple]]] = {}
 
     def analyze(self, entry: Path, entry_point: str | None = None) -> LoaderAnalysis:
@@ -560,8 +563,9 @@ class PythonLoaderAnalyzer:
                     env = {}
                     for target in targets:
                         self._assign(target, value, env, symbol.path)
-                    resolved = env.get(symbol.name, UNKNOWN)
-                    self._track_origin(resolved, ("module", symbol.path, symbol.name))
+                    origin = ("module", symbol.path, symbol.name)
+                    resolved = self._mask_descendants(env.get(symbol.name, UNKNOWN), origin)
+                    self._track_origin(resolved, origin)
                     return resolved
                 finally:
                     self.pure -= 1
@@ -910,7 +914,9 @@ class PythonLoaderAnalyzer:
                 return UNKNOWN
             found = self._own_member(base, name, receiver)
             if found is not _MISSING:
-                self._track_origin(found, ("class", base, name))
+                origin = ("class", base, name)
+                found = self._mask_descendants(found, origin)
+                self._track_origin(found, origin)
                 return found
         return _MISSING
 
@@ -1469,6 +1475,7 @@ class PythonLoaderAnalyzer:
             else:
                 args.append(value)
         kwargs = {}
+        unknown_bindings = False
         for item in node.keywords:
             value = self._expr(item.value, env, path)
             if item.arg:
@@ -1481,11 +1488,30 @@ class PythonLoaderAnalyzer:
                     self._diagnostic("CALL_ARGUMENTS_UNKNOWN", path, node)
                     return UNKNOWN
                 kwargs.update(value)
+            elif (
+                # The positional SQL statement is independent of runtime bind
+                # values. Do not extend this exception to user-defined wrappers
+                # or to calls where kwargs could supply the destination.
+                not self.pure
+                and isinstance(node.func, ast.Attribute)
+                and name in {"execute", "executemany", "exec_driver_sql", "copy_expert", "copy"}
+                and (owner is UNKNOWN or isinstance(owner, _Receiver) and owner.kind in {
+                    "engine", "connection", "cursor", "session"
+                })
+                and args and isinstance(args[0], (str, _SqlText, _SqlFragment, _Dml))
+                and (value is UNKNOWN or isinstance(value, dict) and _MISSING in value
+                     and all(key is _MISSING or isinstance(key, str) for key in value))
+            ):
+                unknown_bindings = True
             else:
                 self._diagnostic("CALL_ARGUMENTS_UNKNOWN", path, node)
                 return UNKNOWN
         if len(args) + len(kwargs) > MAX_ITEMS:
             raise _Limit()
+        if unknown_bindings:
+            # _method_call still validates the receiver and _sql/_orm still
+            # require a proven target. Unknown SQL identifiers remain unknown.
+            return self._method_call(owner, name, args, kwargs, path, node)
         if owner is _BLOCKED_IMPORT or function is _BLOCKED_IMPORT:
             return _BLOCKED_IMPORT
         if owner is _OPAQUE or function is _OPAQUE:
@@ -1858,25 +1884,56 @@ class PythonLoaderAnalyzer:
         finally:
             self.stack.pop()
 
-    def _track_origin(self, value, origin, seen=None):
+    def _mask_descendants(self, value, origin):
+        """On a fresh source evaluation, discard mutated nested values only."""
+        paths = self.invalidated_descendants.get(origin, ())
+        for trail in sorted(paths, key=len):
+            current = value
+            for key in trail[:-1]:
+                if not isinstance(current, dict) or key not in current:
+                    break
+                current = current[key]
+            else:
+                if isinstance(current, dict) and trail[-1] in current:
+                    current[trail[-1]] = UNKNOWN
+        return value
+
+    def _track_origin(self, value, origin, seen=None, trail=()):
         seen = set() if seen is None else seen
         if id(value) in seen or not isinstance(value, (dict, tuple, _Instance)):
             return
-        seen.add(id(value))
+        # Track every alias path, not just the first path through the value.
+        # The recursion stack still prevents cycles; _tick bounds alias fanout.
+        seen = seen | {id(value)}
         self._tick()
         if isinstance(value, (dict, _Instance)):
             _, origins = self.mutable_origins.setdefault(id(value), (value, set()))
-            origins.add(origin)
-        children = value.values() if isinstance(value, dict) else value.attrs.values() if isinstance(value, _Instance) else value
-        for child in children:
-            self._track_origin(child, origin, seen)
+            origins.add((origin, trail))
+        if isinstance(value, dict):
+            for key, child in value.items():
+                child_trail = (*trail, key) if trail is not None and key is not _MISSING else None
+                self._track_origin(child, origin, seen, child_trail)
+        else:
+            children = value.attrs.values() if isinstance(value, _Instance) else value
+            for child in children:
+                # Unknown container semantics: invalidate the entire origin.
+                self._track_origin(child, origin, seen, None)
 
     def _mark_mutated(self, value):
         if self.pure:
             return
         entry = self.mutable_origins.get(id(value))
         if entry:
-            for kind, owner, name in entry[1]:
+            for origin, trail in entry[1]:
+                kind, owner, name = origin
+                if trail:
+                    paths = self.invalidated_descendants.setdefault(origin, set())
+                    if len(paths) >= MAX_ITEMS and trail not in paths:
+                        # Fall back to invalidating the whole origin at the cap.
+                        paths.clear()
+                    else:
+                        paths.add(trail)
+                        continue
                 if kind == "module":
                     self.invalidated_globals.add((owner, name))
                 else:

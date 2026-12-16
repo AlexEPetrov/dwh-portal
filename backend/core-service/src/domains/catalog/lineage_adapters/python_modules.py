@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
@@ -96,6 +97,7 @@ class PythonModulesLineageAdapter:
             "unresolved": 0,
             "diagnostics": len(sources.invalid),
             "mode": mode,
+            "module_outcomes": {},
         }
         try:
             catalog_tables = self._catalog_write_targets()
@@ -107,8 +109,31 @@ class PythonModulesLineageAdapter:
                 len(processes),
                 mode,
             )
-            for process in processes:
-                self._ingest_process(process, sources, catalog_tables, started, mode, details)
+            for index, process in enumerate(processes, 1):
+                module_name = str(process.attributes.get("module") or "").strip()
+                entry_point = process.attributes.get("entry_point") or "<auto>"
+                tick = time.monotonic()
+                before = {key: details[key] for key in ("writes", "storages", "unresolved", "diagnostics")}
+                logger.info(
+                    "python_modules: [%s/%s] анализ модуля %s, entry_point=%s, process=%s",
+                    index, len(processes), module_name, entry_point, process.id,
+                )
+                try:
+                    outcome = self._ingest_process(process, sources, catalog_tables, started, mode, details)
+                except Exception:
+                    logger.exception("python_modules: ошибка анализа модуля %s, process=%s", module_name, process.id)
+                    raise
+                outcomes = details["module_outcomes"]
+                outcomes[outcome] = outcomes.get(outcome, 0) + 1
+                logger.info(
+                    "python_modules: [%s/%s] модуль %s завершён, status=%s, "
+                    "writes=%s, storages=%s, unresolved=%s, diagnostics=%s, elapsed_ms=%d",
+                    index, len(processes), module_name, outcome,
+                    *(details[key] - before[key] for key in before),
+                    (time.monotonic() - tick) * 1000,
+                )
+            logger.info("python_modules: сбор завершён, outcomes=%s, writes=%s, storages=%s",
+                        details["module_outcomes"], details["writes"], details["storages"])
             message = (
                 f"Scanned {details['processes']} processes, "
                 f"resolved {details['resolved']}, writes {details['writes']}"
@@ -170,7 +195,7 @@ class PythonModulesLineageAdapter:
         now: datetime.datetime,
         mode: str,
         details: dict,
-    ) -> None:
+    ) -> str:
         module_name = str(process.attributes.get("module") or "").strip()
         try:
             entry = sources.resolve(module_name)
@@ -189,7 +214,7 @@ class PythonModulesLineageAdapter:
             self._mark_process(
                 process, MetadataStatus.MISSING, LineageStatus.UNRESOLVED, now, source_files=[]
             )
-            return
+            return "MODULE_AMBIGUOUS"
         if entry is None:
             for root in sources.roots:
                 _log_module_lookup(module_name, root, None, [], [])
@@ -203,8 +228,9 @@ class PythonModulesLineageAdapter:
                     "module": module_name,
                 },
             )
-            self._mark_process(process, MetadataStatus.MISSING, LineageStatus.UNRESOLVED, now)
-            return
+            process.attributes = {**process.attributes, "write_evidence": []}
+            self._mark_process(process, MetadataStatus.MISSING, LineageStatus.UNRESOLVED, now, source_files=[])
+            return "MODULE_FILE_MISSING"
 
         analyzer = PythonLoaderAnalyzer(sources)
         analysis = analyzer.analyze(
@@ -230,6 +256,16 @@ class PythonModulesLineageAdapter:
         for diagnostic in analysis.diagnostics:
             details["diagnostics"] += 1
             self._diagnostic(process.id, now, diagnostic)
+        if analysis.diagnostics:
+            # Avoid logging SQL or runtime payloads. Codes and source positions
+            # are sufficient to diagnose missing/partial static lineage.
+            preview = "; ".join(
+                f"{d.get('code')}@{d.get('file', '?')}:{d.get('line', '?')}"
+                for d in analysis.diagnostics[:12]
+            )
+            logger.info("python_modules: модуль %s, диагностика (%d): %s%s",
+                        module_name, len(analysis.diagnostics), preview,
+                        f"; ещё {len(analysis.diagnostics) - 12}" if len(analysis.diagnostics) > 12 else "")
         if len(matched) < len(refs):
             details["diagnostics"] += 1
             self._diagnostic(
@@ -243,25 +279,26 @@ class PythonModulesLineageAdapter:
 
         _log_module_lookup(module_name, sources.owner(entry), entry, refs, matched)
         if not matched and not path_refs:
-            details["diagnostics"] += 1
-            self._diagnostic(
-                process.id,
-                now,
-                {
-                    "code": "NO_WRITE_TARGETS",
-                    "message": f"no write targets found in module closure for {module_name}",
-                    "module": module_name,
-                    "entry": sources.label(entry),
-                },
-            )
+            if not refs:
+                details["diagnostics"] += 1
+                self._diagnostic(
+                    process.id,
+                    now,
+                    {
+                        "code": "NO_WRITE_TARGETS",
+                        "message": f"no write targets found in module closure for {module_name}",
+                        "module": module_name,
+                        "entry": sources.label(entry),
+                    },
+                )
             self._mark_process(
                 process,
-                MetadataStatus.MISSING,
+                MetadataStatus.OK if refs else MetadataStatus.MISSING,
                 LineageStatus.UNRESOLVED,
                 now,
                 source_files=analysis.source_files,
             )
-            return
+            return "TABLE_TARGET_UNMATCHED" if refs else "NO_WRITE_TARGETS"
 
         unresolved = 0
         for table in matched:
@@ -284,6 +321,11 @@ class PythonModulesLineageAdapter:
             process, MetadataStatus.OK, lineage, now, source_files=analysis.source_files
         )
         details["resolved"] += 1
+        if not matched:
+            return "STORAGE_ONLY"
+        if unresolved or analysis.diagnostics or len(matched) < len(refs):
+            return "PARTIAL"
+        return "RESOLVED"
 
     def _ensure_closure(
         self, entry: Path, analyzer: PythonLoaderAnalyzer, facts_cache: dict[Path, Any]
