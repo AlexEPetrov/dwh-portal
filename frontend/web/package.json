@@ -15,8 +15,6 @@
   },
   "dependencies": {
     "@ant-design/icons": "^5.4.0",
-    "@antv/g6": "^5.1.1",
-    "@antv/g6-extension-react": "^0.2.7",
     "@asset-management/app-shell": "0.1.0",
     "@asset-management/ui-kit": "0.1.0",
     "@dagrejs/dagre": "^1.1.8",
