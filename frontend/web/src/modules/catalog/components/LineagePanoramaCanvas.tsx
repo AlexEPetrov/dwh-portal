@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { atlasChainContext, atlasFocusBounds, atlasLevel, atlasPointLabel, type AtlasModel, type AtlasSearch, type District, type Territory } from '../lineageAtlasModel';
 import { PITCH, type ObjectPoint, type Point, type Region } from '../lineagePanoramaModel';
 import { ruCardType as ruAssetLabel, ruCountedType } from '../ruLabels';
+import { drawFabricNode, drawFabricPlatform, fabricAccent, fabricColors, fabricMarkerRadius, fabricObjectLabelsVisible, fabricNodeGeometry, fabricContains, fabricPlatformFaces, type FabricState } from './atlasFabric';
+import { lineageEdgeKind, lineageEdgeStyle, lineageBundleKey, lineageParallelOffsets, type LineageEdgeKind } from './lineageVisualSemantics';
+import LineageEdgeLegend from './LineageEdgeLegend';
+import { orbitDragAzimuth, orbitDragSide, type OrbitDragSide } from './atlasOrbit';
 type Camera = {
     x: number;
     y: number;
@@ -11,18 +15,17 @@ type Camera = {
 };
 const ORBIT_START_PITCH = .75;
 const nodeGlyphs: Readonly<Record<string, string>> = {
-    SCHEMA: 'M1 1H11V11H1Z M3 6H9 M6 3V9',
-    TABLE: 'M1 2H11V10H1Z',
-    VIEW: 'M1 6L6 1L11 6L6 11Z',
-    MATERIALIZED_VIEW: 'M3 1H11V9H10 M1 3H9V11H1Z',
-    DATA_SOURCE: 'M11 6A5 5 0 1 1 1 6A5 5 0 1 1 11 6Z',
-    EXTRACTION_SOURCE: 'M6 1L11 10H1Z',
-    PROCESS: 'M3 1H9L12 6L9 11H3L0 6Z',
+    SCHEMA: 'M1 1H11V11H1Z M1 4H11 M5 4V11',
+    TABLE: 'M1 1.5H11V10.5H1Z M1 4.5H11 M1 7.5H11 M5 4.5V10.5',
+    VIEW: 'M1 6Q6 -1 11 6Q6 13 1 6Z M7.5 6A1.5 1.5 0 1 1 4.5 6A1.5 1.5 0 1 1 7.5 6',
+    MATERIALIZED_VIEW: 'M3 1H11V9H10 M1 3H9V11H1Z M1 6H9 M1 8.5H9',
+    DATA_SOURCE: 'M1 3C1 0 11 0 11 3V9C11 12 1 12 1 9Z M1 3C1 6 11 6 11 3 M1 6C1 9 11 9 11 6',
+    EXTRACTION_SOURCE: 'M2 2H10L7 6V10L5 11V6Z',
+    PROCESS: 'M2 2H10V10H2Z M4 6H8 M6 4L8 6L6 8',
     STORAGE_LOCATION: 'M1 3C1 0 11 0 11 3V9C11 12 1 12 1 9Z M1 3C1 6 11 6 11 3',
 };
 const fallbackGlyph = 'M3 1H9L11 3V9L9 11H3L1 9V3Z';
-const palette: Record<string, string> = { SCHEMA: '#64748b', TABLE: '#4a7bc2', VIEW: '#8eaedf', MATERIALIZED_VIEW: '#a3b5d0', DATA_SOURCE: '#ae8547', EXTRACTION_SOURCE: '#bd9b64', PROCESS: '#9378c1', STORAGE_LOCATION: '#56868b' };
-const typeColor = (type?: string) => type ? palette[type] ?? '#7893b0' : '#7893b0';
+const typeColor = fabricAccent;
 const nightInk: Readonly<Record<string, string>> = {
     '#d9e4ef': '#0b1220', '#e5eef9': '#233e60', '#edf3f9': '#18283e', '#356ca9': '#6ba7ea',
     '#b9ccdf': '#4a6280', '#b4cce7': '#294a70', '#d8e5f2': '#21344d', '#c4d5e7': '#475f7e',
@@ -33,6 +36,7 @@ const nightInk: Readonly<Record<string, string>> = {
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const rotate = (p: Point, a: number) => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
 const boundary = (r: Pick<Region, 'x' | 'y' | 'w' | 'h'>, p: Point) => { const dx = p.x - r.x, dy = p.y - r.y; const f = Math.min(dx ? r.w / 2 / Math.abs(dx) : Infinity, dy ? r.h / 2 / Math.abs(dy) : Infinity); return Number.isFinite(f) ? { x: r.x + dx * f, y: r.y + dy * f } : { x: r.x, y: r.y }; };
+export type AtlasOrientation = Pick<Camera, 'angle' | 'pitch'> & { mode: 'pan' | 'rotate' };
 // Only the most recent camera for each projection is retained across view switches.
 const savedCameras = new Map<string, {
     selected?: string;
@@ -42,7 +46,7 @@ const savedCameras = new Map<string, {
     worldW: number;
     worldH: number;
 }>();
-const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, cameraKey, highlightedEdges, search, chainMode, dark, fitOverview, resetCameraOnMount }: {
+const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, cameraKey, highlightedEdges, search, chainMode, dark, fitOverview, resetCameraOnMount, orientationRef, onOpenProperties }: {
     model: AtlasModel;
     cameraKey: string;
     highlightedEdges?: ReadonlySet<string>;
@@ -51,6 +55,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     dark?: boolean;
     fitOverview?: boolean;
     resetCameraOnMount?: boolean;
+    orientationRef?: MutableRefObject<AtlasOrientation>;
     onReset: () => void;
     selected?: string;
     focus: {
@@ -58,9 +63,13 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         revision: number;
     } | null;
     onSelect: (id: string) => void;
+    onOpenProperties: (id: string) => void;
 }) => {
     const ref = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null);
-    const [size, setSize] = useState({ w: 1, h: 1 }), [camera, setCamera] = useState<Camera | null>(null), [mode, setMode] = useState<'pan' | 'rotate'>('pan');
+    // Capture the last committed view before a keyed subgraph remount. Only the
+    // orientation transfers; the new graph has its own fitted center and scale.
+    const initialOrientation = useRef<AtlasOrientation>(fitOverview && orientationRef ? { ...orientationRef.current } : { angle: 0, pitch: 0, mode: 'pan' }).current;
+    const [size, setSize] = useState({ w: 1, h: 1 }), [camera, setCamera] = useState<Camera | null>(null), [mode, setMode] = useState<'pan' | 'rotate'>(initialOrientation.mode);
     const [hover, setHover] = useState<ObjectPoint | Territory | District | null>(null);
     const hoveredPoint = hover && 'node' in hover ? hover : null;
     const legendTypes = useMemo(() => [...new Set([...model.points.values()].map(point => point.node.asset_type))], [model]);
@@ -73,6 +82,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         id: number;
         moved: boolean;
         tool: 'pan' | 'rotate';
+        orbitSide: OrbitDragSide;
         select: boolean;
     } | null>(null);
     const hits = useRef<{
@@ -80,9 +90,26 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         x: number;
         y: number;
         r: number;
+        faces: Point[][];
     }[]>([]);
-    const fit = useMemo(() => ({ x: size.w / 2, y: size.h / 2, scale: Math.max(.00001, Math.min((size.w - 64) / model.width, (size.h - 64) / model.height, .9)), angle: 0, pitch: 0 }), [size, model.width, model.height]);
+    type HitTarget = ObjectPoint | Territory | District;
+    const labelHits = useRef<{ target: HitTarget; l: number; r: number; t: number; b: number }[]>([]);
+    const clickCandidate = useRef<HitTarget | null>(null);
+    const firstClick = useRef<HitTarget | null>(null);
+    const clickValid = useRef(false);
+    const fit = useMemo(() => {
+        const { angle, pitch } = initialOrientation;
+        const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+        const width = model.width * cos + model.height * sin;
+        const height = (model.width * sin + model.height * cos) * Math.cos(pitch);
+        return { x: size.w / 2, y: size.h / 2, scale: Math.max(.00001, Math.min((size.w - 64) / Math.max(1, width), (size.h - 64) / Math.max(1, height), .9)), angle, pitch };
+    }, [size, model.width, model.height, initialOrientation]);
     const cam = camera ?? fit;
+    useLayoutEffect(() => {
+        if (orientationRef && size.w >= 100 && size.h >= 100) {
+            orientationRef.current = { angle: cam.angle, pitch: cam.pitch, mode };
+        }
+    }, [orientationRef, cam.angle, cam.pitch, mode, size.w, size.h]);
     const level = atlasLevel(cam.scale);
     // As in the reference chain view, orbit is orthographic: distant groups stay readable.
     const tiltScale = Math.cos(cam.pitch);
@@ -123,7 +150,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         setMode('rotate');
         const current = liveCamera.current;
         if (current.pitch === 0) {
-            moveCamera(keepAnchor(current, { ...current, pitch: ORBIT_START_PITCH }, { x: size.w / 2, y: size.h / 2 }));
+            moveCamera(keepAnchor(current, { ...current, angle: current.angle || -.32, pitch: ORBIT_START_PITCH }, { x: size.w / 2, y: size.h / 2 }));
         }
     };
     const zoom = (factor: number, at = { x: size.w / 2, y: size.h / 2 }) => { stopAnimation(); setCamera(old => { const c = old ?? fit; const scale = clamp(c.scale * factor, fit.scale * .2, 4); const ratio = scale / c.scale; return { ...c, scale, x: at.x - (at.x - c.x) * ratio, y: at.y - (at.y - c.y) * ratio }; }); };
@@ -248,7 +275,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         type Box = Pick<Region, 'x' | 'y' | 'w' | 'h'>;
         const corners = (r: Box) => [project({ x: r.x - r.w / 2, y: r.y - r.h / 2 }), project({ x: r.x + r.w / 2, y: r.y - r.h / 2 }), project({ x: r.x + r.w / 2, y: r.y + r.h / 2 }), project({ x: r.x - r.w / 2, y: r.y + r.h / 2 })];
         const visible = (r: Box) => { const c = corners(r); return Math.max(...c.map(p => p.x)) >= 0 && Math.min(...c.map(p => p.x)) <= w && Math.max(...c.map(p => p.y)) >= 0 && Math.min(...c.map(p => p.y)) <= h; };
-        const polygon = (p: Point[], offset = 0) => { ctx.beginPath(); p.forEach((v, i) => i ? ctx.lineTo(v.x, v.y + offset) : ctx.moveTo(v.x, v.y + offset)); ctx.closePath(); };
+        const fabric = fabricColors(Boolean(dark));
         const activeTerritory = model.territoryByNode.get(selected ?? '');
         const activeDistrict = activeTerritory && model.districtByTerritory.get(activeTerritory.id);
         // Build a visible hierarchy cut. A district expands only when its child
@@ -312,6 +339,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             alpha: number;
             hot: boolean;
             below?: boolean;
+            target?: HitTarget;
         };
         let frame = 0;
         const draw = (now: number) => {
@@ -321,30 +349,12 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             ctx.clearRect(0, 0, w, h);
             const labels: Label[] = [];
             const drawn: typeof hits.current = [];
+            const drawnLabels: typeof labelHits.current = [];
             const box = (r: Box, fill: string, stroke: string | null, a: number, hot = false, tint?: string) => {
-                const c = corners(r);
-                ctx.globalAlpha = a;
-                if (stroke) {
-                    polygon(c, 3);
-                    ctx.fillStyle = ink('#d9e4ef');
-                    ctx.fill();
-                }
-                polygon(c);
-                ctx.fillStyle = ink(fill);
-                ctx.fill();
-                if (tint) {
-                    ctx.fillStyle = `${typeColor(tint)}${dark ? '32' : '26'}`;
-                    ctx.fill();
-                }
-                if (stroke) {
-                    ctx.strokeStyle = ink(stroke);
-                    ctx.lineWidth = hot ? 1.8 : 1;
-                    ctx.stroke();
-                }
-                ctx.globalAlpha = 1;
+                drawFabricPlatform(ctx, corners(r), { dark: Boolean(dark), fill: ink(fill), stroke: stroke ? ink(stroke) : null, opacity: a, hot, tint, pitch: cam.pitch });
             };
-            const label = (name: string, p: Point, priority: number, max: number, a: number, hot = false, below = false) => { if (inView(p, 0) && max >= 28)
-                labels.push({ name, p, priority, max, alpha: a, hot, below }); };
+            const label = (name: string, p: Point, priority: number, max: number, a: number, hot = false, below = false, target?: HitTarget) => { if (inView(p, 0) && max >= 28)
+                labels.push({ name, p, priority, max, alpha: a, hot, below, target }); };
             districtHits.current = visibleDistricts.filter(d => collapsed.has(d.id));
             territoryHits.current = visibleT.filter(t => !standalone.has(t));
             const labelledHeaders = new Set<string>();
@@ -362,7 +372,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                         const hot = search?.territories.has(t.id) || t === activeTerritory;
                         box(t, hot ? '#b4cce7' : '#d8e5f2', null, hot ? 1 : alpha('territory', t.id) * (chain && !chain.territories.has(t) ? .3 : 1), hot, model.points.get(t.assetId)?.node.asset_type ?? t.regions[0]?.type);
                         if (hot && search && search.matches.size <= 12)
-                            label(t.label, project({ x: t.x, y: t.y }), 0, 180, 1, true);
+                            label(t.label, project({ x: t.x, y: t.y }), 0, 180, 1, true, false, t);
                     }
             }
             for (const t of visibleT) {
@@ -376,7 +386,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const maxWidth = Math.min(260, t.w * cam.scale - 4);
                 const typedHeader = header && (fitOverview || header.node.id === selected || (model.incident.get(selected ?? '') ?? []).some(flow => flow.from === header || flow.to === header));
                 if (typedHeader && inView(position, 0) && maxWidth >= 28) labelledHeaders.add(header.node.id);
-                label(`${typedHeader ? `${ruAssetLabel(header.node.asset_type)} · ` : ''}${t.label}${search?.territories.has(t.id) ? ` · ${search.territories.get(t.id)}` : ''}`, position, typedHeader ? -1 : hot ? 1 : 3, maxWidth, a, Boolean(typedHeader || hot), true);
+                label(`${typedHeader ? `${ruAssetLabel(header.node.asset_type)} · ` : ''}${t.label}${search?.territories.has(t.id) ? ` · ${search.territories.get(t.id)}` : ''}`, position, typedHeader ? -1 : hot ? 1 : 3, maxWidth, a, Boolean(typedHeader || hot), true, t);
                 if (!expandedT.has(t.id))
                     for (const r of t.regions) {
                         if (visible(r))
@@ -398,26 +408,33 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 id: string;
                 w?: number;
                 h?: number;
+                marker?: boolean;
             };
-            const endpoint = (p: ObjectPoint, force: boolean): Endpoint => { const t = model.territoryByNode.get(p.node.id)!; const d = model.districtByTerritory.get(t.id); if (standalone.has(t)) return { id: p.node.id, x: p.x, y: p.y }; if (d && collapsed.has(d.id))
+            const markerEndpoint = (p: ObjectPoint): Endpoint => {
+                return { id: p.node.id, x: p.x, y: p.y, marker: true };
+            };
+            const endpoint = (p: ObjectPoint, force: boolean): Endpoint => { const t = model.territoryByNode.get(p.node.id)!; const d = model.districtByTerritory.get(t.id); if (standalone.has(t)) return markerEndpoint(p); if (d && collapsed.has(d.id))
                 return d; if (!expandedT.has(t.id))
                 return t; if (t.headerAssetId === p.node.id)
                 return { id: `header:${p.node.id}`, x: p.x, y: p.y }; if (p.region && (!visiblePoints.has(p.node.id) || (level !== 'labels' && model.flows.length > 75 && !force)))
-                return p.region; const radius = clamp(cam.scale * 13, 2.3, 9) / cam.scale; return { id: p.node.id, x: p.x, y: p.y, w: radius * 2, h: radius * 1.4 }; };
-            const links = new Map<string, {
-                a: Endpoint;
-                b: Endpoint;
-                count: number;
-                hot: boolean;
-                opacity: number;
-            }>();
+                return p.region; return markerEndpoint(p); };
+            type RenderLink = { a: Endpoint; b: Endpoint; kind: LineageEdgeKind; count: number; hot: boolean; opacity: number };
+            const links = new Map<string, RenderLink>();
             const focusedPoints = new Set<ObjectPoint>();
-            const detailLinks: { from: ObjectPoint; to: ObjectPoint }[] = [];
+            const detailLinks = new Map<string, RenderLink>();
+            const addDetail = (f: typeof model.flows[number]) => {
+                const a = markerEndpoint(f.from), b = markerEndpoint(f.to);
+                const kind = lineageEdgeKind(f.edge.relationship_type);
+                const key = lineageBundleKey(a.id, b.id, kind);
+                const item = detailLinks.get(key) ?? { a, b, kind, count: 0, hot: true, opacity: 1 };
+                item.count++;
+                detailLinks.set(key, item);
+            };
             for (const f of model.flows) {
                 if (f.from.node.id === selected || f.to.node.id === selected || highlightedEdges?.has(f.edge.id)) {
                     focusedPoints.add(f.from);
                     focusedPoints.add(f.to);
-                    detailLinks.push(f);
+                    addDetail(f);
                     continue;
                 }
                 const fromGroup = model.territoryByNode.get(f.from.node.id);
@@ -426,7 +443,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 if (schemaInternal && visiblePoints.has(f.from.node.id) && visiblePoints.has(f.to.node.id)) {
                     focusedPoints.add(f.from);
                     focusedPoints.add(f.to);
-                    detailLinks.push(f);
+                    addDetail(f);
                     continue;
                 }
                 const groupFlow = chain?.group && fromGroup && toGroup && fromGroup !== toGroup &&
@@ -436,53 +453,72 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const b = groupFlow && !standalone.has(toGroup) ? toGroup : schemaInternal && f.to.region ? f.to.region : endpoint(f.to, hot);
                 if (a.id === b.id)
                     continue;
-                const key = JSON.stringify([a.id, b.id]);
-                const item = links.get(key) ?? { a, b, count: 0, hot: false, opacity: 0 };
+                const kind = lineageEdgeKind(f.edge.relationship_type);
+                const key = lineageBundleKey(a.id, b.id, kind);
+                const item = links.get(key) ?? { a, b, kind, count: 0, hot: false, opacity: 0 };
                 item.count++;
                 item.hot ||= hot;
                 item.opacity = Math.max(item.opacity, alpha('edge', f.edge.id) * (chain && !groupFlow && !schemaInternal ? .22 : 1));
                 links.set(key, item);
             }
-            const edgePoint = (a: Endpoint, b: Endpoint) => project(a.w !== undefined && a.h !== undefined ? boundary({ x: a.x, y: a.y, w: a.w, h: a.h }, b) : a);
-            const drawEdge = (a: Point, b: Point, hot: boolean, opacity: number, count: number) => {
+            const edgePoint = (a: Endpoint, b: Endpoint) => {
+                if (a.marker) {
+                    const radius = fabricMarkerRadius(cam.scale) / cam.scale;
+                    return project(boundary({ ...a, w: radius * 2, h: radius * 1.4 }, b));
+                }
+                return project(a.w !== undefined && a.h !== undefined ? boundary({ x: a.x, y: a.y, w: a.w, h: a.h }, b) : a);
+            };
+            const drawEdge = (a: Point, b: Point, hot: boolean, opacity: number, count: number, kind: LineageEdgeKind, lane = 0) => {
                     if (Math.max(a.x, b.x) < -30 || Math.min(a.x, b.x) > w + 30 || Math.max(a.y, b.y) < -30 || Math.min(a.y, b.y) > h + 30 || Math.hypot(b.x - a.x, b.y - a.y) < 4)
                         return;
+                    const length = Math.hypot(b.x - a.x, b.y - a.y);
+                    const dx = -(b.y - a.y) / length * lane, dy = (b.x - a.x) / length * lane;
+                    a = { x: a.x + dx, y: a.y + dy };
+                    b = { x: b.x + dx, y: b.y + dy };
+                    const style = lineageEdgeStyle(kind, Boolean(dark), hot, count, opacity);
                     const vertical = Math.abs(b.y - a.y) > Math.abs(b.x - a.x);
                     const mid = vertical ? (a.y + b.y) / 2 : (a.x + b.x) / 2;
-                    ctx.globalAlpha = hot ? 1 : opacity;
+                    ctx.save();
+                    ctx.globalAlpha = style.opacity;
+                    ctx.setLineDash(style.dash);
                     ctx.beginPath();
                     ctx.moveTo(a.x, a.y);
                     if (vertical) ctx.bezierCurveTo(a.x, mid, b.x, mid, b.x, b.y);
                     else ctx.bezierCurveTo(mid, a.y, mid, b.y, b.x, b.y);
-                    ctx.strokeStyle = hot ? (dark ? '#49e2c2' : '#007d76') : (dark ? '#637a9b' : '#8096b3');
-                    ctx.lineWidth = hot ? Math.min(6, 2.6 + Math.sqrt(count) * .35) : Math.min(3, .65 + Math.sqrt(count) * .35);
+                    if (hot) {
+                        // A narrow casing separates active dependencies from platform edges.
+                        ctx.strokeStyle = style.casing;
+                        ctx.lineWidth = style.width + 2.2;
+                        ctx.lineCap = 'round';
+                        ctx.stroke();
+                    }
+                    ctx.strokeStyle = style.color;
+                    ctx.lineWidth = style.width;
                     ctx.stroke();
                     const angle = vertical ? (b.y >= mid ? Math.PI / 2 : -Math.PI / 2) : (b.x >= mid ? 0 : Math.PI);
                     ctx.beginPath();
                     ctx.moveTo(b.x, b.y);
-                    const head = hot ? 9 : 6;
+                    const head = style.head;
                     ctx.lineTo(b.x - head * Math.cos(angle - .5), b.y - head * Math.sin(angle - .5));
                     ctx.lineTo(b.x - head * Math.cos(angle + .5), b.y - head * Math.sin(angle + .5));
                     ctx.closePath();
-                    ctx.fillStyle = ctx.strokeStyle;
+                    ctx.fillStyle = style.color;
                     ctx.fill();
-                    ctx.globalAlpha = 1;
+                    ctx.restore();
             };
-            for (const hot of [false, true])
-                for (const f of links.values()) {
-                    if (f.hot === hot)
-                        drawEdge(edgePoint(f.a, f.b), edgePoint(f.b, f.a), hot, f.opacity * (!chain && detailLinks.length ? .55 : 1), f.count);
-                }
-            const markerRadius = clamp(cam.scale * 13, 2.3, 9);
-            for (const { from, to } of detailLinks) {
-                const a = project(from), b = project(to);
-                const axis = Math.abs(b.y - a.y) > Math.abs(b.x - a.x) ? 'y' : 'x';
-                const delta = b[axis] - a[axis];
-                const inset = Math.sign(delta) * Math.min(markerRadius * (axis === 'y' ? .7 : 1), Math.max(0, (Math.abs(delta) - 6) / 2));
-                a[axis] += inset;
-                b[axis] -= inset;
-                drawEdge(a, b, true, 1, 1);
+            const renderLinks = new Map(links);
+            for (const [key, detail] of detailLinks) {
+                const existing = renderLinks.get(key);
+                renderLinks.set(key, existing ? { ...detail, count: detail.count + existing.count } : detail);
             }
+            const lanes = lineageParallelOffsets([...renderLinks.values()].map(f => ({ from: f.a.id, to: f.b.id, kind: f.kind })));
+            for (const hot of [false, true])
+                for (const [key, f] of renderLinks) {
+                    if (f.hot === hot)
+                        drawEdge(edgePoint(f.a, f.b), edgePoint(f.b, f.a), hot, f.opacity * (!chain && detailLinks.size ? .55 : 1), f.count, f.kind, lanes.get(key));
+                }
+            const markerRadius = fabricMarkerRadius(cam.scale);
+            const showObjectLabels = fabricObjectLabelsVisible(cam.scale, cam.pitch, PITCH);
             const mark = (p: ObjectPoint) => {
                 const territory = model.territoryByNode.get(p.node.id);
                 const isStandalone = territory && standalone.get(territory) === p;
@@ -491,50 +527,29 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 if (!inView(v, 10))
                     return;
                 const linked = focusedPoints.has(p);
-                const hot = p.node.id === selected || p === hoveredPoint || Boolean(search?.matches.has(p.node.id));
-                const radius = markerRadius, a = hot || focusedPoints.has(p) ? 1 : alpha('point', p.node.id) * (chain && territory && !chain.territories.has(territory) ? .3 : 1);
-                ctx.globalAlpha = a;
-                ctx.save();
-                const scale = radius / 6;
-                ctx.translate(v.x - radius, v.y - radius);
-                ctx.scale(scale, scale);
-                const glyph = glyphPaths.get(p.node.asset_type)!;
-                ctx.fillStyle = typeColor(p.node.asset_type);
-                ctx.fill(glyph);
-                ctx.strokeStyle = ink(hot ? '#174e90' : '#6b8eae');
-                ctx.lineWidth = (hot ? 1.6 : .9) / scale;
-                ctx.stroke(glyph);
-                ctx.restore();
-                if (p === hoveredPoint) {
-                    ctx.beginPath();
-                    ctx.arc(v.x, v.y, radius + 4, 0, Math.PI * 2);
-                    ctx.strokeStyle = ink('#123f72');
-                    ctx.lineWidth = 1.5;
-                    ctx.stroke();
-                }
-                ctx.globalAlpha = 1;
-                drawn.push({ point: p, x: v.x, y: v.y, r: Math.max(6, radius + 3) });
-                if (!labelledHeaders.has(p.node.id) && (isStandalone || hot || linked || level === 'labels' || p.region?.nodes.length === 1 || fitOverview && model.points.size <= 24)) {
+                const state: FabricState = p.node.id === selected ? 'selected' : p === hoveredPoint ? 'hover' : search?.matches.has(p.node.id) ? 'match' : linked ? 'linked' : 'idle';
+                const hot = state === 'selected' || state === 'hover' || state === 'match';
+                const radius = markerRadius, a = hot || linked ? 1 : alpha('point', p.node.id) * (chain && territory && !chain.territories.has(territory) ? .3 : 1);
+                drawFabricNode(ctx, v, radius, p.node.asset_type, glyphPaths.get(p.node.asset_type)!, state, a, Boolean(dark), cam);
+                const geometry = fabricNodeGeometry(v, radius, cam);
+                drawn.push({ point: p, x: v.x, y: v.y - geometry.rise / 2, r: Math.max(3, radius), faces: geometry.faces });
+                if (showObjectLabels && !labelledHeaders.has(p.node.id)) {
                     const name = atlasPointLabel(p.node);
-                    label(isStandalone || hot || linked || fitOverview && model.points.size <= 24 ? `${ruAssetLabel(p.node.asset_type)} · ${name}` : name, { x: v.x, y: v.y + radius + 7 }, hot ? -2 : linked ? -1 : 5, 300, a, hot || linked, true);
+                    const priority = state === 'selected' ? -3 : state === 'hover' ? -2 : hot || linked ? -1 : 5;
+                    const typedGroup = !isStandalone && p.region?.type === p.node.asset_type && Boolean(territory);
+                    const showType = !typedGroup && (isStandalone || hot || linked || fitOverview && model.points.size <= 24);
+                    label(showType ? `${ruAssetLabel(p.node.asset_type)} · ${name}` : name, { x: v.x, y: Math.max(...geometry.base.map(q => q.y)) + 7 }, priority, 300, a, hot || linked, true, p);
                 }
             };
-            for (const id of visiblePoints) {
-                const point = model.points.get(id)!;
-                if (!focusedPoints.has(point)) mark(point);
-            }
-            for (const point of focusedPoints) mark(point);
-            for (const point of standalone.values()) {
-                if (!visiblePoints.has(point.node.id) && !focusedPoints.has(point)) mark(point);
-            }
+            const paintPoints = new Set<ObjectPoint>(focusedPoints);
+            for (const id of visiblePoints) paintPoints.add(model.points.get(id)!);
+            for (const point of standalone.values()) paintPoints.add(point);
             if (fitOverview && model.points.size <= 24) {
-                for (const point of model.points.values()) {
-                    const territory = model.territoryByNode.get(point.node.id);
-                    if (!visiblePoints.has(point.node.id) && !focusedPoints.has(point) && !(territory && standalone.has(territory))) mark(point);
-                }
+                for (const point of model.points.values()) paintPoints.add(point);
             }
-            else if (activePoint && !(activeTerritory && standalone.has(activeTerritory)) && !focusedPoints.has(activePoint) && !visiblePoints.has(activePoint.node.id) && (!activeDistrict || !collapsed.has(activeDistrict.id)))
-                mark(activePoint);
+            else if (activePoint && (!activeDistrict || !collapsed.has(activeDistrict.id))) paintPoints.add(activePoint);
+            // Painter order is determined by the projected ground position, not selection.
+            for (const point of [...paintPoints].sort((a, b) => project(a).y - project(b).y || a.node.id.localeCompare(b.node.id))) mark(point);
             // One shared spatial collision index for every label type. No labels
             // on tiny tiles, and no fixed-size text pile-up at fit-to-world.
             const grid = new Map<string, {
@@ -553,8 +568,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                     out.push(`${x}:${y}`); return out; };
             labels.sort((a, b) => a.priority - b.priority || b.alpha - a.alpha);
             for (const l of labels) {
-                ctx.font = `${l.hot ? 600 : 400} 11px system-ui`;
-                const tw = Math.min(l.max, Math.max(28, ctx.measureText(l.name).width + 10));
+                ctx.font = `${l.hot ? 600 : l.priority <= 3 ? 500 : 400} ${l.priority <= 3 ? 12 : 11}px "IBM Plex Sans", system-ui, sans-serif`;
+                const tw = Math.min(l.max, Math.max(28, ctx.measureText(l.name).width + 12));
                 if (tw < 28)
                     continue;
                 const y = l.below ? l.p.y : l.p.y - 9;
@@ -570,15 +585,21 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                     grid.set(k, list);
                 }
                 ctx.globalAlpha = l.alpha;
-                ctx.fillStyle = ink('#24476e');
+                if (l.priority <= -2) {
+                    ctx.beginPath(); ctx.roundRect(r.l, r.t, r.r - r.l, r.b - r.t, 4);
+                    ctx.fillStyle = fabric.label; ctx.fill();
+                }
+                ctx.fillStyle = l.hot ? fabric.accent : l.priority <= 3 ? fabric.ink : fabric.muted;
                 ctx.textAlign = 'center';
                 let name = l.name;
                 while (name.length > 1 && ctx.measureText(name).width > tw - 6)
                     name = name.slice(0, -2) + '…';
                 ctx.fillText(name, l.p.x, r.t + 12, tw - 6);
+                if (l.target) drawnLabels.push({ ...r, target: l.target });
                 ctx.globalAlpha = 1;
             }
             hits.current = drawn;
+            labelHits.current = drawnLabels;
             canvas.dataset.visibleLabels = String([...new Set([...grid.values()].flat())].length);
             canvas.dataset.collapsedDistricts = String(collapsed.size);
             if (blend < 1)
@@ -593,19 +614,26 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         clientY: number;
     }) => {
         const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-        let best: ObjectPoint | null = null, d = Infinity;
-        for (const p of hits.current) {
-            const dist = Math.hypot(p.x - x, p.y - y);
-            if (dist <= p.r && dist < d) {
-                best = p.point;
-                d = dist;
-            }
+        // Labels are painted above geometry, so their actual visible bounds win.
+        const label = labelHits.current.find(l => x >= l.l && x <= l.r && y >= l.t && y <= l.b);
+        if (label) return label.target;
+        for (let i = hits.current.length - 1; i >= 0; i--) {
+            const node = hits.current[i];
+            if (node.faces.some(face => fabricContains({ x, y }, face))) return node.point;
         }
-        if (best) return best;
-        const world = unproject({ x, y });
-        const contains = (box: Territory | District) =>
-            Math.abs(world.x - box.x) <= box.w / 2 && Math.abs(world.y - box.y) <= box.h / 2;
-        return territoryHits.current.find(contains) ?? districtHits.current.find(contains) ?? null;
+        // Only tiny markers get an accessibility hit margin; large tilted nodes use their faces.
+        const tiny = hits.current.find(p => p.r <= 4 && Math.hypot(p.x - x, p.y - y) <= 5);
+        if (tiny) return tiny.point;
+        const facesHit = (box: Territory | District) => {
+            const points = [
+                { x: box.x - box.w / 2, y: box.y - box.h / 2 },
+                { x: box.x + box.w / 2, y: box.y - box.h / 2 },
+                { x: box.x + box.w / 2, y: box.y + box.h / 2 },
+                { x: box.x - box.w / 2, y: box.y + box.h / 2 },
+            ].map(p => project(p));
+            return fabricPlatformFaces(points, cam.pitch).some(face => fabricContains({ x, y }, face));
+        };
+        return [...territoryHits.current].reverse().find(facesHit) ?? [...districtHits.current].reverse().find(facesHit) ?? null;
     };
     const revealDistrict = (d: District, e: {
         currentTarget: HTMLCanvasElement;
@@ -627,6 +655,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             drag.current = {
                 x: e.clientX, y: e.clientY, id: e.pointerId, moved: false,
                 tool: e.button !== 0 ? 'pan' : e.shiftKey || e.altKey ? 'rotate' : mode,
+                orbitSide: orbitDragSide(e.clientY - e.currentTarget.getBoundingClientRect().top, size.h / 2),
                 select: e.button === 0 && !e.shiftKey && !e.altKey,
             };
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -648,7 +677,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const c = old ?? fit;
                 if (d.tool === 'pan') return { ...c, x: c.x + dx, y: c.y + dy };
                 const pivot = { x: size.w / 2, y: size.h / 2 };
-                const next = { ...c, angle: c.angle + dx * .004, pitch: clamp(c.pitch - dy * .0035, 0, 1.15) };
+                const next = { ...c, angle: orbitDragAzimuth(c.angle, dx, d.orbitSide), pitch: clamp(c.pitch - dy * .0055, 0, Math.PI * 86 / 180) };
                 return keepAnchor(c, next, pivot);
             });
         }} onPointerUp={e => {
@@ -657,34 +686,35 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             drag.current = null;
             if (e.currentTarget.hasPointerCapture(e.pointerId))
                 e.currentTarget.releasePointerCapture(e.pointerId);
-            if (d.moved || !d.select)
-                return;
-            const target = hit(e);
+            clickValid.current = !d.moved && d.select;
+            clickCandidate.current = clickValid.current ? hit(e) : null;
+        }} onClick={e => {
+            if (e.detail > 1) return;
+            const target = clickCandidate.current;
+            firstClick.current = target;
             if (!target) return;
             if ('node' in target) onSelect(target.node.id);
             else if ('assetId' in target) onSelect(target.assetId);
             else revealDistrict(target, e);
-        }} onLostPointerCapture={e => { if (drag.current?.id === e.pointerId) drag.current = null; }} onPointerCancel={e => { if (drag.current?.id === e.pointerId) drag.current = null; setHover(null); }} onPointerLeave={() => setHover(null)} onDoubleClick={e => {
-            if (e.shiftKey || e.altKey) return;
-            const target = hit(e);
-            if (!target) return;
-            if ('territories' in target) revealDistrict(target, e);
-            else {
-                const id = 'node' in target ? target.node.id : target.assetId;
-                center(id);
-                onSelect(id);
-            }
+        }} onLostPointerCapture={e => { if (drag.current?.id === e.pointerId) drag.current = null; }} onPointerCancel={e => { if (drag.current?.id === e.pointerId) drag.current = null; clickCandidate.current = null; firstClick.current = null; clickValid.current = false; setHover(null); }} onPointerLeave={() => setHover(null)} onDoubleClick={e => {
+            if (e.shiftKey || e.altKey || !clickValid.current) return;
+            // The first click may redraw labels; use the originally clicked object.
+            const target = firstClick.current;
+            firstClick.current = null;
+            if (!target || 'territories' in target) return;
+            onOpenProperties('node' in target ? target.node.id : target.assetId);
         }}/>
   <details className="lp-legend">
-    <summary>Типы узлов</summary>
+    <summary>Условные обозначения</summary>
     <ul>
       {legendTypes.map(type => (
         <li key={type}>
-          <svg viewBox="-1 -1 14 14" aria-hidden="true"><path d={nodeGlyphs[type] ?? fallbackGlyph} style={{ fill: typeColor(type) }} /></svg>
+          <svg viewBox="-1 -1 14 14" aria-hidden="true"><path d={nodeGlyphs[type] ?? fallbackGlyph} style={{ fill: 'none', stroke: typeColor(type) }} /></svg>
           {ruAssetLabel(type)}
         </li>
       ))}
     </ul>
+    <LineageEdgeLegend dark={Boolean(dark)} kinds={[...new Set(model.flows.map(flow => lineageEdgeKind(flow.edge.relationship_type)))]}/>
   </details>
   {hover && (
     <div className="lp-hover">
@@ -692,7 +722,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
       <span>{'node' in hover
         ? `${ruAssetLabel(hover.node.asset_type)} · ${model.incident.get(hover.node.id)?.length ?? 0} связей`
         : `${'territories' in hover ? 'Область' : 'Территория'} · ${hover.count} об.`}</span>
-      <span>{'territories' in hover ? 'Клик — приблизить область' : 'Клик — показать цепочку объекта'}</span>
+      <span>{'territories' in hover ? 'Клик — приблизить область' : 'Клик — связи · двойной клик — свойства'}</span>
     </div>
   )}
   <div className="lp-controls"><span>{level === 'regions' ? 'Территории' : level === 'objects' ? 'Объекты' : 'Названия и связи'} · {Math.round(cam.scale / fit.scale * 100)}%</span><button aria-pressed={mode === 'pan'} onClick={() => setMode('pan')}>Сдвиг</button><button aria-pressed={mode === 'rotate'} onClick={chooseRotate}>Поворот</button><button aria-label="Отдалить" onClick={() => zoom(1 / 1.25)}>−</button><button aria-label="Приблизить" onClick={() => zoom(1.25)}>+</button>{[['←', 48, 0], ['↑', 0, 48], ['↓', 0, -48], ['→', -48, 0]].map(([label, dx, dy]) => <button key={label} onClick={() => { stopAnimation(); setCamera(old => { const c = old ?? fit; return { ...c, x: c.x + Number(dx), y: c.y + Number(dy) }; }); }}>{label}</button>)}<button onClick={() => { stopAnimation(); setCamera(null); setMode('pan'); onReset(); }}>Вся область</button></div>

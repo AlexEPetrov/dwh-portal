@@ -111,3 +111,37 @@
   .lm-workspace,.la-workspace.has-inspector { grid-template-columns:minmax(0,1fr); grid-template-rows:440px auto; flex:0 0 auto; }
   .lm-inspector { border-left:0; border-top:1px solid var(--lm-line); max-height:420px; }
 }
+
+/* Corporate Data Fabric — the map is a matte surface, not a decorative grid. */
+.la-page {
+  --lm-canvas:#e9eef4; --lm-paper:#f8fafc; --lm-ink:#273b51; --lm-muted:#63758a;
+  --lm-line:#c9d4df; --lm-accent:#285d9d; --lm-selected:#e1ecfa; --lm-flow-focus:#92500a;
+}
+.la-page[data-atlas-theme='dark'] {
+  --lm-canvas:#111d2b; --lm-paper:#172638; --lm-ink:#d9e5f2; --lm-muted:#9cacc0;
+  --lm-line:#35485f; --lm-accent:#9bc5ff; --lm-selected:#304b6b; --lm-flow-focus:#ffd18a;
+}
+.la-page .lm-map-panel,.la-page[data-atlas-theme='dark'] .lm-map-panel { background:var(--lm-canvas); background-image:none; }
+.la-page .lm-toolbar { border:0; padding:4px 0; }
+.la-page .lm-workspace { border-radius:10px; }
+.la-page .la-chain-card,.la-page .lp-legend,.la-page .lp-hover { background:var(--lm-paper); border-color:var(--lm-line); border-radius:8px; }
+.la-page .lp-controls button,.la-page .lp-controls span { background:var(--lm-paper); border-color:var(--lm-line); border-radius:5px; }
+.la-page .lp-controls button[aria-pressed='true'] { background:var(--lm-selected); color:var(--lm-accent); }
+.la-page .lp-legend svg { fill:none; stroke-width:1.15; }
+.la-page .lp-legend li svg path { fill:none!important;  }
+.la-page .lp-legend li { gap:8px; margin-block:5px; }
+.la-page .la-summary,.la-page .la-search-status { color:var(--lm-muted); }
+.la-page .lm-inline-metrics b { font-weight:500; font-variant-numeric:tabular-nums; }
+/* Keep the complete object action strip in one row. */
+.la-page .la-chain-card { max-width:min(460px,calc(100% - 24px)); }
+.la-page .la-chain-actions { flex-wrap:nowrap; overflow-x:auto; }
+
+/* Opening properties must not change the camera viewport or move an object. */
+.la-page .la-workspace.has-inspector { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+.la-page .la-workspace.has-inspector > .la-inspector {
+  position:absolute; z-index:4; inset:0 0 0 auto; width:min(420px,100%); max-height:none;
+  border-top:0; border-left:1px solid var(--lm-line); box-shadow:-8px 0 24px #0002;
+}
+@media(max-width:900px) {
+  .la-page .la-workspace.has-inspector { grid-template-rows:440px; }
+}

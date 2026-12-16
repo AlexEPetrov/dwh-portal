@@ -1,0 +1,28 @@
+diff --git a/frontend/web/src/modules/catalog/components/atlasFabric.ts b/frontend/web/src/modules/catalog/components/atlasFabric.ts
+--- a/frontend/web/src/modules/catalog/components/atlasFabric.ts
++++ b/frontend/web/src/modules/catalog/components/atlasFabric.ts
+@@ -15,2 +15,7 @@
+ export const fabricMarkerRadius = (scale: number) => Math.min(18, Math.max(2.3, scale * 19));
++/** Individual names are detail-level only. Use the narrowest projected cell
++ * spacing in CSS pixels, so tilting the map cannot force labels into a crowd.
++ * Selection, hover and fit-to-subgraph do not override this rule. */
++export const fabricObjectLabelsVisible = (scale: number, pitch: number, worldPitch: number) =>
++    worldPitch * scale * Math.cos(pitch) >= 64 && fabricMarkerRadius(scale) >= 9;
+ const fabricAccents: Readonly<Record<string, string>> = {
+diff --git a/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx b/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
+--- a/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
++++ b/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
+@@ -4,3 +4,3 @@
+ import { ruCardType as ruAssetLabel, ruCountedType } from '../ruLabels';
+-import { drawFabricNode, drawFabricPlatform, fabricAccent, fabricColors, fabricEdgeStyle, fabricMarkerRadius, fabricNodeGeometry, fabricContains, fabricPlatformFaces, type FabricState } from './atlasFabric';
++import { drawFabricNode, drawFabricPlatform, fabricAccent, fabricColors, fabricEdgeStyle, fabricMarkerRadius, fabricObjectLabelsVisible, fabricNodeGeometry, fabricContains, fabricPlatformFaces, type FabricState } from './atlasFabric';
+ type Camera = {
+@@ -500,2 +500,3 @@
+             const markerRadius = fabricMarkerRadius(cam.scale);
++            const showObjectLabels = fabricObjectLabelsVisible(cam.scale, cam.pitch, PITCH);
+             for (const { from, to } of detailLinks) {
+@@ -517,3 +518,3 @@
+                 drawn.push({ point: p, x: v.x, y: v.y - geometry.rise / 2, r: Math.max(3, radius), faces: geometry.faces });
+-                if (!labelledHeaders.has(p.node.id) && (isStandalone || hot || linked || level === 'labels' || p.region?.nodes.length === 1 || fitOverview && model.points.size <= 24)) {
++                if (showObjectLabels && !labelledHeaders.has(p.node.id)) {
+                     const name = atlasPointLabel(p.node);

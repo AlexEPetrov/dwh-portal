@@ -61,9 +61,7 @@
 #lineage-root[data-lineage-theme='dark'] .lineage-export-tree__open:hover { background: var(--selected) !important; }
 #lineage-root[data-lineage-theme='dark'] .ant-btn-primary { color: var(--canvas) !important; }
 #lineage-root[data-lineage-theme='dark'] :is(.lineage-view-switch > a, .lineage-view-switch > span, .lineage-export-tree__open) { color: var(--accent); }
-#lineage-root[data-lineage-theme='dark'] .sg-wire { stroke: #7898ba; }
-#lineage-root[data-lineage-theme='dark'] .sg-wire.active { stroke: #49e2c2; }
-#lineage-root[data-lineage-theme='dark'] .sg-wires marker path { fill: #9acbff; }
+/* Lineage edge colors are provided by lineageVisualSemantics.ts. */
 
 #lineage-root[data-lineage-theme='dark'] .lineage-inspector__properties dt,
 #lineage-root .la-page[data-atlas-theme='dark'] .lineage-inspector__properties dt { color: var(--muted) !important; }

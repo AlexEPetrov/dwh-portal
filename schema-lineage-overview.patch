@@ -1,0 +1,256 @@
+diff --git a/frontend/web/src/modules/catalog/schemaFlowModel.ts b/frontend/web/src/modules/catalog/schemaFlowModel.ts
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/schemaFlowModel.ts
+@@ -0,0 +1,101 @@
++import type { LineageEdge, LineageNode } from '@shared/api/generated';
++
++const relations = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
++const schemaKey = (n: LineageNode) => n.schema_name?.trim()
++  ? JSON.stringify([n.database?.trim() ?? '', n.schema_name.trim()]) : undefined;
++const cmp = (a: LineageNode, b: LineageNode) => a.display_name.localeCompare(b.display_name, 'ru') || a.id.localeCompare(b.id);
++type DirectedLink = { source: string; target: string; relationshipType: string };
++export type SchemaFlowGroup = { key: string; label: string; schemaId?: string; items: LineageNode[] };
++export type SchemaFlowLevel = { level: number; groups: SchemaFlowGroup[]; count: number };
++
++/** Traverse real object dependencies, never a graph collapsed by schema.
++ * Technical hops do not advance consumer level; each external relation does.
++ * Membership is not a dependency. All members of the chosen schema are seeds.
++ */
++export function buildSchemaFlow(nodes: readonly LineageNode[], edges: readonly LineageEdge[], links: readonly DirectedLink[], schemaId: string) {
++  const byId = new Map(nodes.map(n => [n.id, n]));
++  const root = byId.get(schemaId);
++  const schemas = new Map<string, LineageNode>();
++  for (const n of nodes) {
++    const key = schemaKey(n);
++    if (n.asset_type === 'SCHEMA' && key && !schemas.has(key)) schemas.set(key, n);
++  }
++  const owners = new Map<string, LineageNode>();
++  for (const e of edges) {
++    if (e.relationship_type !== 'CONTAINS') continue;
++    const from = byId.get(e.from_asset_id), to = byId.get(e.to_asset_id);
++    if (from?.asset_type === 'SCHEMA' && to && relations.has(to.asset_type)) owners.set(to.id, from);
++  }
++  const owner = (n: LineageNode) => owners.get(n.id) ?? schemas.get(schemaKey(n) ?? '');
++  const rootKey = root && schemaKey(root);
++  const members = root?.asset_type === 'SCHEMA' ? nodes.filter(n => {
++    if (!relations.has(n.asset_type)) return false;
++    const o = owner(n);
++    if (o) return o.id === schemaId || Boolean(rootKey && schemaKey(o) === rootKey);
++    return Boolean(rootKey && schemaKey(n) === rootKey);
++  }).sort(cmp) : [];
++  const seeds = new Set(members.map(n => n.id));
++  const incoming = new Map<string, string[]>(), outgoing = new Map<string, string[]>();
++  const add = (map: Map<string, string[]>, key: string, value: string) => {
++    const list = map.get(key) ?? []; list.push(value); map.set(key, list);
++  };
++  for (const e of links) {
++    if (e.relationshipType === 'CONTAINS' || e.source === e.target) continue;
++    const a = byId.get(e.source), b = byId.get(e.target);
++    // Schema headers are navigation entities; crossing one would bridge unrelated tables.
++    if (!a || !b || a.asset_type === 'SCHEMA' || b.asset_type === 'SCHEMA') continue;
++    add(outgoing, a.id, b.id); add(incoming, b.id, a.id);
++  }
++  // Bucketed 0/1 shortest paths. Zero-cost technical hops stay in the current bucket.
++  const walk = (adj: Map<string, string[]>) => {
++    const distance = new Map<string, number>();
++    const buckets: string[][] = [[...seeds]];
++    for (const id of seeds) distance.set(id, 0);
++    for (let depth = 0; depth < buckets.length; depth++) {
++      const bucket = buckets[depth] ?? [];
++      for (let i = 0; i < bucket.length; i++) {
++        const id = bucket[i];
++        if (distance.get(id) !== depth) continue;
++        for (const next of adj.get(id) ?? []) {
++          const cost = !seeds.has(next) && relations.has(byId.get(next)!.asset_type) ? 1 : 0;
++          const d = depth + cost;
++          if ((distance.get(next) ?? Infinity) <= d) continue;
++          distance.set(next, d);
++          (buckets[d] ??= []).push(next);
++        }
++      }
++    }
++    return distance;
++  };
++  const upstream = walk(incoming), downstream = walk(outgoing);
++  const groups = (items: LineageNode[]): SchemaFlowGroup[] => {
++    const result = new Map<string, SchemaFlowGroup>();
++    for (const n of items.sort(cmp)) {
++      const o = relations.has(n.asset_type) ? owner(n) : undefined;
++      const key = relations.has(n.asset_type) ? `schema:${o?.id ?? schemaKey(n) ?? 'unknown'}` : `type:${n.asset_type}`;
++      const label = o ? [o.database, o.schema_name].filter(Boolean).join('.') || o.display_name
++        : relations.has(n.asset_type) ? [n.database, n.schema_name].filter(Boolean).join('.') || 'Схема не определена' : n.asset_type;
++      let group = result.get(key);
++      if (!group) { group = { key, label, schemaId: o?.id, items: [] }; result.set(key, group); }
++      group.items.push(n);
++    }
++    return [...result.values()].sort((a,b) => a.label.localeCompare(b.label,'ru') || a.key.localeCompare(b.key));
++  };
++  const sourceNodes: LineageNode[] = [];
++  for (const id of upstream.keys()) {
++    if (seeds.has(id)) continue;
++    const n = byId.get(id)!;
++    // Include data sources, upstream relations, and technical origins without known input.
++    if (relations.has(n.asset_type) || n.asset_type === 'DATA_SOURCE' || !(incoming.get(id)?.length)) sourceNodes.push(n);
++  }
++  const byLevel = new Map<number, LineageNode[]>();
++  for (const [id, depth] of downstream) {
++    if (!depth || seeds.has(id)) continue;
++    const n = byId.get(id)!;
++    if (!relations.has(n.asset_type)) continue;
++    const list = byLevel.get(depth) ?? []; list.push(n); byLevel.set(depth,list);
++  }
++  const levels: SchemaFlowLevel[] = [...byLevel].sort((a,b)=>a[0]-b[0]).map(([level,items])=>({level,groups:groups(items),count:items.length}));
++  return { root, members, sources: groups(sourceNodes), sourceCount: sourceNodes.length, levels,
++    consumerCount: levels.reduce((n,l)=>n+l.count,0) };
++}
+diff --git a/frontend/web/src/modules/catalog/components/SchemaLineageOverview.tsx b/frontend/web/src/modules/catalog/components/SchemaLineageOverview.tsx
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/SchemaLineageOverview.tsx
+@@ -0,0 +1,41 @@
++import type { LineageEdge, LineageNode } from '@shared/api/generated';
++import { useMemo, useState } from 'react';
++import { buildSchemaFlow, type SchemaFlowGroup } from '../schemaFlowModel';
++import { ruCardType } from '../ruLabels';
++import { buildFlowEdges } from './lineageFlow';
++import './schemaLineageOverview.css';
++
++type Props = { nodes: LineageNode[]; edges: LineageEdge[]; schemaId: string; onOpenAsset: (id: string) => void };
++const name = (n: LineageNode) => {
++  const prefix = n.schema_name ? `${n.schema_name}.` : '';
++  const full = n.database && prefix ? `${n.database}.${prefix}` : '';
++  return full && n.display_name.startsWith(full) ? n.display_name.slice(full.length)
++    : prefix && n.display_name.startsWith(prefix) ? n.display_name.slice(prefix.length) : n.display_name;
++};
++const AssetRows = ({ items, onOpen }: { items: LineageNode[]; onOpen: (id: string) => void }) => {
++  const [limit, setLimit] = useState(15);
++  return <div className="sf-rows">{items.slice(0,limit).map(n => <button type="button" key={n.id} className="sf-asset" onClick={()=>onOpen(n.id)} title={n.qualified_name}><span>{name(n)}</span><small>{ruCardType(n.asset_type)}</small></button>)}
++    {items.length > limit && <button type="button" className="sf-more" onClick={()=>setLimit(n=>n+30)}>Показать ещё · {items.length-limit}</button>}
++  </div>;
++};
++const Groups = ({ groups, onOpen }: { groups: SchemaFlowGroup[]; onOpen: (id:string)=>void }) => <>{groups.map(g => <section className="sf-group" key={g.key}>
++  <div className="sf-group-head">{g.schemaId ? <button type="button" onClick={()=>onOpen(g.schemaId!)} title="Открыть схему">{g.label}</button> : <strong>{g.key.startsWith('type:') ? ruCardType(g.label) : g.label}</strong>}<span>{g.items.length}</span></div>
++  <AssetRows items={g.items} onOpen={onOpen}/>
++</section>)}</>;
++
++export default function SchemaLineageOverview({nodes,edges,schemaId,onOpenAsset}:Props) {
++  const model=useMemo(()=>buildSchemaFlow(nodes,edges,buildFlowEdges(nodes,edges),schemaId),[nodes,edges,schemaId]);
++  const [depth,setDepth]=useState(2);
++  const maxDepth=model.levels[model.levels.length-1]?.level??0;
++  const shownDepth=Math.max(2,Math.min(depth,maxDepth));
++  const empty=(text:string)=><p className="sf-empty">{text}</p>;
++  return <section className="sf-overview" aria-label="Источники и потребители схемы">
++    <header className="sf-summary"><div><strong>Потоки данных схемы</strong><p>По известным зависимостям объектов · уровни по ближайшему пути</p></div><div className="sf-totals"><span><b>{model.sourceCount}</b> источников и входных объектов</span><span><b>{model.members.length}</b> объектов схемы</span><span><b>{model.consumerCount}</b> потребителей</span></div></header>
++    <div className="sf-scroll"><div className="sf-columns" style={{gridTemplateColumns:`repeat(${2+shownDepth}, minmax(205px, 1fr))`}}>
++      <section className="sf-column"><h3>Источники <span>{model.sourceCount}</span></h3><p>Откуда поступают данные</p>{model.sources.length ? <Groups groups={model.sources} onOpen={onOpenAsset}/> : empty('Известных источников нет')}</section>
++      <section className="sf-column sf-root"><h3>Выбранная схема</h3><p>Таблицы и представления</p><section className="sf-group"><div className="sf-group-head"><strong>{[model.root?.database,model.root?.schema_name].filter(Boolean).join('.')||model.root?.display_name}</strong><span>{model.members.length}</span></div><AssetRows items={model.members} onOpen={onOpenAsset}/></section></section>
++      {Array.from({length:shownDepth},(_,i)=>{const level=i+1;const column=model.levels.find(l=>l.level===level);return <section className="sf-column" key={level}><h3>Потребители {level} <span>{column?.count??0}</span></h3><p>{level===1?'Первый внешний объект':'Следующий уровень объектов'}</p>{column?.groups.length?<Groups groups={column.groups} onOpen={onOpenAsset}/>:empty('Известных потребителей нет')}</section>})}
++    </div></div>
++    <footer className="sf-footer"><span>Технические промежуточные узлы не увеличивают уровень. Группировка по схемам не означает связь каждого объекта с каждым.</span>{maxDepth>2&&<button type="button" className="sf-more" onClick={()=>setDepth(depth>=maxDepth?2:maxDepth)}>{depth>=maxDepth?'Свернуть до двух уровней':`Все уровни · ${maxDepth}`}</button>}</footer>
++  </section>;
++}
+diff --git a/frontend/web/src/modules/catalog/components/schemaLineageOverview.css b/frontend/web/src/modules/catalog/components/schemaLineageOverview.css
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/schemaLineageOverview.css
+@@ -0,0 +1,27 @@
++#lineage-root .sf-overview { display:flex; flex:1; min-height:0; min-width:0; flex-direction:column; background:var(--canvas); color:var(--ink); font:12px/1.45 var(--font); }
++.sf-summary { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding:16px 18px; border-bottom:1px solid var(--line); background:var(--surface); }
++.sf-summary strong { font-size:15px; font-weight:600; }
++.sf-summary p,.sf-column>p { color:var(--muted); margin:3px 0 12px; }
++.sf-summary p { margin-bottom:0; }
++.sf-totals { display:flex; gap:14px; flex-wrap:wrap; color:var(--muted); }
++.sf-totals b { color:var(--accent); font-size:17px; }
++.sf-scroll { flex:1; min-height:0; overflow:auto; padding:16px; }
++.sf-columns { display:grid; gap:12px; align-items:start; min-width:max(100%, 856px); }
++.sf-column { min-width:0; }
++.sf-column h3 { font-size:14px; margin:0; display:flex; align-items:center; justify-content:space-between; font-weight:600; border-top:2px solid var(--line); padding-top:10px; }
++.sf-column h3 span { color:var(--accent); font-variant-numeric:tabular-nums; }
++.sf-root h3 { border-color:var(--accent); }
++.sf-group { border:1px solid var(--line); border-radius:7px; background:var(--surface); margin:0 0 9px; overflow:hidden; }
++.sf-root .sf-group { border-color:var(--accent); }
++.sf-group-head { display:flex; gap:8px; align-items:center; justify-content:space-between; background:var(--selected); padding:9px 10px; color:var(--ink); overflow-wrap:anywhere; }
++.sf-group-head button,.sf-asset,.sf-more { font:inherit; color:var(--ink); border:0; background:none; cursor:pointer; text-align:left; }
++.sf-group-head button { padding:0; font-weight:600; color:var(--accent); overflow-wrap:anywhere; }
++.sf-group-head strong { font-weight:600; }
++.sf-group-head>span { color:var(--muted); flex:none; }
++.sf-rows { display:flex; flex-direction:column; padding:3px; }
++.sf-asset { padding:7px; display:flex; flex-direction:column; gap:2px; border-radius:4px; overflow-wrap:anywhere; width:100%; }
++.sf-asset:hover,.sf-asset:focus-visible,.sf-more:hover { background:var(--selected); }
++.sf-asset small { color:var(--muted); font-size:10px; }
++.sf-more { color:var(--accent); padding:7px; border-radius:4px; }
++.sf-empty { color:var(--muted); padding:12px; border:1px dashed var(--line); border-radius:6px; }
++.sf-footer { flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 16px; border-top:1px solid var(--line); color:var(--muted); }
+diff --git a/frontend/web/tests/schema-flow.test.mjs b/frontend/web/tests/schema-flow.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/tests/schema-flow.test.mjs
+@@ -0,0 +1,45 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { buildSchemaFlow } from '../src/modules/catalog/schemaFlowModel.ts';
++const n=(id,asset_type,database,schema_name)=>({id,asset_type,database,schema_name,display_name:id,qualified_name:id});
++const s=(id,db='dwh',name=id)=>n(id,'SCHEMA',db,name);
++const t=(id,schema,db='dwh',type='TABLE')=>n(id,type,db,schema);
++const l=(source,target,relationshipType='WRITES_TO')=>({source,target,relationshipType});
++const ids=(groups)=>groups.flatMap(g=>g.items.map(n=>n.id)).sort();
++const flow=(nodes,links,edges=[])=>buildSchemaFlow(nodes,edges,links,'raw');
++
++test('all root members seed real upstream and downstream paths; technical hops do not add levels',()=>{
++ const nodes=[s('raw'),s('mart'),s('final'),t('a','raw'),t('b','raw'),t('m','mart'),t('m2','mart'),t('f','final','dwh','VIEW'),n('source','DATA_SOURCE'),n('load','PROCESS'),n('dbt','DBT_MODEL')];
++ const m=flow(nodes,[l('source','load'),l('load','a'),l('a','dbt'),l('dbt','m'),l('b','m2'),l('m','f')]);
++ assert.deepEqual(m.members.map(n=>n.id),['a','b']);assert.deepEqual(ids(m.sources),['source']);
++ assert.deepEqual(m.levels.map(x=>[x.level,ids(x.groups)]),[[1,['m','m2']],[2,['f']]]);
++ assert.equal(m.consumerCount,3);
++});
++test('schema grouping never bridges unrelated tables, even across explicit containment links',()=>{
++ const nodes=[s('raw'),s('mart'),s('final'),t('a','raw'),t('m','mart'),t('unrelated','mart'),t('f','final')];
++ const m=flow(nodes,[l('a','m'),l('mart','unrelated','CONTAINS'),l('m','mart'),l('mart','unrelated'),l('unrelated','f')]);
++ assert.deepEqual(m.levels.map(x=>ids(x.groups)),[['m']]);
++});
++test('nearest path wins; cycles terminate and never duplicate root objects',()=>{
++ const nodes=[s('raw'),s('mart'),t('a','raw'),t('m','mart'),t('q','mart'),n('p','PROCESS')];
++ const m=flow(nodes,[l('a','m'),l('m','q'),l('a','p'),l('p','q'),l('q','m'),l('q','a')]);
++ assert.deepEqual(m.levels.map(x=>[x.level,ids(x.groups)]),[[1,['m','q']]]);
++ assert.equal(m.consumerCount,2);
++});
++test('same schema name in different databases remains separate',()=>{
++ const nodes=[s('raw','one','raw'),s('raw2','two','raw'),t('a','raw','one'),t('b','raw','two')];
++ const m=flow(nodes,[l('a','b')]);assert.deepEqual(m.members.map(n=>n.id),['a']);assert.equal(m.levels[0].groups[0].schemaId,'raw2');
++});
++test('explicit schema membership wins even when metadata is missing',()=>{
++ const nodes=[s('raw'),s('mart'),n('a','TABLE'),n('m','VIEW')];
++ const edges=[{from_asset_id:'raw',to_asset_id:'a',relationship_type:'CONTAINS'},{from_asset_id:'mart',to_asset_id:'m',relationship_type:'CONTAINS'}];
++ const m=flow(nodes,[l('a','m')],edges);assert.deepEqual(m.members.map(n=>n.id),['a']);assert.equal(m.levels[0].groups[0].schemaId,'mart');
++});
++test('sources include external upstream relations and known source nodes, not technical intermediates',()=>{
++ const nodes=[s('raw'),s('up'),t('a','raw'),t('u','up'),n('s','DATA_SOURCE'),n('p','PROCESS'),n('x','EXTRACTION_SOURCE')];
++ const m=flow(nodes,[l('s','p'),l('p','u'),l('u','a'),l('x','a')]);
++ assert.deepEqual(ids(m.sources),['s','u','x']);assert.equal(m.consumerCount,0);
++});
++test('empty schema has no invented edges',()=>{
++ const m=flow([s('raw'),s('other'),t('x','other')],[]);assert.equal(m.members.length,0);assert.equal(m.sourceCount,0);assert.deepEqual(m.levels,[]);
++});
+diff --git a/frontend/web/src/modules/catalog/components/LineageExplorer.tsx b/frontend/web/src/modules/catalog/components/LineageExplorer.tsx
+--- a/frontend/web/src/modules/catalog/components/LineageExplorer.tsx
++++ b/frontend/web/src/modules/catalog/components/LineageExplorer.tsx
+@@ -17,6 +17,7 @@
+ import LineageViewSwitch, { atlasHref } from './LineageViewSwitch';
+ import SteelLineageGraph, { type SteelLineageGraphHandle } from './SteelLineageGraph';
++import SchemaLineageOverview from './SchemaLineageOverview';
+ import UnresolvedTargetsAlert from './UnresolvedTargetsAlert';
+ import './lineageExplorer.css';
+ 
+ const RELATION_TYPES = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
+@@ -166,8 +167,8 @@
+               </div>
+             ) : null}
+           </div>
+-          {inspected?.asset_type === 'SCHEMA' ? (
+-            <div className="modern-empty"><Empty description="Выберите объект схемы в дереве для просмотра его зависимостей." /><Link to={atlasHref(selectedId,context)}>Показать потоки схемы на Атласе ↗</Link></div>
++          {inspected?.asset_type === 'SCHEMA' ? (
++            <SchemaLineageOverview key={inspected.id} nodes={data.nodes} edges={data.edges} schemaId={inspected.id} onOpenAsset={openAsset} />
+           ) : selectedId ? (
+             <div className="lineage-map-pane is-fill">
+               <SteelLineageGraph

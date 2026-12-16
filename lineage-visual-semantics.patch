@@ -1,0 +1,347 @@
+diff --git a/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx b/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
+--- a/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
++++ b/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
+@@ -4,3 +4,5 @@
+ import { ruCardType as ruAssetLabel, ruCountedType } from '../ruLabels';
+-import { drawFabricNode, drawFabricPlatform, fabricAccent, fabricColors, fabricEdgeStyle, fabricMarkerRadius, fabricObjectLabelsVisible, fabricNodeGeometry, fabricContains, fabricPlatformFaces, type FabricState } from './atlasFabric';
++import { drawFabricNode, drawFabricPlatform, fabricAccent, fabricColors, fabricMarkerRadius, fabricObjectLabelsVisible, fabricNodeGeometry, fabricContains, fabricPlatformFaces, type FabricState } from './atlasFabric';
++import { lineageEdgeKind, lineageEdgeStyle, lineageBundleKey, lineageParallelOffsets, type LineageEdgeKind } from './lineageVisualSemantics';
++import LineageEdgeLegend from './LineageEdgeLegend';
+ import { orbitDragAzimuth, orbitDragSide, type OrbitDragSide } from './atlasOrbit';
+@@ -418,11 +420,14 @@
+                 return p.region; return markerEndpoint(p); };
+-            const links = new Map<string, {
+-                a: Endpoint;
+-                b: Endpoint;
+-                count: number;
+-                hot: boolean;
+-                opacity: number;
+-            }>();
++            type RenderLink = { a: Endpoint; b: Endpoint; kind: LineageEdgeKind; count: number; hot: boolean; opacity: number };
++            const links = new Map<string, RenderLink>();
+             const focusedPoints = new Set<ObjectPoint>();
+-            const detailLinks: { from: ObjectPoint; to: ObjectPoint }[] = [];
++            const detailLinks = new Map<string, RenderLink>();
++            const addDetail = (f: typeof model.flows[number]) => {
++                const a = markerEndpoint(f.from), b = markerEndpoint(f.to);
++                const kind = lineageEdgeKind(f.edge.relationship_type);
++                const key = lineageBundleKey(a.id, b.id, kind);
++                const item = detailLinks.get(key) ?? { a, b, kind, count: 0, hot: true, opacity: 1 };
++                item.count++;
++                detailLinks.set(key, item);
++            };
+             for (const f of model.flows) {
+@@ -431,3 +436,3 @@
+                     focusedPoints.add(f.to);
+-                    detailLinks.push(f);
++                    addDetail(f);
+                     continue;
+@@ -440,3 +445,3 @@
+                     focusedPoints.add(f.to);
+-                    detailLinks.push(f);
++                    addDetail(f);
+                     continue;
+@@ -450,4 +455,5 @@
+                     continue;
+-                const key = JSON.stringify([a.id, b.id]);
+-                const item = links.get(key) ?? { a, b, count: 0, hot: false, opacity: 0 };
++                const kind = lineageEdgeKind(f.edge.relationship_type);
++                const key = lineageBundleKey(a.id, b.id, kind);
++                const item = links.get(key) ?? { a, b, kind, count: 0, hot: false, opacity: 0 };
+                 item.count++;
+@@ -464,8 +470,15 @@
+             };
+-            const drawEdge = (a: Point, b: Point, hot: boolean, opacity: number, count: number) => {
++            const drawEdge = (a: Point, b: Point, hot: boolean, opacity: number, count: number, kind: LineageEdgeKind, lane = 0) => {
+                     if (Math.max(a.x, b.x) < -30 || Math.min(a.x, b.x) > w + 30 || Math.max(a.y, b.y) < -30 || Math.min(a.y, b.y) > h + 30 || Math.hypot(b.x - a.x, b.y - a.y) < 4)
+                         return;
++                    const length = Math.hypot(b.x - a.x, b.y - a.y);
++                    const dx = -(b.y - a.y) / length * lane, dy = (b.x - a.x) / length * lane;
++                    a = { x: a.x + dx, y: a.y + dy };
++                    b = { x: b.x + dx, y: b.y + dy };
++                    const style = lineageEdgeStyle(kind, Boolean(dark), hot, count, opacity);
+                     const vertical = Math.abs(b.y - a.y) > Math.abs(b.x - a.x);
+                     const mid = vertical ? (a.y + b.y) / 2 : (a.x + b.x) / 2;
+-                    ctx.globalAlpha = hot ? 1 : opacity;
++                    ctx.save();
++                    ctx.globalAlpha = style.opacity;
++                    ctx.setLineDash(style.dash);
+                     ctx.beginPath();
+@@ -474,3 +487,2 @@
+                     else ctx.bezierCurveTo(mid, a.y, mid, b.y, b.x, b.y);
+-                    const style = fabricEdgeStyle(Boolean(dark), hot, count);
+                     if (hot) {
+@@ -492,10 +504,16 @@
+                     ctx.closePath();
+-                    ctx.fillStyle = ctx.strokeStyle;
++                    ctx.fillStyle = style.color;
+                     ctx.fill();
+-                    ctx.globalAlpha = 1;
++                    ctx.restore();
+             };
++            const renderLinks = new Map(links);
++            for (const [key, detail] of detailLinks) {
++                const existing = renderLinks.get(key);
++                renderLinks.set(key, existing ? { ...detail, count: detail.count + existing.count } : detail);
++            }
++            const lanes = lineageParallelOffsets([...renderLinks.values()].map(f => ({ from: f.a.id, to: f.b.id, kind: f.kind })));
+             for (const hot of [false, true])
+-                for (const f of links.values()) {
++                for (const [key, f] of renderLinks) {
+                     if (f.hot === hot)
+-                        drawEdge(edgePoint(f.a, f.b), edgePoint(f.b, f.a), hot, f.opacity * (!chain && detailLinks.length ? .55 : 1), f.count);
++                        drawEdge(edgePoint(f.a, f.b), edgePoint(f.b, f.a), hot, f.opacity * (!chain && detailLinks.size ? .55 : 1), f.count, f.kind, lanes.get(key));
+                 }
+@@ -503,5 +521,2 @@
+             const showObjectLabels = fabricObjectLabelsVisible(cam.scale, cam.pitch, PITCH);
+-            for (const { from, to } of detailLinks) {
+-                drawEdge(edgePoint(markerEndpoint(from), markerEndpoint(to)), edgePoint(markerEndpoint(to), markerEndpoint(from)), true, 1, 1);
+-            }
+             const mark = (p: ObjectPoint) => {
+@@ -691,3 +706,3 @@
+   <details className="lp-legend">
+-    <summary>Типы узлов</summary>
++    <summary>Условные обозначения</summary>
+     <ul>
+@@ -701,2 +716,3 @@
+     </ul>
++    <LineageEdgeLegend dark={Boolean(dark)} kinds={[...new Set(model.flows.map(flow => lineageEdgeKind(flow.edge.relationship_type)))]}/>
+   </details>
+diff --git a/frontend/web/src/modules/catalog/components/atlasFabric.ts b/frontend/web/src/modules/catalog/components/atlasFabric.ts
+--- a/frontend/web/src/modules/catalog/components/atlasFabric.ts
++++ b/frontend/web/src/modules/catalog/components/atlasFabric.ts
+@@ -1 +1,2 @@
++import { LINEAGE_EDGE_LEGEND } from './lineageVisualSemantics';
+ /** Canvas-only visual grammar. Coordinates are screen-space CSS pixels; no graph
+@@ -98,3 +99,4 @@
+ }) {
+-    const { dark, fill, stroke, opacity, hot, tint } = options;
++    const { dark, fill, opacity, hot, tint } = options;
++    const stroke = options.stroke && tint === 'SCHEMA' ? LINEAGE_EDGE_LEGEND.structure[dark ? 'dark' : 'light'] : options.stroke;
+     const c = fabricColors(dark);
+@@ -184,5 +186 @@
+ }
+-export function fabricEdgeStyle(dark: boolean, hot: boolean, count: number) {
+-    const c = fabricColors(dark);
+-    return { color: hot ? (dark ? '#ffd18a' : '#92500a') : c.link, casing: dark ? '#172638' : '#f8fafc', width: hot ? Math.min(4.2, 2.65 + Math.sqrt(count) * .28) : Math.min(2.1, .55 + Math.sqrt(count) * .20), head: hot ? 9 : 5 };
+-}
+diff --git a/frontend/web/src/modules/catalog/components/SteelLineageGraph.tsx b/frontend/web/src/modules/catalog/components/SteelLineageGraph.tsx
+--- a/frontend/web/src/modules/catalog/components/SteelLineageGraph.tsx
++++ b/frontend/web/src/modules/catalog/components/SteelLineageGraph.tsx
+@@ -1,5 +1,8 @@
+ import type { LineageEdge, LineageNode } from '@shared/api/generated';
+-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
++import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
++import { useOptionalThemeMode } from '@asset-management/app-shell/theme';
+ import { ruCardType } from '../ruLabels';
+ import { buildFlowEdges } from './lineageFlow';
++import { lineageEdgeKind, lineageEdgeStyle, lineageBundleKey, lineageParallelOffsets, LINEAGE_KINDS, type LineageEdgeKind } from './lineageVisualSemantics';
++import LineageEdgeLegend from './LineageEdgeLegend';
+ 
+@@ -17,3 +20,3 @@
+ type Column = { level: number; items: LineageNode[] };
+-type Wire = { key: string; curve: string; active: boolean };
++type Wire = { key: string; curve: string; active: boolean; kind: LineageEdgeKind; count: number };
+ 
+@@ -50,2 +53,5 @@
+   const [depth, setDepth] = useState(readDepthPreference);
++  const dark = useOptionalThemeMode()?.resolvedMode === 'dark';
++  const markerPrefix = useId();
++  const markerId = (kind: LineageEdgeKind, active: boolean) => `${markerPrefix}-${kind}-${active ? 'active' : 'normal'}`;
+   const chooseDepth = (value: LineageDepth) => {
+@@ -153,2 +159,3 @@
+       const unique = new Map<string, Wire>();
++      const lanes = lineageParallelOffsets(graph.links.map(edge => ({ from: edge.source, to: edge.target, kind: lineageEdgeKind(edge.relationshipType) })));
+       for (const edge of graph.links) {
+@@ -157,13 +164,16 @@
+         if (!a || !b) continue;
+-        const key = `${edge.source}|${edge.target}`;
+-        if (unique.has(key)) continue;
++        const kind = lineageEdgeKind(edge.relationshipType);
++        const key = lineageBundleKey(edge.source, edge.target, kind);
++        const previous = unique.get(key);
++        if (previous) { previous.count++; continue; }
+         const forward = b.x > a.x + 1;
+         const same = Math.abs(a.x - b.x) < 1;
++        const lane = (lanes.get(key) ?? 0) * (forward || same && b.y >= a.y ? 1 : -1);
+         const x1 = a.x + (forward || same ? a.w : 0);
+-        const y1 = a.y + a.h / 2;
++        const y1 = a.y + a.h / 2 + lane;
+         const x2 = b.x + (forward ? 0 : b.w);
+-        const y2 = b.y + b.h / 2;
++        const y2 = b.y + b.h / 2 + lane;
+         const mid = same ? Math.max(x1, x2) + 16 : (x1 + x2) / 2;
+         unique.set(key, {
+-          key,
++          key, kind, count: 1,
+           curve: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`,
+@@ -221,3 +231,3 @@
+         <span>{`${graph.up} источников · ${graph.down} потребителей (прямые связи)`}</span>
+-        <span>Показаны только зависимости данных</span>
++        <LineageEdgeLegend dark={dark} kinds={[...new Set(graph.links.map(edge => lineageEdgeKind(edge.relationshipType)))]}/>
+       </div>
+@@ -230,22 +240,16 @@
+             <defs>
+-              <marker
+-                id="sg-arrow"
+-                viewBox="0 0 8 8"
+-                refX={7}
+-                refY={4}
+-                markerWidth={7}
+-                markerHeight={7}
+-                orient="auto-start-reverse"
+-              >
+-                <path d="M0 0 L8 4 L0 8" fill="#6689b0" />
+-              </marker>
++              {LINEAGE_KINDS.flatMap(kind => [false, true].map(active => {
++                const style = lineageEdgeStyle(kind, dark, active);
++                return <marker key={markerId(kind, active)} id={markerId(kind, active)} viewBox="0 0 8 8" refX={8} refY={4} markerWidth={style.head} markerHeight={style.head} markerUnits="userSpaceOnUse" orient="auto">
++                  <path d="M0 0 L8 4 L0 8 Z" style={{ fill: style.color, stroke: 'none' }}/>
++                </marker>;
++              }))}
+             </defs>
+-            {wires.map((wire) => (
+-              <path
+-                key={wire.key}
+-                d={wire.curve}
+-                className={wire.active ? 'sg-wire active' : 'sg-wire'}
+-                markerEnd="url(#sg-arrow)"
+-              />
+-            ))}
++            {[...wires].sort((a, b) => Number(a.active) - Number(b.active)).map(wire => {
++              const style = lineageEdgeStyle(wire.kind, dark, wire.active, wire.count);
++              return <g key={wire.key} opacity={style.opacity}>
++                {wire.active && <path d={wire.curve} fill="none" stroke={style.casing} strokeWidth={style.width + 2.2} strokeDasharray={style.dash.join(' ')} strokeLinecap="round"/>}
++                <path d={wire.curve} fill="none" stroke={style.color} strokeWidth={style.width} strokeDasharray={style.dash.join(' ')} strokeLinecap="round" markerEnd={`url(#${markerId(wire.kind, wire.active)})`}/>
++              </g>;
++            })}
+           </svg>
+diff --git a/frontend/web/src/modules/catalog/components/lineageNight.css b/frontend/web/src/modules/catalog/components/lineageNight.css
+--- a/frontend/web/src/modules/catalog/components/lineageNight.css
++++ b/frontend/web/src/modules/catalog/components/lineageNight.css
+@@ -63,5 +63,3 @@
+ #lineage-root[data-lineage-theme='dark'] :is(.lineage-view-switch > a, .lineage-view-switch > span, .lineage-export-tree__open) { color: var(--accent); }
+-#lineage-root[data-lineage-theme='dark'] .sg-wire { stroke: #7898ba; }
+-#lineage-root[data-lineage-theme='dark'] .sg-wire.active { stroke: #49e2c2; }
+-#lineage-root[data-lineage-theme='dark'] .sg-wires marker path { fill: #9acbff; }
++/* Lineage edge colors are provided by lineageVisualSemantics.ts. */
+ 
+diff --git a/frontend/web/src/modules/catalog/components/lineageSteel.css b/frontend/web/src/modules/catalog/components/lineageSteel.css
+--- a/frontend/web/src/modules/catalog/components/lineageSteel.css
++++ b/frontend/web/src/modules/catalog/components/lineageSteel.css
+@@ -1745,14 +1745,3 @@
+ 
+-:where(#lineage-root) .sg-wire {
+-  stroke:#9ab0c7;
+-  stroke-width:1.2;
+-  fill:none;
+-  opacity:.75;
+-}
+-
+-:where(#lineage-root) .sg-wire.active {
+-  stroke:#007d76;
+-  stroke-width:1.8;
+-  opacity:.95;
+-}
++/* Lineage edge presentation is shared with the Atlas. */
+ 
+diff --git a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+--- a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
++++ b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+@@ -184,5 +184,5 @@
+                   <span>{territory.internal} внутри схемы · {territoryLinks.reduce((sum, flow) => sum + flow.count, 0)} между схемами</span>
+-                  <div className="la-chain-key"><span>→ Связи внутри схемы</span><span>→ Межсхемные потоки</span></div>
++                  <span>Выбранные связи выделены толщиной линии.</span>
+                 </>
+-              ) : <div className="la-chain-key"><span>→ Связи объекта</span><span>→ Фоновые потоки по группам</span></div>)}
++              ) : <span>Выбранные связи выделены толщиной линии.</span>)}
+             </aside>
+diff --git a/frontend/web/src/modules/catalog/components/lineageVisualSemantics.ts b/frontend/web/src/modules/catalog/components/lineageVisualSemantics.ts
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/lineageVisualSemantics.ts
+@@ -0,0 +1,49 @@
++/** Shared semantic presentation for all lineage renderers. Selection never changes kind. */
++export const LINEAGE_KINDS = ['flow', 'dependency', 'structure', 'unknown'] as const;
++export type LineageEdgeKind = typeof LINEAGE_KINDS[number];
++export const LINEAGE_EDGE_LEGEND = {
++  flow: { label: 'Поток данных', light: '#087F83', dark: '#55C7C4', dash: [] },
++  dependency: { label: 'Логическая зависимость', light: '#AD741C', dark: '#EBC078', dash: [7, 4] },
++  structure: { label: 'Принадлежность', light: '#8BA6C1', dark: '#587DA8', dash: [2, 3] },
++  unknown: { label: 'Неизвестный тип связи', light: '#778697', dark: '#A5B3C4', dash: [2, 4] },
++} as const satisfies Record<LineageEdgeKind, { label: string; light: string; dark: string; dash: readonly number[] }>;
++
++export function lineageEdgeKind(relationship: string): LineageEdgeKind {
++  switch (relationship) {
++    case 'EXTRACTS_TO': case 'READS_FROM': case 'WRITES_TO': return 'flow';
++    case 'DERIVED_FROM': return 'dependency';
++    case 'CONTAINS': return 'structure';
++    default: return 'unknown';
++  }
++}
++export function lineageEdgeStyle(kind: LineageEdgeKind, dark: boolean, active: boolean, count = 1, opacity = 1) {
++  const entry = LINEAGE_EDGE_LEGEND[kind];
++  const weight = Math.sqrt(Math.max(1, Number.isFinite(count) ? count : 1));
++  return {
++    color: dark ? entry.dark : entry.light,
++    casing: dark ? '#172638' : '#F8FAFC',
++    width: active ? Math.min(4.2, 2.65 + weight * .28) : Math.min(2.1, .55 + weight * .20),
++    head: active ? 9 : 5,
++    dash: [...entry.dash],
++    opacity: active ? 1 : .72 * Math.max(0, Math.min(1, opacity)),
++  };
++}
++/** Never merge different semantic classes into one misleading wire. */
++export const lineageBundleKey = (from: string, to: string, kind: LineageEdgeKind) => JSON.stringify([from, to, kind]);
++export type LineageBundle = { from: string; to: string; kind: LineageEdgeKind };
++/** Parallel classes use deterministic lanes. Reverse-direction lanes also separate. */
++export function lineageParallelOffsets(bundles: readonly LineageBundle[]): Map<string, number> {
++  const groups = new Map<string, Map<string, LineageBundle>>();
++  for (const b of bundles) {
++    const pair = JSON.stringify([b.from, b.to].sort());
++    const group = groups.get(pair) ?? new Map<string, LineageBundle>();
++    group.set(lineageBundleKey(b.from, b.to, b.kind), b);
++    groups.set(pair, group);
++  }
++  const result = new Map<string, number>();
++  for (const group of groups.values()) {
++    const ordered = [...group].sort((a, b) => LINEAGE_KINDS.indexOf(a[1].kind) - LINEAGE_KINDS.indexOf(b[1].kind) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
++    ordered.forEach(([key, b], i) => result.set(key, (i - (ordered.length - 1) / 2) * 5 * (b.from <= b.to ? 1 : -1)));
++  }
++  return result;
++}
+diff --git a/frontend/web/src/modules/catalog/components/LineageEdgeLegend.tsx b/frontend/web/src/modules/catalog/components/LineageEdgeLegend.tsx
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/LineageEdgeLegend.tsx
+@@ -0,0 +1,15 @@
++import { LINEAGE_EDGE_LEGEND, LINEAGE_KINDS, lineageEdgeStyle, type LineageEdgeKind } from './lineageVisualSemantics';
++
++export default function LineageEdgeLegend({ dark, kinds }: { dark: boolean; kinds?: readonly LineageEdgeKind[] }) {
++  return <span role="group" aria-label="Типы связей" style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px', fontSize: 11 }}>
++    {LINEAGE_KINDS.filter(kind => kind !== 'structure' && (!kinds || kinds.includes(kind))).map(kind => {
++      const style = lineageEdgeStyle(kind, dark, true);
++      return <span key={kind} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
++        <svg width="27" height="10" viewBox="0 0 27 10" aria-hidden="true" style={{ flex: 'none', width: 27, height: 10, stroke: 'none', fill: 'none' }}>
++          <path d="M1 5 H21" style={{ stroke: style.color, strokeWidth: 2, strokeDasharray: style.dash.join(' '), fill: 'none' }}/>
++          <path d="M20 1 L27 5 L20 9 Z" style={{ fill: style.color, stroke: 'none' }}/>
++        </svg>{LINEAGE_EDGE_LEGEND[kind].label}
++      </span>;
++    })}
++  </span>;
++}
+diff --git a/frontend/web/tests/lineage-visual-semantics.test.mjs b/frontend/web/tests/lineage-visual-semantics.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/tests/lineage-visual-semantics.test.mjs
+@@ -0,0 +1,10 @@
++import assert from 'node:assert/strict';
++import {test} from 'node:test';
++import {lineageEdgeKind, lineageEdgeStyle, lineageBundleKey, lineageParallelOffsets, LINEAGE_KINDS, LINEAGE_EDGE_LEGEND} from '../src/modules/catalog/components/lineageVisualSemantics.ts';
++test('data flow relationships share the same semantic type',()=>{for(const type of ['READS_FROM','WRITES_TO','EXTRACTS_TO'])assert.equal(lineageEdgeKind(type),'flow');});
++test('dependencies, containment, unknown are separate',()=>{assert.equal(lineageEdgeKind('DERIVED_FROM'),'dependency');assert.equal(lineageEdgeKind('CONTAINS'),'structure');assert.equal(lineageEdgeKind('NEW_TYPE'),'unknown');});
++for(const dark of [false,true])test(`selection changes emphasis not color (${dark?'night':'day'})`,()=>{for(const kind of LINEAGE_KINDS){const a=lineageEdgeStyle(kind,dark,false),b=lineageEdgeStyle(kind,dark,true);assert.equal(a.color,b.color);assert.deepEqual(a.dash,b.dash);assert.ok(b.width>a.width);assert.ok(b.opacity>a.opacity);assert.equal(a.color,LINEAGE_EDGE_LEGEND[kind][dark?'dark':'light']);}assert.equal(lineageEdgeStyle('flow',dark,true).dash.length,0);assert.ok(lineageEdgeStyle('dependency',dark,true).dash.length);});
++test('aggregation remains bounded and count-aware',()=>{for(const active of [true,false]){assert.ok(lineageEdgeStyle('flow',false,active,10).width>lineageEdgeStyle('flow',false,active,1).width);assert.ok(lineageEdgeStyle('flow',false,active,1e9).width<=4.2);}});
++test('different kinds never share a bundle key, no string delimiter collisions',()=>{assert.notEqual(lineageBundleKey('a','b','flow'),lineageBundleKey('a','b','dependency'));assert.notEqual(lineageBundleKey('a|b','c','flow'),lineageBundleKey('a','b|c','flow'));});
++test('mixed lanes deterministic, duplicate edges do not take extra lanes',()=>{const a={from:'a',to:'b',kind:'flow'},b={from:'a',to:'b',kind:'dependency'};const m=lineageParallelOffsets([a,b,a]);assert.equal(m.size,2);assert.equal(m.get(lineageBundleKey('a','b','flow')),-2.5);assert.equal(m.get(lineageBundleKey('a','b','dependency')),2.5);assert.deepEqual(lineageParallelOffsets([b,a]),m);});
++test('reverse paths occupy different physical lanes',()=>{const m=lineageParallelOffsets([{from:'a',to:'b',kind:'flow'},{from:'b',to:'a',kind:'flow'}]);assert.equal(m.get(lineageBundleKey('a','b','flow')),m.get(lineageBundleKey('b','a','flow')));assert.notEqual(m.get(lineageBundleKey('a','b','flow')),0);});

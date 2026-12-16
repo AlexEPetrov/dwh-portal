@@ -16,6 +16,7 @@ import LineageInspector from './LineageInspector';
 import LineageSchemaTree, { type LineageSchemaTreeHandle } from './LineageSchemaTree';
 import LineageViewSwitch, { atlasHref } from './LineageViewSwitch';
 import SteelLineageGraph, { type SteelLineageGraphHandle } from './SteelLineageGraph';
+import SchemaLineageOverview from './SchemaLineageOverview';
 import UnresolvedTargetsAlert from './UnresolvedTargetsAlert';
 import './lineageExplorer.css';
 
@@ -167,7 +168,7 @@ const LineageExplorer = () => {
             ) : null}
           </div>
           {inspected?.asset_type === 'SCHEMA' ? (
-            <div className="modern-empty"><Empty description="Выберите объект схемы в дереве для просмотра его зависимостей." /><Link to={atlasHref(selectedId,context)}>Показать потоки схемы на Атласе ↗</Link></div>
+            <SchemaLineageOverview key={inspected.id} nodes={data.nodes} edges={data.edges} schemaId={inspected.id} onOpenAsset={openAsset} />
           ) : selectedId ? (
             <div className="lineage-map-pane is-fill">
               <SteelLineageGraph

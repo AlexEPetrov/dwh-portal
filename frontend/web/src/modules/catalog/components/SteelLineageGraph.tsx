@@ -1,7 +1,10 @@
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useOptionalThemeMode } from '@asset-management/app-shell/theme';
 import { ruCardType } from '../ruLabels';
 import { buildFlowEdges } from './lineageFlow';
+import { lineageEdgeKind, lineageEdgeStyle, lineageBundleKey, lineageParallelOffsets, LINEAGE_KINDS, type LineageEdgeKind } from './lineageVisualSemantics';
+import LineageEdgeLegend from './LineageEdgeLegend';
 
 type Mode = 'both' | 'up' | 'down';
 
@@ -15,7 +18,7 @@ type Props = {
 };
 
 type Column = { level: number; items: LineageNode[] };
-type Wire = { key: string; curve: string; active: boolean };
+type Wire = { key: string; curve: string; active: boolean; kind: LineageEdgeKind; count: number };
 
 const MODES: Array<[Mode, string]> = [
   ['both', 'Все'],
@@ -48,6 +51,9 @@ const readDepthPreference = (): LineageDepth => {
 
 const SteelLineageGraph = forwardRef<SteelLineageGraphHandle, Props>(function SteelLineageGraph({ nodes, edges, selectedAssetId, onFocusNode, onWideChange }, ref) {
   const [depth, setDepth] = useState(readDepthPreference);
+  const dark = useOptionalThemeMode()?.resolvedMode === 'dark';
+  const markerPrefix = useId();
+  const markerId = (kind: LineageEdgeKind, active: boolean) => `${markerPrefix}-${kind}-${active ? 'active' : 'normal'}`;
   const chooseDepth = (value: LineageDepth) => {
     setDepth(value);
     try {
@@ -154,21 +160,25 @@ const SteelLineageGraph = forwardRef<SteelLineageGraphHandle, Props>(function St
         }),
       );
       const unique = new Map<string, Wire>();
+      const lanes = lineageParallelOffsets(graph.links.map(edge => ({ from: edge.source, to: edge.target, kind: lineageEdgeKind(edge.relationshipType) })));
       for (const edge of graph.links) {
         const a = rects.get(edge.source);
         const b = rects.get(edge.target);
         if (!a || !b) continue;
-        const key = `${edge.source}|${edge.target}`;
-        if (unique.has(key)) continue;
+        const kind = lineageEdgeKind(edge.relationshipType);
+        const key = lineageBundleKey(edge.source, edge.target, kind);
+        const previous = unique.get(key);
+        if (previous) { previous.count++; continue; }
         const forward = b.x > a.x + 1;
         const same = Math.abs(a.x - b.x) < 1;
+        const lane = (lanes.get(key) ?? 0) * (forward || same && b.y >= a.y ? 1 : -1);
         const x1 = a.x + (forward || same ? a.w : 0);
-        const y1 = a.y + a.h / 2;
+        const y1 = a.y + a.h / 2 + lane;
         const x2 = b.x + (forward ? 0 : b.w);
-        const y2 = b.y + b.h / 2;
+        const y2 = b.y + b.h / 2 + lane;
         const mid = same ? Math.max(x1, x2) + 16 : (x1 + x2) / 2;
         unique.set(key, {
-          key,
+          key, kind, count: 1,
           curve: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`,
           active: edge.source === selectedAssetId || edge.target === selectedAssetId,
         });
@@ -218,7 +228,7 @@ const SteelLineageGraph = forwardRef<SteelLineageGraphHandle, Props>(function St
       </div>
       <div className="sg-context">
         <span>{`${graph.up} источников · ${graph.down} потребителей (прямые связи)`}</span>
-        <span>Показаны только зависимости данных</span>
+        <LineageEdgeLegend dark={dark} kinds={[...new Set(graph.links.map(edge => lineageEdgeKind(edge.relationshipType)))]}/>
       </div>
       <div className="sg-viewport" ref={viewport}>
         <div
@@ -228,26 +238,20 @@ const SteelLineageGraph = forwardRef<SteelLineageGraphHandle, Props>(function St
         >
           <svg className="sg-wires" aria-hidden="true">
             <defs>
-              <marker
-                id="sg-arrow"
-                viewBox="0 0 8 8"
-                refX={7}
-                refY={4}
-                markerWidth={7}
-                markerHeight={7}
-                orient="auto-start-reverse"
-              >
-                <path d="M0 0 L8 4 L0 8" fill="#6689b0" />
-              </marker>
+              {LINEAGE_KINDS.flatMap(kind => [false, true].map(active => {
+                const style = lineageEdgeStyle(kind, dark, active);
+                return <marker key={markerId(kind, active)} id={markerId(kind, active)} viewBox="0 0 8 8" refX={8} refY={4} markerWidth={style.head} markerHeight={style.head} markerUnits="userSpaceOnUse" orient="auto">
+                  <path d="M0 0 L8 4 L0 8 Z" style={{ fill: style.color, stroke: 'none' }}/>
+                </marker>;
+              }))}
             </defs>
-            {wires.map((wire) => (
-              <path
-                key={wire.key}
-                d={wire.curve}
-                className={wire.active ? 'sg-wire active' : 'sg-wire'}
-                markerEnd="url(#sg-arrow)"
-              />
-            ))}
+            {[...wires].sort((a, b) => Number(a.active) - Number(b.active)).map(wire => {
+              const style = lineageEdgeStyle(wire.kind, dark, wire.active, wire.count);
+              return <g key={wire.key} opacity={style.opacity}>
+                {wire.active && <path d={wire.curve} fill="none" stroke={style.casing} strokeWidth={style.width + 2.2} strokeDasharray={style.dash.join(' ')} strokeLinecap="round"/>}
+                <path d={wire.curve} fill="none" stroke={style.color} strokeWidth={style.width} strokeDasharray={style.dash.join(' ')} strokeLinecap="round" markerEnd={`url(#${markerId(wire.kind, wire.active)})`}/>
+              </g>;
+            })}
           </svg>
           {graph.columns.map((column) => (
             <div key={column.level} className={`sg-column ${column.level === 0 ? 'center' : ''}`}>

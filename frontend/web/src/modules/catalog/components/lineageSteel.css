@@ -1743,18 +1743,7 @@
   pointer-events:none;
 }
 
-:where(#lineage-root) .sg-wire {
-  stroke:#9ab0c7;
-  stroke-width:1.2;
-  fill:none;
-  opacity:.75;
-}
-
-:where(#lineage-root) .sg-wire.active {
-  stroke:#007d76;
-  stroke-width:1.8;
-  opacity:.95;
-}
+/* Lineage edge presentation is shared with the Atlas. */
 
 :where(#lineage-root) .sg-column {
   min-width:0;

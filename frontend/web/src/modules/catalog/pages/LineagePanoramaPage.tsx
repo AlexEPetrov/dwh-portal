@@ -1,10 +1,10 @@
 import { useOptionalThemeMode } from '@asset-management/app-shell/theme';
 import { createAppTheme } from '@asset-management/ui-kit/theme';
 import { Alert, ConfigProvider, Spin } from 'antd';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import LineageInspector from '../components/LineageInspector';
-import LineagePanoramaCanvas from '../components/LineagePanoramaCanvas';
+import LineagePanoramaCanvas, { type AtlasOrientation } from '../components/LineagePanoramaCanvas';
 import LineageViewSwitch, { atlasHref, explorerHref } from '../components/LineageViewSwitch';
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
 import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
@@ -48,6 +48,7 @@ const LineagePanoramaPage = () => {
     const [letter, setLetter] = useState('all');
     const [compactIds, setCompactIds] = useState<ReadonlySet<string> | null>(null);
     const [subgraphRoot, setSubgraphRoot] = useState<string | null>(null);
+    const atlasOrientation = useRef<AtlasOrientation>({ angle: 0, pitch: 0, mode: 'pan' });
     const [overviewRevision, setOverviewRevision] = useState(0);
     const [page, setPage] = useState(0);
     const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -117,6 +118,11 @@ const LineagePanoramaPage = () => {
             setFocus(null);
         setSearchOpen(false);
     };
+    const openProperties = (id: string) => {
+        select(id);
+        setFocus(null);
+        setInspectorOpen(true);
+    };
     const reset = () => { setSubgraphRoot(null); setFocus(null); clearSearch(); navigate(atlasHref(undefined, context), { replace: true }); };
     const switchContext = (next: AtlasContext) => {
         if (next === context)
@@ -161,30 +167,30 @@ const LineagePanoramaPage = () => {
         </div>
         <span>Колесо — масштаб · Shift + перетаскивание — поворот · правая или средняя кнопка — сдвиг</span>
       </div>
-      {(searching || !chainMode) && <div className="la-search-status" role="status">{searching?<><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></>:<span>Выберите объект на карте или в поиске, чтобы увидеть его цепочку.</span>}</div>}
+      <div className="la-search-status" role="status">{searching?<><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></>:<span>{chainMode ? 'Двойной клик — свойства объекта.' : 'Выберите объект на карте или в поиске, чтобы увидеть его цепочку.'}</span>}</div>
       {targets.length > 0 && <UnresolvedTargetsAlert targets={targets}/>}
       {requested && !active && <Alert type="warning" showIcon message="Выбранный объект отсутствует в текущем каталоге"/>}
       <div className={`lm-workspace la-workspace${showInspector ? ' has-inspector' : ''}`}>
         <section className="lm-map-panel">
-          <LineagePanoramaCanvas key={`${cameraKey}:${overviewRevision}:${subgraph ? subgraphRoot : ''}`} model={model} selected={selectedId} focus={focus} onSelect={select} onReset={reset} cameraKey={cameraKey} highlightedEdges={chainMode || subgraph ? undefined : highlightedEdges} search={mapSearch} chainMode={chainMode} dark={dark} fitOverview={Boolean(subgraph)} resetCameraOnMount={overviewRevision > 0 && context === 'sources' && !selectedId && !compactIds}/>
+          <LineagePanoramaCanvas key={`${cameraKey}:${overviewRevision}:${subgraph ? subgraphRoot : ''}`} model={model} selected={selectedId} focus={focus} onSelect={select} onOpenProperties={openProperties} onReset={reset} cameraKey={cameraKey} highlightedEdges={chainMode || subgraph ? undefined : highlightedEdges} search={mapSearch} chainMode={chainMode} dark={dark} fitOverview={Boolean(subgraph)} orientationRef={atlasOrientation} resetCameraOnMount={overviewRevision > 0 && context === 'sources' && !selectedId && !compactIds}/>
           {active && selectedId && (
             <aside className="la-chain-card" aria-label={chainMode ? 'Объект и связи' : 'Выбранный объект'}>
               <div className="la-chain-actions">
                 {subgraph || chainMode ? <button type="button" className="lm-button" onClick={reset}>Вся карта</button> : null}
                 <button type="button" className="lm-button" onClick={() => setInspectorOpen(open => !open)} aria-expanded={showInspector}>Свойства</button>
                 <Link className="lm-button" to={explorerHref(selectedId, context)}>В Проводник</Link>
+                <button type="button" className="lm-button" disabled={subgraphRoot === selectedId} onClick={() => { clearSearch(); setFocus(null); setSubgraphRoot(selectedId); }}>Подграф</button>
               </div>
               <span className="lm-kicker">{chainMode ? 'ОБЪЕКТ И СВЯЗИ' : 'ВЫБРАННЫЙ ОБЪЕКТ'}</span>
-              <strong title={active.qualified_name}>{active.display_name}</strong>
-              <div><button type="button" className="lm-button" disabled={subgraphRoot === selectedId} onClick={() => { clearSearch(); setFocus(null); setSubgraphRoot(selectedId); }}>Подграф</button></div>
+              <strong title={active.qualified_name} onDoubleClick={() => openProperties(selectedId)}>{active.display_name}</strong>
               {subgraph && <span>Подграф: {objectCount} об. · {model.flows.length} связей</span>}
               <span>{ruAssetLabel(active.asset_type)}{territory?.assetId === active.id ? ` · ${territory.count} ${metricLabel(territory.count, 'объект', 'объекта', 'объектов')}${active.asset_type === 'SCHEMA' ? ' внутри' : ''}` : ''}</span>
               {chainMode && (active.asset_type === 'SCHEMA' && territory?.assetId === active.id ? (
                 <>
                   <span>{territory.internal} внутри схемы · {territoryLinks.reduce((sum, flow) => sum + flow.count, 0)} между схемами</span>
-                  <div className="la-chain-key"><span>→ Связи внутри схемы</span><span>→ Межсхемные потоки</span></div>
+                  <span>Выбранные связи выделены толщиной линии.</span>
                 </>
-              ) : <div className="la-chain-key"><span>→ Связи объекта</span><span>→ Фоновые потоки по группам</span></div>)}
+              ) : <span>Выбранные связи выделены толщиной линии.</span>)}
             </aside>
           )}
         </section>
