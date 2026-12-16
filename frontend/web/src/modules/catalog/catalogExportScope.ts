@@ -29,3 +29,41 @@ export const includeExportSources = (data: LineageGraphParts, scope: readonly Li
   return { ...graph, collector_freshness: data.collector_freshness,
     unresolved_targets: data.unresolved_targets.filter(target => ids.has(target.asset_id)) };
 };
+
+/** Source-oriented Atlas is a projection, not the whole DB inventory.
+ * Walk upstream and downstream independently from technical assets, then add
+ * only the schemas owning reached relations. Membership cannot create a flow
+ * or pull unrelated tables from the same schema into this view.
+ */
+export const scopeSourceAtlas = (data: Pick<LineageGraphParts, 'nodes' | 'edges'>): Pick<LineageGraphParts, 'nodes' | 'edges'> => {
+  const seeds = data.nodes.filter(isSourceContextNode).map(node => node.id);
+  const [root, ...others] = seeds;
+  if (!root) return { nodes: [], edges: [] };
+  const flowTypes = new Set(['EXTRACTS_TO', 'READS_FROM', 'WRITES_TO', 'DERIVED_FROM']);
+  const flows = data.edges.filter(edge => flowTypes.has(edge.relationship_type));
+  const scoped = scopePanorama(data.nodes, flows, root, 'both', false, others, false);
+  const kept = new Set(scoped.nodes.map(node => node.id));
+  const byId = new Map(data.nodes.map(node => [node.id, node]));
+  const relations = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
+  const reachedRelations = scoped.nodes.filter(node => relations.has(node.asset_type));
+  const reachedIds = new Set(reachedRelations.map(node => node.id));
+  const explicitOwners = new Set<string>();
+  for (const edge of data.edges) {
+    if (edge.relationship_type !== 'CONTAINS' || !reachedIds.has(edge.to_asset_id)) continue;
+    if (byId.get(edge.from_asset_id)?.asset_type !== 'SCHEMA') continue;
+    kept.add(edge.from_asset_id);
+    explicitOwners.add(edge.to_asset_id);
+  }
+  const ownerKeys = new Set(reachedRelations.filter(node => !explicitOwners.has(node.id) &&
+    node.database?.trim() && node.schema_name?.trim()).map(node => schemaKey(node)));
+  const unspecified = reachedRelations.some(node => !explicitOwners.has(node.id) &&
+    (!node.database?.trim() || !node.schema_name?.trim()));
+  for (const node of data.nodes) {
+    if (node.asset_type !== 'SCHEMA') continue;
+    if (ownerKeys.has(schemaKey(node)) || (unspecified && node.id === 'schema:unspecified')) kept.add(node.id);
+  }
+  return {
+    nodes: data.nodes.filter(node => kept.has(node.id)),
+    edges: data.edges.filter(edge => kept.has(edge.from_asset_id) && kept.has(edge.to_asset_id)),
+  };
+};

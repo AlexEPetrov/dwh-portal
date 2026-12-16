@@ -6,15 +6,14 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
-from domains.catalog.identity import airflow_extraction_identity, airflow_process_identity
+from domains.catalog.identity import airflow_process_identity
 from domains.catalog.analysis.airflow.analyzer import AirflowAnalyzer, AirflowRoots
 from domains.catalog.analysis.airflow.dag_metadata import DagMeta, inspect_dag
-from domains.catalog.analysis.python.storage_paths import storage_paths
+from domains.catalog.resolution.airflow_io import publish_airflow_io
 from domains.catalog.analysis.source_policy import MAX_FILE_BYTES, SKIP_DIRS, parse_source
 from domains.catalog.collection.runs import record_run, skipped_run
 from domains.catalog.collection.evidence import record_diagnostic, record_relationship, log_analysis
 from domains.catalog.resolution.table_targets import TableTargetIndex, catalog_write_targets, resolve_targets
-from domains.catalog.resolution.storage_targets import upsert_storage
 from domains.catalog.models import Asset, AssetType, CollectionRun, CollectorStatus, RelationshipType
 from domains.catalog.repositories.ports import PortalStore
 from settings.portal import DwhCollectorSettings
@@ -25,7 +24,7 @@ WRITE_TYPES = {AssetType.TABLE, AssetType.MATERIALIZED_VIEW}
 
 
 class AirflowDagsCollector:
-    """Reverse-reconstruct EXTRACTION_SOURCE -> PROCESS -> TABLE from DAG AST."""
+    """Collect DAG processes, data-source and operation-backed storage links."""
 
     name = "airflow_dags"
 
@@ -63,6 +62,7 @@ class AirflowDagsCollector:
             "files": 0,
             "dags": 0,
             "processes": 0,
+            "data_sources": 0,
             "extraction_sources": 0,
             "writes": 0,
             "storages": 0,
@@ -100,7 +100,7 @@ class AirflowDagsCollector:
                     attach=lambda asset, ref: self._attach_source_files(asset,
                         _relative_sources([ref.source_path], resolved_root)))
                 matched = resolution.matched
-                path_refs = storage_paths(analyzer, dag_path) if mode == "code" else []
+                io_facts = analyzer.io_trace.facts
                 if resolution.unmatched:
                     analysis.diagnostics.append({"code": "TABLE_TARGET_UNMATCHED",
                         "message": "One or more proven targets have no unique catalog match",
@@ -112,13 +112,14 @@ class AirflowDagsCollector:
                 details["diagnostics"] += len(analysis.diagnostics)
                 outcome = ("RESOLVED" if matched and not analysis.diagnostics and
                            not any(item.attributes.get("unresolved") for item in matched) else
-                           "PARTIAL" if matched else "STORAGE_ONLY" if path_refs else
+                           "PARTIAL" if matched else "IO_ONLY" if io_facts else
                            "TABLE_TARGET_UNMATCHED" if refs else "NO_WRITE_TARGETS")
                 outcomes = details["module_outcomes"]
                 outcomes[outcome] = outcomes.get(outcome, 0) + 1
                 log_analysis(PROVIDER, module_name, refs=refs, matched=matched,
                              diagnostics=analysis.diagnostics, elapsed_ms=(time.monotonic()-tick)*1000)
-                if not matched and not path_refs:
+                previous = self._store.find_by_identity(PROVIDER, airflow_process_identity(module_name)[1])
+                if not matched and not io_facts and previous is None:
                     for diagnostic in analysis.diagnostics:
                         record_diagnostic(self._store, None, started, diagnostic)
                     continue
@@ -130,25 +131,17 @@ class AirflowDagsCollector:
                 process = self._store.upsert_asset(process)
                 for diagnostic in analysis.diagnostics:
                     record_diagnostic(self._store, process.id, started, diagnostic)
-                extraction = self._upsert_extraction(
-                    module_name, meta, dag_path, started, dag_files
-                )
-                details["extraction_sources"] += 1
-                record_relationship(self._store, PROVIDER, extraction.id, process.id, RelationshipType.EXTRACTS_TO)
+                sites, storages = publish_airflow_io(self._store, process,
+                    meta.dag_id or module_name, io_facts, started)
+                details["data_sources"] += sites
+                details["storages"] += storages
+                logger.info("airflow_dags: module=%s sources=%d storages=%d tables=%d",
+                            module_name, sites, storages, len(matched))
                 for table in matched:
                     record_relationship(self._store, PROVIDER, process.id, table.id, RelationshipType.WRITES_TO)
                     details["writes"] += 1
                     if table.attributes.get("unresolved"):
                         details["unresolved"] += 1
-                for path_ref in path_refs:
-                    storage = upsert_storage(self._store, PROVIDER, path_ref.path, started,
-                        {"path": path_ref.path, "origin": "airflow_dag",
-                         "source_files": _relative_sources([path_ref.source_path], resolved_root),
-                         "display_name": path_ref.path, "discovery_kind": "static_path_candidate"},
-                        reuse_canonical=True)
-                    record_relationship(self._store, PROVIDER, extraction.id, storage.id, RelationshipType.EXTRACTS_TO)
-                    record_relationship(self._store, PROVIDER, process.id, storage.id, RelationshipType.READS_FROM)
-                    details["storages"] += 1
                 if module_name not in seen_processes:
                     seen_processes.add(module_name)
                     details["processes"] += 1
@@ -218,48 +211,6 @@ class AirflowDagsCollector:
                 asset_type=AssetType.PROCESS,
                 qualified_name=qualified_name,
                 name=display_name,
-                description=description,
-                source_provider=PROVIDER,
-                identity_key=identity_key,
-                first_seen_at=now,
-                last_seen_at=now,
-                attributes=attributes,
-            )
-        )
-
-    def _upsert_extraction(
-        self,
-        module_name: str,
-        meta: DagMeta,
-        file_path: Path,
-        now: datetime.datetime,
-        source_files: list[str],
-    ) -> Asset:
-        native_id = meta.dag_id or module_name
-        qualified_name, identity_key = airflow_extraction_identity(native_id)
-        existing = self._store.find_by_identity(PROVIDER, identity_key)
-        attributes = {
-            "dag_id": meta.dag_id,
-            "module_name": module_name,
-            "source_path": str(file_path),
-            "source_files": source_files,
-            "origin": "airflow_dag",
-        }
-        name = meta.dag_id or Path(module_name).name
-        description = meta.description
-        if existing is not None:
-            existing.last_seen_at = now
-            existing.deleted_at = None
-            existing.name = name
-            if description:
-                existing.description = description
-            existing.attributes = {**existing.attributes, **attributes}
-            return self._store.upsert_asset(existing)
-        return self._store.upsert_asset(
-            Asset(
-                asset_type=AssetType.EXTRACTION_SOURCE,
-                qualified_name=qualified_name,
-                name=name,
                 description=description,
                 source_provider=PROVIDER,
                 identity_key=identity_key,

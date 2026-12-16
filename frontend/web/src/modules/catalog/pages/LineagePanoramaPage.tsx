@@ -7,7 +7,7 @@ import LineageInspector from '../components/LineageInspector';
 import LineagePanoramaCanvas, { type AtlasOrientation } from '../components/LineagePanoramaCanvas';
 import CatalogViewSwitch, { CatalogViewTitle, atlasHref, explorerHref } from '../components/CatalogViewSwitch';
 import { exportCatalogGraph, scopeCatalogExport } from '../catalogGraphExport';
-import { hasSourceContext, includeExportSources } from '../catalogExportScope';
+import { hasSourceContext, includeExportSources, scopeSourceAtlas } from '../catalogExportScope';
 import { LineageSnapshotContext } from '../lineageSnapshot';
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
 import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
@@ -36,13 +36,16 @@ const LineagePanoramaPage = () => {
     const schema = useCatalogSchemaPanorama();
     const catalog = useMemo(() => raw.data && schema.data ? catalogWithSchemas(raw.data.nodes, raw.data.edges, schema.data.nodes) : null, [raw.data, schema.data]);
     const schemaGraph = useMemo(() => schema.data && raw.data ? catalogWithSchemas(schema.data.nodes, schema.data.edges, raw.data.nodes) : null, [schema.data, raw.data]);
+    const sourceGraph = useMemo(() => catalog ? scopeSourceAtlas(catalog) : null, [catalog]);
     const requested = params.get('focus') ?? assetId;
     const original = useMemo(() => resolveAtlasAsset(catalog?.nodes ?? [], requested) ?? resolveAtlasAsset(schemaGraph?.nodes ?? [], requested), [catalog, schemaGraph, requested]);
     const hasSources = hasSourceContext(raw.data?.nodes ?? []);
     const hasSchemas = Boolean(schemaGraph?.nodes.length);
-    const context: AtlasContext = hasSources && (params.get('from') === 'sources' || assetContext(original) === 'sources' || !hasSchemas) ? 'sources' : 'schema';
+    const sourceOriginal = resolveAtlasAsset(sourceGraph?.nodes ?? [], requested, original);
+    const wantsSources = params.get('from') === 'sources' || assetContext(original) === 'sources' || !hasSchemas;
+    const context: AtlasContext = hasSources && wantsSources && (!original || sourceOriginal) ? 'sources' : 'schema';
     const payload = context === 'schema' ? schema.data : raw.data;
-    const graph = context === 'schema' ? schemaGraph : catalog;
+    const graph = context === 'schema' ? schemaGraph : sourceGraph;
     const fullModel = useMemo(() => graph ? buildAtlasModel(graph.nodes, graph.edges, context) : null, [graph, context]);
     const active = useMemo(() => resolveAtlasAsset(graph?.nodes ?? [], requested, original), [graph, requested, original]);
     const [focus, setFocus] = useState<{
@@ -108,8 +111,9 @@ const LineagePanoramaPage = () => {
             return;
         if(compactIds&&!model?.points.has(id))setCompactIds(null);
         if (subgraphRoot && !model?.points.has(id)) setSubgraphRoot(null);
-        const nextContext = context === 'sources' || assetContext(node) === 'sources' ? 'sources' : 'schema';
-        const nextGraph = nextContext === 'sources' ? catalog : schemaGraph;
+        const sourceNode = resolveAtlasAsset(sourceGraph?.nodes ?? [], id, node);
+        const nextContext = sourceNode && (context === 'sources' || assetContext(node) === 'sources') ? 'sources' : 'schema';
+        const nextGraph = nextContext === 'sources' ? sourceGraph : schemaGraph;
         const resolved = resolveAtlasAsset(nextGraph?.nodes ?? [], id, node);
         const updated = new URLSearchParams(params);
         if (nextContext === 'sources')
@@ -143,7 +147,7 @@ const LineagePanoramaPage = () => {
             navigate(atlasHref(undefined, next));
             return;
         }
-        const target = resolveAtlasAsset(next === 'schema' ? schemaGraph?.nodes ?? [] : allNodes, active?.id, active);
+        const target = resolveAtlasAsset(next === 'schema' ? schemaGraph?.nodes ?? [] : sourceGraph?.nodes ?? [], active?.id, active);
         setFocus(null);
         setSubgraphRoot(null);setCompactIds(null);setSearchOpen(false);
         navigate(atlasHref(target?.id, next));
@@ -152,7 +156,7 @@ const LineagePanoramaPage = () => {
     const territory = active && fullModel?.territoryByNode.get(active.id);
     const highlightedEdges = useMemo(() => graph && active && ['DATA_SOURCE', 'EXTRACTION_SOURCE'].includes(active.asset_type) ? new Set(scopePanorama(graph.nodes, graph.edges, active.id, 'downstream', true).edges.map(e => e.id)) : undefined, [graph, active]);
     const territoryLinks = territory && active?.id === territory.assetId ? fullModel?.territoryFlows.filter(f => f.from === territory || f.to === territory) ?? [] : [];
-    const targets = payload?.unresolved_targets ?? [];
+    const targets = (payload?.unresolved_targets ?? []).filter(target => model?.points.has(target.asset_id));
     const showInspector=Boolean(active&&inspectorOpen&&model?.points.has(active.id));
     const visiblePage = Math.min(page, Math.max(0, Math.ceil(results.length / 40) - 1));
     const download = async () => {
@@ -172,6 +176,7 @@ const LineagePanoramaPage = () => {
       <CatalogViewTitle view="atlas" />
       <div className="sg-route-actions">
         {!offline && <Button size="middle" loading={exporting} disabled={!graph} onClick={() => void download()}>Скачать HTML-граф</Button>}
+        <UnresolvedTargetsAlert targets={targets}/>
         <CatalogViewSwitch view="atlas" assetId={active?.id} context={context}/>
       </div>
     </header>
@@ -193,7 +198,6 @@ const LineagePanoramaPage = () => {
             <span>Всего <b>{objectCount}</b> {metricLabel(objectCount, 'узел', 'узла', 'узлов')}</span>
             <span><b>{model.flows.length}</b> {metricLabel(model.flows.length, 'зависимость', 'зависимости', 'зависимостей')}</span>
           </div>
-          {targets.length > 0 && <UnresolvedTargetsAlert targets={targets}/>}
           {requested && !active && <span className="la-missing-object" role="status" title="Выбранный объект отсутствует в текущем каталоге">⚠ Объект не найден</span>}
           {searching && <div className="la-search-status" role="status"><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></div>}
         </div>

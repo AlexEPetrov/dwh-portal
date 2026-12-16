@@ -171,14 +171,12 @@ task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
     extraction = store.find_by_identity(
         "airflow_dags", airflow_extraction_identity("load_platts_egd")[1]
     )
-    assert extraction is not None
-    assert extraction.asset_type == AssetType.EXTRACTION_SOURCE
-    assert extraction.description == "Загрузка данных Platts European Gas Daily"
+    assert extraction is None
     assert not any(item.asset_type == AssetType.DATA_SOURCE for item in store.assets.values())
     assert not any(item.asset_type == AssetType.STORAGE_LOCATION for item in store.assets.values())
     payload = LineageService(store).get_lineage(table.id)
     types = {node.asset_type for node in payload["nodes"]}
-    assert types == {AssetType.TABLE, AssetType.PROCESS, AssetType.EXTRACTION_SOURCE}
+    assert types == {AssetType.TABLE, AssetType.PROCESS}
 
 
 def test_airflow_adapter_does_not_create_storage_location(store, now, tmp_path):
@@ -222,12 +220,8 @@ task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
         "airflow_dags", airflow_extraction_identity("load_platts_egd")[1]
     )
     table = store.find_by_qualified_name("dwh.raw.ice_brent")
-    assert extraction and table
-    extracts = store.list_relationships(
-        asset_id=extraction.id, types={RelationshipType.EXTRACTS_TO}
-    )
+    assert extraction is None and table
     writes = store.list_relationships(asset_id=process.id, types={RelationshipType.WRITES_TO})
-    assert extracts[0].to_asset_id == process.id
     assert writes[0].to_asset_id == table.id
 
 
@@ -263,7 +257,6 @@ task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
         AssetType.VIEW,
         AssetType.TABLE,
         AssetType.PROCESS,
-        AssetType.EXTRACTION_SOURCE,
     }
     assert AssetType.STORAGE_LOCATION not in types
     assert AssetType.DATA_SOURCE not in types
@@ -864,24 +857,16 @@ task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
         DwhCollectorSettings(airflow_dags_root=str(tmp_path), airflow_lineage_mode="code"),
     ).collect(now)
     assert run.status == CollectorStatus.SUCCESS
-    assert run.details.get("storages", 0) == 1
+    assert run.details.get("storages", 0) == 0
     process = store.find_by_identity(
         "airflow_dags", airflow_process_identity("platts_egd/load_platts_egd")[1]
     )
-    storage = store.find_by_qualified_name("storage:/data/landing/platts/egd")
-    assert process and storage
-    assert storage.asset_type == AssetType.STORAGE_LOCATION
-    assert storage.attributes.get("source_files") == ["platts_egd/paths.py"]
-    reads = store.list_relationships(asset_id=process.id, types={RelationshipType.READS_FROM})
-    assert reads[0].to_asset_id == storage.id
-    extraction = store.find_by_identity(
+    assert process is not None
+    assert store.find_by_qualified_name("storage:/data/landing/platts/egd") is None
+    assert not store.list_relationships(asset_id=process.id, types={RelationshipType.READS_FROM})
+    assert store.find_by_identity(
         "airflow_dags", airflow_extraction_identity("load_platts_egd")[1]
-    )
-    assert extraction is not None
-    extracts = store.list_relationships(
-        asset_id=extraction.id, types={RelationshipType.EXTRACTS_TO}
-    )
-    assert {edge.to_asset_id for edge in extracts} >= {process.id, storage.id}
+    ) is None
 
 
 def test_airflow_code_mode_ignores_unimported_paths_file(store, now, tmp_path):

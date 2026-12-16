@@ -424,6 +424,10 @@ class Interpreter:
                         # return themselves from their context manager. Do not
                         # assume arbitrary managers implement that protocol.
                         entered = value if isinstance(value, _Receiver) and value.kind in {"session", "connection", "cursor"} else UNKNOWN
+                        if entered is UNKNOWN:
+                            context_value = getattr(self, "_io_context_value", None)
+                            if context_value is not None:
+                                entered = context_value(value)
                         self._assign(item.optional_vars, entered, env, path)
                 returned, value = self._block(node.body, env, path)
                 if returned:

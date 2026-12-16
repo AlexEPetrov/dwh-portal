@@ -351,6 +351,16 @@ class InMemoryPortalStore:
             self._relationship_index[key] = relationship.id
             return relationship
 
+    def delete_relationships(self, ids: set[uuid.UUID], *, source_provider: str) -> None:
+        with self._lock:
+            for edge_id in ids:
+                edge = self.relationships.get(edge_id)
+                if edge is None or edge.source_provider != source_provider:
+                    continue
+                key = (edge.from_asset_id, edge.to_asset_id, str(edge.relationship_type))
+                self.relationships.pop(edge_id)
+                self._relationship_index.pop(key, None)
+
     def list_relationships(
         self,
         *,

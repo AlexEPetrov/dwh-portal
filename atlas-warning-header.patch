@@ -1,0 +1,15 @@
+diff --git a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+--- a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
++++ b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+@@ -179,4 +179,5 @@
+       <div className="sg-route-actions">
+         {!offline && <Button size="middle" loading={exporting} disabled={!graph} onClick={() => void download()}>Скачать HTML-граф</Button>}
++        <UnresolvedTargetsAlert targets={targets}/>
+         <CatalogViewSwitch view="atlas" assetId={active?.id} context={context}/>
+       </div>
+@@ -201,5 +202,4 @@
+             <span><b>{model.flows.length}</b> {metricLabel(model.flows.length, 'зависимость', 'зависимости', 'зависимостей')}</span>
+           </div>
+-          {targets.length > 0 && <UnresolvedTargetsAlert targets={targets}/>}
+           {requested && !active && <span className="la-missing-object" role="status" title="Выбранный объект отсутствует в текущем каталоге">⚠ Объект не найден</span>}
+           {searching && <div className="la-search-status" role="status"><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></div>}

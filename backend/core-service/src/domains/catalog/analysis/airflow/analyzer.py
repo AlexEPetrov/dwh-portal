@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from domains.catalog.analysis.models import LoaderAnalysis
+from domains.catalog.analysis.python.engine_io import IoEvidenceMixin
 from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
 from domains.catalog.analysis.python.modules import PythonModuleRoots
 from domains.catalog.analysis.python.values import (
@@ -60,7 +61,7 @@ def _airflow_name(value):
     return value.name.rsplit('.', 1)[-1]
 
 
-class AirflowAnalyzer(PythonLoaderAnalyzer):
+class AirflowAnalyzer(IoEvidenceMixin, PythonLoaderAnalyzer):
     """Airflow-specific entry discovery; all DB semantics live in the base engine."""
     def __init__(self, roots: Path | PythonModuleRoots):
         super().__init__(roots if isinstance(roots, PythonModuleRoots) else AirflowRoots(roots))

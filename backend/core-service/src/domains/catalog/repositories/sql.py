@@ -717,6 +717,17 @@ class SqlPortalStore:
             session.flush()
             return self._relationship_from_row(row)
 
+    def delete_relationships(self, ids: set[uuid.UUID], *, source_provider: str) -> None:
+        if not ids:
+            return
+        ordered = sorted(ids, key=str)
+        with self._session(commit=True) as session:
+            for start in range(0, len(ordered), 500):
+                session.execute(delete(PortalRelationshipDbModel).where(
+                    PortalRelationshipDbModel.id.in_(ordered[start:start + 500]),
+                    PortalRelationshipDbModel.source_provider == source_provider,
+                ))
+
     def list_relationships(
         self,
         *,

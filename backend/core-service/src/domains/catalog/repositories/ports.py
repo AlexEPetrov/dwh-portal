@@ -81,6 +81,8 @@ class PortalStore(Protocol):
 
     def upsert_relationship(self, relationship: Relationship) -> Relationship: ...
 
+    def delete_relationships(self, ids: set[uuid.UUID], *, source_provider: str) -> None: ...
+
     def list_relationships(
         self,
         *,
