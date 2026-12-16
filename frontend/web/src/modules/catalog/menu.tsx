@@ -8,7 +8,7 @@ const menuItems: MenuItem[] = [
     icon: <DatabaseOutlined />,
     children: [
       { path: '/', label: 'Обзор' },
-      { path: '/objects', label: 'Каталог', activePaths: ['/lineage'] },
+      { path: '/lineage', label: 'Каталог', activePaths: ['/objects'] },
       { path: '/storage', label: 'Хранение' },
       { path: '/changes', label: 'Изменения' },
     ],

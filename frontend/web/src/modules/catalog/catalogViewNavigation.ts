@@ -3,9 +3,9 @@ import { lineagePaths } from './lineagePaths';
 export type CatalogView = 'registry' | 'explorer' | 'atlas';
 export type CatalogContext = 'schema' | 'sources';
 export const catalogViews = [
-  { id: 'registry', label: 'Реестр', description: 'Состав и характеристики объектов хранилища' },
-  { id: 'explorer', label: 'Проводник', description: 'Источники, потребители и цепочки преобразования данных' },
   { id: 'atlas', label: 'Атлас', description: 'Архитектура и взаимосвязи хранилища' },
+  { id: 'explorer', label: 'Проводник', description: 'Источники, потребители и цепочки преобразования данных' },
+  { id: 'registry', label: 'Реестр', description: 'Состав и характеристики объектов хранилища' },
 ] as const;
 
 const RELATIONS = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
