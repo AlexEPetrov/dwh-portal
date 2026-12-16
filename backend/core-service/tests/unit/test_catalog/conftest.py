@@ -4,7 +4,7 @@ import pytest
 
 from domains.catalog.repositories.memory import InMemoryPortalStore
 from domains.catalog.runtime import reset_portal_store
-from domains.catalog.seed import seed_demo_catalog
+from domains.catalog.demo.seed import seed_demo_catalog
 
 
 @pytest.fixture

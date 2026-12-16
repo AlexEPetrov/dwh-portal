@@ -1,26 +1,20 @@
 import { DownloadOutlined } from '@ant-design/icons';
-import { getAssetLineage } from '@shared/api/generated';
+import { exportCatalogGraph, scopeCatalogExport } from '../catalogGraphExport';
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { assetContext, catalogWithSchemas, resolveAtlasAsset } from '../lineageAtlasModel';
-import {
-  businessLineageExport,
-  downloadLineageExport,
-  mergeLineageGraphs,
-  nodeDescription,
-} from '../lineageExport';
-import { LineageSnapshotContext, type LineageExportPayload } from '../lineageSnapshot';
+import { nodeDescription } from '../lineageExport';
+import { LineageSnapshotContext } from '../lineageSnapshot';
 import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
 import LineageInspector from './LineageInspector';
 import LineageSchemaTree, { type LineageSchemaTreeHandle } from './LineageSchemaTree';
-import LineageViewSwitch, { atlasHref } from './LineageViewSwitch';
+import CatalogViewSwitch, { CatalogViewTitle, atlasHref } from './CatalogViewSwitch';
 import SteelLineageGraph, { type SteelLineageGraphHandle } from './SteelLineageGraph';
 import SchemaLineageOverview from './SchemaLineageOverview';
 import UnresolvedTargetsAlert from './UnresolvedTargetsAlert';
 import './lineageExplorer.css';
 
-const RELATION_TYPES = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
 
 /**
  * Explorer: the tree of data sources and of schemas with their tables, the description
@@ -86,22 +80,8 @@ const LineageExplorer = () => {
     setExporting(true);
     setExportError(null);
     try {
-      const loaded = selectedId && inspected?.asset_type !== 'SCHEMA' ? [await getAssetLineage({ assetId: selectedId })] : [data];
-      const merged = mergeLineageGraphs(loaded);
-      // Keep source/process/storage evidence when exporting the whole graph or a
-      // non-relation root. A relation-only export keeps its existing business view.
-      const graph = inspected && RELATION_TYPES.has(inspected.asset_type)
-        ? businessLineageExport(merged.nodes, merged.edges, merged.unresolved_targets)
-        : merged;
-      const payload: LineageExportPayload = {
-        title: inspected?.display_name || inspected?.qualified_name || 'Происхождение данных',
-        asset_id: selectedId ?? null,
-        nodes: graph.nodes,
-        edges: graph.edges,
-        unresolved_targets: graph.unresolved_targets,
-        collector_freshness: data.collector_freshness,
-      };
-      await downloadLineageExport(payload);
+      const scoped = scopeCatalogExport(data, inspected, context === 'schema');
+      await exportCatalogGraph(inspected?.display_name || 'Проводник', scoped, scoped.rootId);
     } catch (error: unknown) {
       setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
     } finally {
@@ -111,19 +91,15 @@ const LineageExplorer = () => {
 
   return (
     <div className="lineage-export-explorer">
-      <header className="lineage-export-explorer__bar lineage-screen-header">
-        <div className="lineage-screen-brand">
-          <strong>Происхождение данных</strong>
-          <span aria-hidden="true">/</span>
-          <h1>Проводник</h1>
-        </div>
+      <header className="lineage-export-explorer__bar lineage-screen-header catalog-view-header">
+        <CatalogViewTitle view="explorer" />
         <div className="sg-route-actions">
           {!exportSnapshot ? (
             <Button size="middle" icon={<DownloadOutlined />} loading={exporting} onClick={() => void download()}>
               Скачать HTML-граф
             </Button>
           ) : null}
-          <LineageViewSwitch view="explorer" assetId={selectedId} context={context} />
+          <CatalogViewSwitch view="explorer" assetId={selectedId} context={context} />
         </div>
       </header>
       {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
@@ -141,8 +117,8 @@ const LineageExplorer = () => {
           onOpenSchema={openSchema}
         />
         <div className="lineage-export-inspector">
-          {selectedId && <Link className="la-explorer-link" to={atlasHref(selectedId,context)}>Показать на Атласе ↗</Link>}
           <LineageInspector
+            catalogNodes={rawNodes}
             nodes={data.nodes}
             edges={data.edges}
             assetId={selectedId}

@@ -1,0 +1,670 @@
+diff --git a/frontend/web/src/modules/catalog/components/LineageViewSwitch.tsx b/frontend/web/src/modules/catalog/components/CatalogViewSwitch.tsx
+rename from frontend/web/src/modules/catalog/components/LineageViewSwitch.tsx
+rename to frontend/web/src/modules/catalog/components/CatalogViewSwitch.tsx
+--- a/frontend/web/src/modules/catalog/components/LineageViewSwitch.tsx
++++ b/frontend/web/src/modules/catalog/components/CatalogViewSwitch.tsx
+@@ -1,19 +1,40 @@
++import { theme } from 'antd';
++import { useContext, type CSSProperties } from 'react';
+ import { Link } from 'react-router-dom';
+-import { contextQuery, type AtlasContext } from '../lineageAtlasModel';
+-import { lineagePaths } from '../lineagePaths';
+-/** Same position and labels in both views, with an exact asset identity. */
+-export const atlasHref = (id?: string | null, context: AtlasContext = 'schema') => `${id ? lineagePaths.panorama(id) : lineagePaths.overview}${contextQuery(context)}`;
+-export const explorerHref = (id?: string | null, context: AtlasContext = 'schema') => {
+-    const params = new URLSearchParams(contextQuery(context));
+-    if (id) params.set('focus', id);
+-    return `${lineagePaths.explorer()}${params.size ? `?${params}` : ''}`;
++import { atlasHref, catalogViews, explorerHref, registryHref, type CatalogContext, type CatalogView } from '../catalogViewNavigation';
++import { LineageSnapshotContext } from '../lineageSnapshot';
++import './catalogViewSwitch.css';
++
++export { atlasHref, explorerHref } from '../catalogViewNavigation';
++
++export const CatalogViewTitle = ({ view }: { view: CatalogView }) => {
++  const item = catalogViews.find(entry => entry.id === view)!;
++  return <div className="catalog-view-title">
++    <div><strong>Каталог данных</strong><span aria-hidden="true"> / </span><h1>{item.label}</h1></div>
++    <small>{item.description}</small>
++  </div>;
+ };
+-const LineageViewSwitch = ({ view, assetId, context }: {
+-    view: 'atlas' | 'explorer';
+-    assetId?: string | null;
+-    context: AtlasContext;
+-}) => (<nav className="lineage-view-switch" aria-label="Представление происхождения данных">
+-    {view === 'atlas' ? <span aria-current="page">Атлас</span> : <Link to={atlasHref(assetId, context)}>Атлас</Link>}
+-    {view === 'explorer' ? <span aria-current="page">Проводник</span> : <Link to={explorerHref(assetId, context)}>Проводник</Link>}
+-  </nav>);
+-export default LineageViewSwitch;
++
++const CatalogViewSwitch = ({ view, assetId, context = 'schema' }: {
++  view: CatalogView;
++  assetId?: string | null;
++  context?: CatalogContext;
++}) => {
++  const snapshot = useContext(LineageSnapshotContext);
++  const { token } = theme.useToken();
++  const destinations = {
++    registry: registryHref(assetId, context),
++    explorer: explorerHref(assetId, context),
++    atlas: atlasHref(assetId, context),
++  };
++  return <nav className="catalog-view-switch" aria-label="Представление каталога" style={{
++    '--cv-bg': token.colorBgContainer, '--cv-border': token.colorBorder,
++    '--cv-ink': token.colorText, '--cv-hover': token.colorFillSecondary,
++    '--cv-active': token.colorPrimary, '--cv-on-active': token.colorTextLightSolid,
++  } as CSSProperties}>
++    {catalogViews.filter(item => !snapshot || item.id !== 'registry').map(item =>
++      item.id === view ? <span key={item.id} aria-current="page">{item.label}</span>
++        : <Link key={item.id} to={destinations[item.id]}>{item.label}</Link>)}
++  </nav>;
++};
++export default CatalogViewSwitch;
+diff --git a/frontend/app-shell/src/plugin/types.ts b/frontend/app-shell/src/plugin/types.ts
+--- a/frontend/app-shell/src/plugin/types.ts
++++ b/frontend/app-shell/src/plugin/types.ts
+@@ -11,4 +11,6 @@
+ export interface MenuItem<TAction extends string = string> {
+   path: string;
++  /** Other route prefixes represented by this same navigation entry. */
++  activePaths?: readonly string[];
+   label: string;
+   strong?: boolean;
+diff --git a/frontend/app-shell/src/navigation/PluginSideNavigation.tsx b/frontend/app-shell/src/navigation/PluginSideNavigation.tsx
+--- a/frontend/app-shell/src/navigation/PluginSideNavigation.tsx
++++ b/frontend/app-shell/src/navigation/PluginSideNavigation.tsx
+@@ -43,4 +43,5 @@
+   items.map((item) => ({
+     path: item.path,
++    activePaths: item.activePaths,
+     label: resolveMenuLabel(item),
+     icon: item.icon,
+diff --git a/frontend/app-shell/src/navigation/SideNavigation.tsx b/frontend/app-shell/src/navigation/SideNavigation.tsx
+--- a/frontend/app-shell/src/navigation/SideNavigation.tsx
++++ b/frontend/app-shell/src/navigation/SideNavigation.tsx
+@@ -6,4 +6,5 @@
+ export interface SideNavigationItem {
+   path: string;
++  activePaths?: readonly string[];
+   label: ReactNode;
+   icon?: ReactNode;
+@@ -41,4 +42,7 @@
+ };
+ 
++const isItemMatch = (currentPath: string, item: SideNavigationItem): boolean =>
++  isPathMatch(currentPath, item.path) || Boolean(item.activePaths?.some(path => isPathMatch(currentPath, path)));
++
+ const flattenItems = (items: SideNavigationItem[]): SideNavigationItem[] =>
+   items.flatMap((item) => [item, ...(item.children ? flattenItems(item.children) : [])]);
+@@ -54,5 +58,5 @@
+   Boolean(
+     item.children?.some(
+-      (child) => isPathMatch(currentPath, child.path) || itemHasActiveChild(child, currentPath)
++      (child) => isItemMatch(currentPath, child) || itemHasActiveChild(child, currentPath)
+     )
+   );
+@@ -103,5 +107,5 @@
+   const selectedKey = useMemo(() => {
+     const matches = flattenItems(items)
+-      .filter((item) => !item.children?.length && isPathMatch(currentPath, item.path))
++      .filter((item) => !item.children?.length && isItemMatch(currentPath, item))
+       .sort((left, right) => right.path.length - left.path.length);
+     return matches[0]?.path;
+diff --git a/frontend/web/src/modules/catalog/menu.tsx b/frontend/web/src/modules/catalog/menu.tsx
+--- a/frontend/web/src/modules/catalog/menu.tsx
++++ b/frontend/web/src/modules/catalog/menu.tsx
+@@ -9,7 +9,6 @@
+     children: [
+       { path: '/', label: 'Обзор' },
+-      { path: '/objects', label: 'Все объекты' },
++      { path: '/objects', label: 'Каталог', activePaths: ['/lineage'] },
+       { path: '/storage', label: 'Хранение' },
+-      { path: '/lineage', label: 'Lineage' },
+       { path: '/changes', label: 'Изменения' },
+     ],
+diff --git a/frontend/web/src/modules/catalog/pages/ObjectsPage.tsx b/frontend/web/src/modules/catalog/pages/ObjectsPage.tsx
+--- a/frontend/web/src/modules/catalog/pages/ObjectsPage.tsx
++++ b/frontend/web/src/modules/catalog/pages/ObjectsPage.tsx
+@@ -15,8 +15,9 @@
+ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+ import { useNavigate, useSearchParams } from 'react-router-dom';
+-import { downloadLineageExport } from '../lineageExport';
+-import { lineagePaths } from '../lineagePaths';
++import CatalogViewSwitch, { CatalogViewTitle } from '../components/CatalogViewSwitch';
++import { atlasHref, catalogContextFor, explorerHref, registryFocus, rememberRegistryFilters } from '../catalogViewNavigation';
++import { exportCatalogGraph } from '../catalogGraphExport';
+ import { readCatalogFilters, updateCatalogFilters, type CatalogFilters } from '../navigation';
+-import { useCatalogAssets } from '../queries';
++import { useCatalogAsset, useCatalogAssets } from '../queries';
+ import { loadSchemaExportGraph, type SelectedRelation, type SelectedSchema } from '../schemaHtmlExport';
+ 
+@@ -40,4 +41,5 @@
+ 
+ const htmlPick = (row: AssetListItem): HtmlPick | undefined => {
++  if (row.qualified_name.startsWith('unresolved:')) return undefined;
+   const database = row.database?.trim() ?? '';
+   const schema = row.schema_name?.trim() ?? '';
+@@ -73,9 +75,11 @@
+ type ObjectsGridProps = {
+   filters: CatalogFilters;
++  exactItem?: AssetListItem;
++  exactFreshness?: FreshnessItem[];
+   onFreshness: (items: FreshnessItem[]) => void;
+ };
+ 
+ // Query notifications and pagination only render this subtree, never the search controls.
+-const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
++const ObjectsGrid = memo(({ filters, exactItem, exactFreshness, onFreshness }: ObjectsGridProps) => {
+   const navigate = useNavigate();
+   const filterKey = JSON.stringify(filters);
+@@ -95,9 +99,11 @@
+     pageSize,
+     q: filters.q || undefined,
+-  });
+-
+-  const items = assetsQuery.data?.items ?? [];
+-  const total = assetsQuery.data?.total ?? 0;
+-  const freshness = assetsQuery.data?.collector_freshness;
++  }, !exactItem);
++
++  const items = exactItem ? [exactItem] : assetsQuery.data?.items ?? [];
++  const total = exactItem ? 1 : assetsQuery.data?.total ?? 0;
++  const freshness = exactItem ? exactFreshness : assetsQuery.data?.collector_freshness;
++  const loading = !exactItem && (assetsQuery.isPending || assetsQuery.isFetching);
++  const failed = !exactItem && assetsQuery.isError;
+   const [selected, setSelected] = useState<Map<string, HtmlPick>>(new Map());
+   const [exporting, setExporting] = useState(false);
+@@ -173,9 +179,9 @@
+         render: (_, row) => (
+           <Space size={4} onClick={(event) => event.stopPropagation()}>
+-            <Button size="small" type="link" onClick={() => navigate(lineagePaths.panorama(row.id))}>
+-              Панорама
++            <Button size="small" type="link" onClick={() => navigate(explorerHref(row.id, catalogContextFor(row.asset_type)))}>
++              Проводник
+             </Button>
+-            <Button size="small" type="link" onClick={() => navigate(`/lineage/${row.id}`)}>
+-              Lineage
++            <Button size="small" type="link" onClick={() => navigate(atlasHref(row.id, catalogContextFor(row.asset_type)))}>
++              Атлас
+             </Button>
+           </Space>
+@@ -194,12 +200,5 @@
+     setExportError(null);
+     void loadSchemaExportGraph(schemas, relations)
+-      .then((graph) => downloadLineageExport({
+-        title: graph.title,
+-        asset_id: null,
+-        nodes: graph.nodes,
+-        edges: graph.edges,
+-        unresolved_targets: graph.unresolved_targets,
+-        collector_freshness: graph.collector_freshness,
+-      }))
++      .then((graph) => exportCatalogGraph(graph.title, graph))
+       .catch((error: unknown) => {
+         setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
+@@ -210,5 +209,5 @@
+   return (
+     <div
+-      aria-busy={assetsQuery.isFetching}
++      aria-busy={loading}
+       style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 12 }}
+     >
+@@ -231,5 +230,5 @@
+       </Space>
+       {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
+-      {assetsQuery.isError ? (
++      {failed ? (
+         <Alert
+           type="error"
+@@ -243,6 +242,6 @@
+         <Table
+           rowKey="id"
+-          loading={assetsQuery.isPending || assetsQuery.isFetching}
+-          locale={{ emptyText: assetsQuery.isError ? 'Список недоступен' : assetsQuery.isPending ? 'Загрузка…' : 'Нет объектов' }}
++          loading={loading}
++          locale={{ emptyText: failed ? 'Список недоступен' : loading ? 'Загрузка…' : 'Нет объектов' }}
+           columns={columns}
+           dataSource={items}
+@@ -280,5 +279,5 @@
+         />
+       </div>
+-      <Pagination
++      {!exactItem && <Pagination
+         style={{ flexShrink: 0, alignSelf: 'flex-end' }}
+         current={page}
+@@ -290,14 +289,15 @@
+           setPagination({ filterKey, page: nextPage, pageSize: nextSize });
+         }}
+-      />
++      />}
+     </div>
+   );
+ });
+ 
+-const ObjectsHeader = memo(({ freshness }: { freshness: FreshnessItem[] }) => (
++const ObjectsHeader = memo(({ freshness, focus, context }: { freshness: FreshnessItem[]; focus: string | null; context: 'schema' | 'sources' }) => (
+   <div>
+-    <Typography.Title level={2} style={{ marginBottom: 4 }}>
+-          Все объекты
+-    </Typography.Title>
++    <header className="catalog-view-header">
++      <CatalogViewTitle view="registry" />
++      <CatalogViewSwitch view="registry" assetId={focus} context={context} />
++    </header>
+     <FreshnessBar items={freshness} />
+   </div>
+@@ -307,4 +307,22 @@
+   const [searchParams, setSearchParams] = useSearchParams();
+   const filters = useMemo(() => readCatalogFilters(searchParams), [searchParams]);
++  const focusId = searchParams.get('focus');
++  const focus = registryFocus(focusId);
++  const detail = useCatalogAsset(focus?.kind === 'asset' ? focus.id : undefined);
++  const focusedAsset = focus?.kind === 'asset' && detail.data?.id === focus.id ? detail.data : undefined;
++  const schemaScope = focus?.kind === 'schema' ? focus
++    : focusedAsset?.asset_type === 'SCHEMA' && focusedAsset.database && focusedAsset.schema_name
++      ? { database: focusedAsset.database, schema: focusedAsset.schema_name } : undefined;
++  const scopedFilters: CatalogFilters = schemaScope
++    ? { database: schemaScope.database, schema: schemaScope.schema, type: 'TABLE,VIEW,MATERIALIZED_VIEW', status: 'active', sort: 'qualified_name' }
++    : filters;
++  const exactItem = schemaScope ? undefined : focusedAsset;
++  const context = searchParams.get('from') === 'sources' ? 'sources' : catalogContextFor(focusedAsset?.asset_type);
++  const clearFocus = () => setSearchParams(previous => {
++    const next = new URLSearchParams(previous);
++    next.delete('focus'); next.delete('from');
++    return next;
++  }, { replace: true });
++  useEffect(() => rememberRegistryFilters(searchParams), [searchParams]);
+   const selectedTypes = useMemo(() => filters.type?.split(',').filter(Boolean) ?? [], [filters.type]);
+   const q = filters.q ?? '';
+@@ -341,6 +359,12 @@
+     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%', gap: 12, overflow: 'hidden' }}>
+       <Space direction="vertical" size={12} style={{ width: '100%', flexShrink: 0 }}>
+-      <ObjectsHeader freshness={freshness} />
+-      <FilterToolbar>
++      <ObjectsHeader freshness={freshness} focus={focusId} context={context} />
++      {focus && <div className="catalog-registry-focus">
++        <Tag color="blue">{schemaScope ? 'Состав схемы' : 'Выбранный объект'}</Tag>
++        <strong>{schemaScope ? `${schemaScope.database}.${schemaScope.schema}` : focusedAsset?.display_name ?? (focus.kind === 'unavailable' ? 'Нет физического объекта' : 'Загрузка объекта…')}</strong>
++        {focusedAsset?.attributes.unresolved === true && <Tag color="orange">Не найден в каталоге</Tag>}
++        <Button size="small" onClick={clearFocus}>Весь реестр</Button>
++      </div>}
++      {!focus && <><FilterToolbar>
+         <FilterChipGroup
+           options={TYPE_TOGGLES}
+@@ -385,7 +409,11 @@
+           </Tag>
+         ) : null)}
++      </Space></>}
+       </Space>
+-      </Space>
+-      <ObjectsGrid filters={filters} onFreshness={onFreshness} />
++      {focus?.kind === 'unavailable' ? <Alert type="info" showIcon message="Для этой области нет физической схемы или объекта в реестре."/>
++        : focus?.kind === 'asset' && detail.isError ? <Alert type="warning" showIcon message="Не удалось открыть выбранный объект в реестре" description={detail.error?.message}/>
++        : focus?.kind === 'asset' && !focusedAsset ? <Typography.Text type="secondary">Загрузка объекта…</Typography.Text>
++        : <ObjectsGrid key={focusId ?? 'registry'} filters={scopedFilters} exactItem={exactItem}
++            exactFreshness={focusedAsset?.collector_freshness} onFreshness={onFreshness} />}
+     </div>
+   );
+diff --git a/frontend/web/src/modules/catalog/components/LineageInspector.tsx b/frontend/web/src/modules/catalog/components/LineageInspector.tsx
+--- a/frontend/web/src/modules/catalog/components/LineageInspector.tsx
++++ b/frontend/web/src/modules/catalog/components/LineageInspector.tsx
+@@ -36,5 +36,5 @@
+   const unresolved = Boolean(node && (node.unresolved || node.qualified_name.startsWith('unresolved:')));
+   const snapshot = useContext(LineageSnapshotContext);
+-  const detailId = embedded && !snapshot && !unresolved && node && catalogNodes
++  const detailId = !snapshot && !unresolved && node && catalogNodes
+     ? catalogDetailId(node, catalogNodes) : undefined;
+   // Only physical relations have size snapshots. Do not fetch the whole graph's details.
+diff --git a/frontend/web/src/modules/catalog/components/LineageExplorer.tsx b/frontend/web/src/modules/catalog/components/LineageExplorer.tsx
+--- a/frontend/web/src/modules/catalog/components/LineageExplorer.tsx
++++ b/frontend/web/src/modules/catalog/components/LineageExplorer.tsx
+@@ -1,19 +1,14 @@
+ import { DownloadOutlined } from '@ant-design/icons';
+-import { getAssetLineage } from '@shared/api/generated';
++import { exportCatalogGraph, scopeCatalogExport } from '../catalogGraphExport';
+ import { Alert, Button, Empty, Spin } from 'antd';
+ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
++import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+ import { assetContext, catalogWithSchemas, resolveAtlasAsset } from '../lineageAtlasModel';
+-import {
+-  businessLineageExport,
+-  downloadLineageExport,
+-  mergeLineageGraphs,
+-  nodeDescription,
+-} from '../lineageExport';
+-import { LineageSnapshotContext, type LineageExportPayload } from '../lineageSnapshot';
++import { nodeDescription } from '../lineageExport';
++import { LineageSnapshotContext } from '../lineageSnapshot';
+ import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
+ import LineageInspector from './LineageInspector';
+ import LineageSchemaTree, { type LineageSchemaTreeHandle } from './LineageSchemaTree';
+-import LineageViewSwitch, { atlasHref } from './LineageViewSwitch';
++import CatalogViewSwitch, { CatalogViewTitle, atlasHref } from './CatalogViewSwitch';
+ import SteelLineageGraph, { type SteelLineageGraphHandle } from './SteelLineageGraph';
+ import SchemaLineageOverview from './SchemaLineageOverview';
+@@ -21,5 +16,4 @@
+ import './lineageExplorer.css';
+ 
+-const RELATION_TYPES = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
+ 
+ /**
+@@ -87,20 +81,6 @@
+     setExportError(null);
+     try {
+-      const loaded = selectedId && inspected?.asset_type !== 'SCHEMA' ? [await getAssetLineage({ assetId: selectedId })] : [data];
+-      const merged = mergeLineageGraphs(loaded);
+-      // Keep source/process/storage evidence when exporting the whole graph or a
+-      // non-relation root. A relation-only export keeps its existing business view.
+-      const graph = inspected && RELATION_TYPES.has(inspected.asset_type)
+-        ? businessLineageExport(merged.nodes, merged.edges, merged.unresolved_targets)
+-        : merged;
+-      const payload: LineageExportPayload = {
+-        title: inspected?.display_name || inspected?.qualified_name || 'Происхождение данных',
+-        asset_id: selectedId ?? null,
+-        nodes: graph.nodes,
+-        edges: graph.edges,
+-        unresolved_targets: graph.unresolved_targets,
+-        collector_freshness: data.collector_freshness,
+-      };
+-      await downloadLineageExport(payload);
++      const scoped = scopeCatalogExport(data, inspected, context === 'schema');
++      await exportCatalogGraph(inspected?.display_name || 'Проводник', scoped, scoped.rootId);
+     } catch (error: unknown) {
+       setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
+@@ -112,10 +92,6 @@
+   return (
+     <div className="lineage-export-explorer">
+-      <header className="lineage-export-explorer__bar lineage-screen-header">
+-        <div className="lineage-screen-brand">
+-          <strong>Происхождение данных</strong>
+-          <span aria-hidden="true">/</span>
+-          <h1>Проводник</h1>
+-        </div>
++      <header className="lineage-export-explorer__bar lineage-screen-header catalog-view-header">
++        <CatalogViewTitle view="explorer" />
+         <div className="sg-route-actions">
+           {!exportSnapshot ? (
+@@ -124,5 +100,5 @@
+             </Button>
+           ) : null}
+-          <LineageViewSwitch view="explorer" assetId={selectedId} context={context} />
++          <CatalogViewSwitch view="explorer" assetId={selectedId} context={context} />
+         </div>
+       </header>
+@@ -142,6 +118,6 @@
+         />
+         <div className="lineage-export-inspector">
+-          {selectedId && <Link className="la-explorer-link" to={atlasHref(selectedId,context)}>Показать на Атласе ↗</Link>}
+           <LineageInspector
++            catalogNodes={rawNodes}
+             nodes={data.nodes}
+             edges={data.edges}
+diff --git a/frontend/web/src/modules/catalog/components/LineageSchemaTree.tsx b/frontend/web/src/modules/catalog/components/LineageSchemaTree.tsx
+--- a/frontend/web/src/modules/catalog/components/LineageSchemaTree.tsx
++++ b/frontend/web/src/modules/catalog/components/LineageSchemaTree.tsx
+@@ -2,5 +2,6 @@
+ import { Input, Tree, Typography } from 'antd';
+ import type { DataNode } from 'antd/es/tree';
+-import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
++import { forwardRef, useContext, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
++import { LineageSnapshotContext } from '../lineageSnapshot';
+ import { relationSchemaId, schemaCatalog, type SchemaCatalogGroup } from '../lineageExport';
+ import { sourceRoots } from '../lineagePanoramaModel';
+@@ -47,9 +48,12 @@
+ };
+ 
++let portalTreeExpansion: React.Key[] = [];
+ const LineageSchemaTree = forwardRef<LineageSchemaTreeHandle, Props>(function LineageSchemaTree({ nodes, edges, selectedId, embedded, onOpenAsset, onOpenSchema }, ref) {
+   const openSchemaRef = useRef(onOpenSchema);
+   useLayoutEffect(() => { openSchemaRef.current = onOpenSchema; }, [onOpenSchema]);
++  const offline = useContext(LineageSnapshotContext) !== null;
+   const [query, setQuery] = useState('');
+-  const [expanded, setExpanded] = useState<React.Key[]>([]);
++  const [expanded, setExpanded] = useState<React.Key[]>(() => offline ? [] : [...portalTreeExpansion]);
++  useLayoutEffect(() => { if (!offline && !query.trim()) portalTreeExpansion = [...expanded]; }, [offline, query, expanded]);
+   const [revealNonce, setRevealNonce] = useState(0);
+   const scrollRef = useRef<HTMLDivElement>(null);
+diff --git a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+--- a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
++++ b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+@@ -1,10 +1,12 @@
+ import { useOptionalThemeMode } from '@asset-management/app-shell/theme';
+ import { createAppTheme } from '@asset-management/ui-kit/theme';
+-import { Alert, ConfigProvider, Spin } from 'antd';
+-import { useMemo, useRef, useState } from 'react';
++import { Alert, Button, ConfigProvider, Spin } from 'antd';
++import { useContext, useMemo, useRef, useState } from 'react';
+ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+ import LineageInspector from '../components/LineageInspector';
+ import LineagePanoramaCanvas, { type AtlasOrientation } from '../components/LineagePanoramaCanvas';
+-import LineageViewSwitch, { atlasHref, explorerHref } from '../components/LineageViewSwitch';
++import CatalogViewSwitch, { CatalogViewTitle, atlasHref, explorerHref } from '../components/CatalogViewSwitch';
++import { exportCatalogGraph, scopeCatalogExport } from '../catalogGraphExport';
++import { LineageSnapshotContext } from '../lineageSnapshot';
+ import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
+ import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
+@@ -22,4 +24,7 @@
+ const LineagePanoramaPage = () => {
+     const dark = useOptionalThemeMode()?.resolvedMode === 'dark';
++    const offline = useContext(LineageSnapshotContext);
++    const [exporting, setExporting] = useState(false);
++    const [exportError, setExportError] = useState<string | null>(null);
+     const { assetId } = useParams<{
+         assetId: string;
+@@ -148,6 +153,24 @@
+     const showInspector=Boolean(active&&inspectorOpen&&model?.points.has(active.id));
+     const visiblePage = Math.min(page, Math.max(0, Math.ceil(results.length / 40) - 1));
++    const download = async () => {
++        if (!graph || !payload || offline) return;
++        setExporting(true); setExportError(null);
++        try {
++            const data = { ...graph, unresolved_targets: targets, collector_freshness: payload.collector_freshness };
++            const scoped = projection ? { ...data, ...projection, rootId: selectedId } : scopeCatalogExport(data, active);
++            await exportCatalogGraph(active?.display_name ?? 'Атлас данных', scoped, scoped.rootId);
++        } catch (error: unknown) {
++            setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
++        } finally { setExporting(false); }
++    };
+     const content = <main className="lm-page lp-page la-page" data-atlas-theme={dark ? 'dark' : undefined}>
+-    <header className="lineage-export-explorer__bar lineage-screen-header"><div className="lineage-screen-brand"><strong>Происхождение данных</strong><span aria-hidden="true">/</span><h1>Атлас данных</h1></div><LineageViewSwitch view="atlas" assetId={active?.id} context={context}/></header>
++    <header className="lineage-export-explorer__bar lineage-screen-header catalog-view-header">
++      <CatalogViewTitle view="atlas" />
++      <div className="sg-route-actions">
++        {!offline && <Button size="middle" loading={exporting} disabled={!graph} onClick={() => void download()}>Скачать HTML-граф</Button>}
++        <CatalogViewSwitch view="atlas" assetId={active?.id} context={context}/>
++      </div>
++    </header>
++    {exportError && <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError}/>}
+     {raw.isPending || schema.isPending ? <div className="lm-state"><Spin /></div> : raw.isError || schema.isError ? <Alert type="error" showIcon message="Не удалось загрузить атлас" description={raw.error?.message ?? schema.error?.message}/> : !model || !graph ? <Alert type="info" showIcon message="Нет данных каталога"/> : <>
+       <div className="lm-toolbar la-toolbar">
+diff --git a/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx b/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
+--- a/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
++++ b/frontend/web/src/modules/catalog/components/LineagePanoramaCanvas.tsx
+@@ -42,4 +42,5 @@
+     selected?: string;
+     camera: Camera;
++    mode: AtlasOrientation['mode'];
+     w: number;
+     h: number;
+@@ -211,4 +212,5 @@
+         const saved = savedCameras.get(cameraKey);
+         if (!fitOverview && !resetCameraOnMount && saved && saved.selected === selected && saved.worldW === model.width && saved.worldH === model.height) {
++            setMode(saved.mode);
+             setCamera({ ...saved.camera, x: saved.camera.x + (size.w - saved.w) / 2, y: saved.camera.y + (size.h - saved.h) / 2 });
+         }
+@@ -239,6 +241,6 @@
+         if (initialized.current !== model || size.w < 100 || size.h < 100)
+             return;
+-        savedCameras.set(cameraKey, { selected, camera: cam, w: size.w, h: size.h, worldW: model.width, worldH: model.height });
+-    }, [camera, selected, size, cameraKey, model]);
++        savedCameras.set(cameraKey, { selected, camera: cam, mode, w: size.w, h: size.h, worldW: model.width, worldH: model.height });
++    }, [camera, mode, selected, size, cameraKey, model]);
+     useEffect(() => {
+         const el = ref.current;
+diff --git a/frontend/web/src/modules/catalog/catalogViewNavigation.ts b/frontend/web/src/modules/catalog/catalogViewNavigation.ts
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/catalogViewNavigation.ts
+@@ -0,0 +1,63 @@
++import { lineagePaths } from './lineagePaths';
++
++export type CatalogView = 'registry' | 'explorer' | 'atlas';
++export type CatalogContext = 'schema' | 'sources';
++export const catalogViews = [
++  { id: 'registry', label: 'Реестр', description: 'Состав и характеристики объектов хранилища' },
++  { id: 'explorer', label: 'Проводник', description: 'Источники, потребители и цепочки преобразования данных' },
++  { id: 'atlas', label: 'Атлас', description: 'Архитектура и взаимосвязи хранилища' },
++] as const;
++
++const RELATIONS = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
++export const catalogContextFor = (type?: string): CatalogContext =>
++  !type || type === 'SCHEMA' || RELATIONS.has(type) ? 'schema' : 'sources';
++
++const contextQuery = (context: CatalogContext) => context === 'sources' ? '?from=sources' : '';
++export const atlasHref = (id?: string | null, context: CatalogContext = 'schema') =>
++  `${id ? lineagePaths.panorama(id) : lineagePaths.overview}${contextQuery(context)}`;
++export const explorerHref = (id?: string | null, context: CatalogContext = 'schema') => {
++  const params = new URLSearchParams(contextQuery(context));
++  if (id) params.set('focus', id);
++  return `${lineagePaths.explorer()}${params.size ? `?${params}` : ''}`;
++};
++
++// Keep the last registry filters in this portal session. A focus is a temporary
++// scope, not a replacement for the user's saved search and filters.
++const FILTER_KEYS = ['q', 'database', 'schema', 'type', 'source', 'status', 'changed_since'];
++let registryFilters = '';
++export const rememberRegistryFilters = (params: URLSearchParams) => {
++  const saved = new URLSearchParams();
++  for (const key of FILTER_KEYS) {
++    const value = params.get(key);
++    if (value !== null) saved.set(key, value);
++  }
++  registryFilters = saved.toString();
++};
++export const registryHref = (id?: string | null, context: CatalogContext = 'schema') => {
++  const params = new URLSearchParams(registryFilters);
++  if (id) params.set('focus', id);
++  if (context === 'sources') params.set('from', 'sources');
++  return `/objects${params.size ? `?${params}` : ''}`;
++};
++
++export type RegistryFocus =
++  | { kind: 'asset'; id: string }
++  | { kind: 'schema'; database: string; schema: string }
++  | { kind: 'unavailable' };
++
++/** Projected schema ids are not UUIDs. Decode only explicit schema membership. */
++export const registryFocus = (id: string | null): RegistryFocus | null => {
++  if (!id) return null;
++  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
++    return { kind: 'asset', id };
++  }
++  if (id.startsWith('schema:')) {
++    try {
++      const pair: unknown = JSON.parse(id.slice('schema:'.length));
++      if (Array.isArray(pair) && pair.length === 2 && pair.every(v => typeof v === 'string' && v.trim())) {
++        return { kind: 'schema', database: pair[0], schema: pair[1] };
++      }
++    } catch { /* Unknown synthetic node: do not issue an invalid API request. */ }
++  }
++  return { kind: 'unavailable' };
++};
+diff --git a/frontend/web/src/modules/catalog/components/catalogViewSwitch.css b/frontend/web/src/modules/catalog/components/catalogViewSwitch.css
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/catalogViewSwitch.css
+@@ -0,0 +1,23 @@
++/* The same switch and heading in the registry, explorer and Atlas. */
++.catalog-view-header {
++  display:flex; align-items:center; justify-content:space-between; gap:12px; flex:0 0 auto; min-width:0;
++}
++.catalog-view-title { min-width:0; line-height:1.35; color:inherit; }
++.catalog-view-title > div { display:flex; align-items:baseline; gap:7px; font-size:14px; }
++.catalog-view-title strong { font-weight:600; }
++.catalog-view-header .catalog-view-title h1 { display:inline; font:inherit; margin:0!important; color:inherit; }
++.catalog-view-title small { display:block; font-size:11px; margin-top:3px; opacity:.75; }
++.catalog-view-switch { display:inline-flex; align-items:center; flex:none; padding:3px; gap:2px;
++  border:1px solid var(--cv-border); border-radius:7px; background:var(--cv-bg); font:500 13px/1.4 system-ui,sans-serif; }
++.catalog-view-switch > :is(a,span) { display:block; padding:7px 13px; border-radius:4px; color:var(--cv-ink); text-decoration:none; white-space:nowrap; }
++.catalog-view-switch > a:hover { background:var(--cv-hover); color:var(--cv-ink); }
++.catalog-view-switch > [aria-current='page'] { background:var(--cv-active); color:var(--cv-on-active); }
++.catalog-view-switch > a:focus-visible { outline:2px solid var(--cv-active); outline-offset:2px; }
++.catalog-registry-focus { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
++.catalog-registry-focus strong { overflow-wrap:anywhere; }
++.catalog-registry-focus .ant-btn { margin-left:auto; }
++.lineage-inspector .la-object-detail-link { display:inline-flex; align-items:center; gap:6px; font-weight:500; font-size:12px; }
++@media(max-width:900px) {
++  .catalog-view-title small { display:none; }
++  .catalog-view-switch > :is(a,span) { padding-inline:8px; }
++}
+diff --git a/frontend/web/src/modules/catalog/catalogGraphExport.ts b/frontend/web/src/modules/catalog/catalogGraphExport.ts
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/catalogGraphExport.ts
+@@ -0,0 +1,30 @@
++import type { LineageNode } from '@shared/api/generated';
++import { businessLineageExport, downloadLineageExport, type LineageGraphParts } from './lineageExport';
++import { scopePanorama, scopeSchemaFlow } from './lineagePanoramaModel';
++
++const RELATIONS = new Set(['TABLE', 'VIEW', 'MATERIALIZED_VIEW']);
++export const scopeCatalogExport = (data: LineageGraphParts, selected?: LineageNode, business = false) => {
++  const scoped = !selected ? data : selected.asset_type === 'SCHEMA'
++    ? scopeSchemaFlow(data.nodes, data.edges, selected)
++    : scopePanorama(data.nodes, data.edges, selected.id, 'both', false);
++  const rootId = selected?.asset_type === 'SCHEMA' && 'rootId' in scoped ? scoped.rootId as string : selected?.id;
++  const ids = new Set(scoped.nodes.map(n => n.id));
++  const unresolved = data.unresolved_targets.filter(target => ids.has(target.asset_id));
++  const graph = business && selected && RELATIONS.has(selected.asset_type)
++    ? businessLineageExport(scoped.nodes, scoped.edges, unresolved)
++    : { nodes: scoped.nodes, edges: scoped.edges, unresolved_targets: unresolved };
++  return { ...graph, collector_freshness: data.collector_freshness, rootId };
++};
++
++/** All views use the same offline payload contract; only their scope differs. */
++export const exportCatalogGraph = (title: string, graph: LineageGraphParts, rootId?: string | null) => {
++  const ids = new Set(graph.nodes.map(node => node.id));
++  return downloadLineageExport({
++    title,
++    asset_id: rootId && ids.has(rootId) ? rootId : null,
++    nodes: graph.nodes,
++    edges: graph.edges.filter(edge => ids.has(edge.from_asset_id) && ids.has(edge.to_asset_id)),
++    unresolved_targets: graph.unresolved_targets.filter(target => ids.has(target.asset_id)),
++    collector_freshness: graph.collector_freshness,
++  });
++};
+diff --git a/frontend/web/tests/catalogViewNavigation.test.ts b/frontend/web/tests/catalogViewNavigation.test.ts
+new file mode 100644
+--- /dev/null
++++ b/frontend/web/tests/catalogViewNavigation.test.ts
+@@ -0,0 +1,29 @@
++import { strict as assert } from 'node:assert';
++import { test } from 'node:test';
++import { atlasHref, catalogContextFor, explorerHref, registryFocus, registryHref, rememberRegistryFilters } from '../src/modules/catalog/catalogViewNavigation';
++
++const id = 'f26c986e-e7e5-4488-8584-71ef2bb24a76';
++test('switches carry one exact native id', () => {
++  assert.equal(atlasHref(id), `/lineage/panorama/${id}`);
++  assert.equal(new URL(explorerHref(id, 'sources'), 'https://local.test').searchParams.get('focus'), id);
++  assert.deepEqual(registryFocus(id), { kind: 'asset', id });
++});
++test('registry restores its own filters independently of the graph focus', () => {
++  rememberRegistryFilters(new URLSearchParams('q=gas&status=deleted&focus=old&from=sources'));
++  const params = new URL(registryHref(id), 'https://local.test').searchParams;
++  assert.equal(params.get('q'), 'gas');
++  assert.equal(params.get('status'), 'deleted');
++  assert.equal(params.get('focus'), id);
++  assert.equal(params.get('from'), null);
++});
++test('projected schemas are parsed without treating synthetic ids as UUIDs', () => {
++  assert.deepEqual(registryFocus('schema:["dwh","raw"]'), { kind: 'schema', database: 'dwh', schema: 'raw' });
++  assert.deepEqual(registryFocus('schema:unspecified'), { kind: 'unavailable' });
++  assert.deepEqual(registryFocus('schema:["","raw"]'), { kind: 'unavailable' });
++  assert.equal(registryFocus(null), null);
++});
++test('technical sources keep their context', () => {
++  assert.equal(catalogContextFor('PROCESS'), 'sources');
++  assert.equal(catalogContextFor('TABLE'), 'schema');
++  assert.equal(atlasHref(id, 'sources'), `/lineage/panorama/${id}?from=sources`);
++});

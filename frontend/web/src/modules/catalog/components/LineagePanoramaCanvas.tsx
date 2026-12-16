@@ -41,6 +41,7 @@ export type AtlasOrientation = Pick<Camera, 'angle' | 'pitch'> & { mode: 'pan' |
 const savedCameras = new Map<string, {
     selected?: string;
     camera: Camera;
+    mode: AtlasOrientation['mode'];
     w: number;
     h: number;
     worldW: number;
@@ -210,6 +211,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         setHover(null);
         const saved = savedCameras.get(cameraKey);
         if (!fitOverview && !resetCameraOnMount && saved && saved.selected === selected && saved.worldW === model.width && saved.worldH === model.height) {
+            setMode(saved.mode);
             setCamera({ ...saved.camera, x: saved.camera.x + (size.w - saved.w) / 2, y: saved.camera.y + (size.h - saved.h) / 2 });
         }
         else if (selected && !focus && !fitOverview)
@@ -238,8 +240,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     useEffect(() => {
         if (initialized.current !== model || size.w < 100 || size.h < 100)
             return;
-        savedCameras.set(cameraKey, { selected, camera: cam, w: size.w, h: size.h, worldW: model.width, worldH: model.height });
-    }, [camera, selected, size, cameraKey, model]);
+        savedCameras.set(cameraKey, { selected, camera: cam, mode, w: size.w, h: size.h, worldW: model.width, worldH: model.height });
+    }, [camera, mode, selected, size, cameraKey, model]);
     useEffect(() => {
         const el = ref.current;
         if (!el)

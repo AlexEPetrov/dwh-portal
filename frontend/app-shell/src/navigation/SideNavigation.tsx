@@ -5,6 +5,7 @@ import { cloneElement, isValidElement, useEffect, useMemo, useState } from 'reac
 
 export interface SideNavigationItem {
   path: string;
+  activePaths?: readonly string[];
   label: ReactNode;
   icon?: ReactNode;
   strong?: boolean;
@@ -40,6 +41,9 @@ const isPathMatch = (currentPath: string, itemPath: string): boolean => {
   return currentPath === itemPath || currentPath.startsWith(`${itemPath}/`);
 };
 
+const isItemMatch = (currentPath: string, item: SideNavigationItem): boolean =>
+  isPathMatch(currentPath, item.path) || Boolean(item.activePaths?.some(path => isPathMatch(currentPath, path)));
+
 const flattenItems = (items: SideNavigationItem[]): SideNavigationItem[] =>
   items.flatMap((item) => [item, ...(item.children ? flattenItems(item.children) : [])]);
 
@@ -53,7 +57,7 @@ const firstLeafPath = (item: SideNavigationItem): string => {
 const itemHasActiveChild = (item: SideNavigationItem, currentPath: string): boolean =>
   Boolean(
     item.children?.some(
-      (child) => isPathMatch(currentPath, child.path) || itemHasActiveChild(child, currentPath)
+      (child) => isItemMatch(currentPath, child) || itemHasActiveChild(child, currentPath)
     )
   );
 
@@ -102,7 +106,7 @@ export function SideNavigation({
 
   const selectedKey = useMemo(() => {
     const matches = flattenItems(items)
-      .filter((item) => !item.children?.length && isPathMatch(currentPath, item.path))
+      .filter((item) => !item.children?.length && isItemMatch(currentPath, item))
       .sort((left, right) => right.path.length - left.path.length);
     return matches[0]?.path;
   }, [currentPath, items]);

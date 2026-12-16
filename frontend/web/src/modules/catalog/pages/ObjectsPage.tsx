@@ -14,10 +14,11 @@ import { Alert, Button, Input, Pagination, Select, Space, Table, Tag, Tooltip, T
 import type { ColumnsType } from 'antd/es/table';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { downloadLineageExport } from '../lineageExport';
-import { lineagePaths } from '../lineagePaths';
+import CatalogViewSwitch, { CatalogViewTitle } from '../components/CatalogViewSwitch';
+import { atlasHref, catalogContextFor, explorerHref, registryFocus, rememberRegistryFilters } from '../catalogViewNavigation';
+import { exportCatalogGraph } from '../catalogGraphExport';
 import { readCatalogFilters, updateCatalogFilters, type CatalogFilters } from '../navigation';
-import { useCatalogAssets } from '../queries';
+import { useCatalogAsset, useCatalogAssets } from '../queries';
 import { loadSchemaExportGraph, type SelectedRelation, type SelectedSchema } from '../schemaHtmlExport';
 
 const TYPE_TOGGLES = [
@@ -39,6 +40,7 @@ type HtmlPick =
   | ({ kind: 'relation' } & SelectedRelation);
 
 const htmlPick = (row: AssetListItem): HtmlPick | undefined => {
+  if (row.qualified_name.startsWith('unresolved:')) return undefined;
   const database = row.database?.trim() ?? '';
   const schema = row.schema_name?.trim() ?? '';
   const display_name = row.display_name || row.name || row.id;
@@ -72,11 +74,13 @@ const htmlPickLabel = (row: AssetListItem) => {
 
 type ObjectsGridProps = {
   filters: CatalogFilters;
+  exactItem?: AssetListItem;
+  exactFreshness?: FreshnessItem[];
   onFreshness: (items: FreshnessItem[]) => void;
 };
 
 // Query notifications and pagination only render this subtree, never the search controls.
-const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
+const ObjectsGrid = memo(({ filters, exactItem, exactFreshness, onFreshness }: ObjectsGridProps) => {
   const navigate = useNavigate();
   const filterKey = JSON.stringify(filters);
   const [pagination, setPagination] = useState({ filterKey, page: 1, pageSize: 25 });
@@ -94,11 +98,13 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
     page,
     pageSize,
     q: filters.q || undefined,
-  });
+  }, !exactItem);
 
-  const items = assetsQuery.data?.items ?? [];
-  const total = assetsQuery.data?.total ?? 0;
-  const freshness = assetsQuery.data?.collector_freshness;
+  const items = exactItem ? [exactItem] : assetsQuery.data?.items ?? [];
+  const total = exactItem ? 1 : assetsQuery.data?.total ?? 0;
+  const freshness = exactItem ? exactFreshness : assetsQuery.data?.collector_freshness;
+  const loading = !exactItem && (assetsQuery.isPending || assetsQuery.isFetching);
+  const failed = !exactItem && assetsQuery.isError;
   const [selected, setSelected] = useState<Map<string, HtmlPick>>(new Map());
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -172,11 +178,11 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
         width: 220,
         render: (_, row) => (
           <Space size={4} onClick={(event) => event.stopPropagation()}>
-            <Button size="small" type="link" onClick={() => navigate(lineagePaths.panorama(row.id))}>
-              Панорама
+            <Button size="small" type="link" onClick={() => navigate(explorerHref(row.id, catalogContextFor(row.asset_type)))}>
+              Проводник
             </Button>
-            <Button size="small" type="link" onClick={() => navigate(`/lineage/${row.id}`)}>
-              Lineage
+            <Button size="small" type="link" onClick={() => navigate(atlasHref(row.id, catalogContextFor(row.asset_type)))}>
+              Атлас
             </Button>
           </Space>
         ),
@@ -193,14 +199,7 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
     setExporting(true);
     setExportError(null);
     void loadSchemaExportGraph(schemas, relations)
-      .then((graph) => downloadLineageExport({
-        title: graph.title,
-        asset_id: null,
-        nodes: graph.nodes,
-        edges: graph.edges,
-        unresolved_targets: graph.unresolved_targets,
-        collector_freshness: graph.collector_freshness,
-      }))
+      .then((graph) => exportCatalogGraph(graph.title, graph))
       .catch((error: unknown) => {
         setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
       })
@@ -209,7 +208,7 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
 
   return (
     <div
-      aria-busy={assetsQuery.isFetching}
+      aria-busy={loading}
       style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 12 }}
     >
       <Space align="center" style={{ flexShrink: 0 }}>
@@ -230,7 +229,7 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
         </Typography.Text>
       </Space>
       {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
-      {assetsQuery.isError ? (
+      {failed ? (
         <Alert
           type="error"
           showIcon
@@ -242,8 +241,8 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
       <div ref={tableContainerRef} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <Table
           rowKey="id"
-          loading={assetsQuery.isPending || assetsQuery.isFetching}
-          locale={{ emptyText: assetsQuery.isError ? 'Список недоступен' : assetsQuery.isPending ? 'Загрузка…' : 'Нет объектов' }}
+          loading={loading}
+          locale={{ emptyText: failed ? 'Список недоступен' : loading ? 'Загрузка…' : 'Нет объектов' }}
           columns={columns}
           dataSource={items}
           pagination={false}
@@ -279,7 +278,7 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
           })}
         />
       </div>
-      <Pagination
+      {!exactItem && <Pagination
         style={{ flexShrink: 0, alignSelf: 'flex-end' }}
         current={page}
         pageSize={pageSize}
@@ -289,16 +288,17 @@ const ObjectsGrid = memo(({ filters, onFreshness }: ObjectsGridProps) => {
         onChange={(nextPage, nextSize) => {
           setPagination({ filterKey, page: nextPage, pageSize: nextSize });
         }}
-      />
+      />}
     </div>
   );
 });
 
-const ObjectsHeader = memo(({ freshness }: { freshness: FreshnessItem[] }) => (
+const ObjectsHeader = memo(({ freshness, focus, context }: { freshness: FreshnessItem[]; focus: string | null; context: 'schema' | 'sources' }) => (
   <div>
-    <Typography.Title level={2} style={{ marginBottom: 4 }}>
-          Все объекты
-    </Typography.Title>
+    <header className="catalog-view-header">
+      <CatalogViewTitle view="registry" />
+      <CatalogViewSwitch view="registry" assetId={focus} context={context} />
+    </header>
     <FreshnessBar items={freshness} />
   </div>
 ));
@@ -306,6 +306,24 @@ const ObjectsHeader = memo(({ freshness }: { freshness: FreshnessItem[] }) => (
 const ObjectsPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const filters = useMemo(() => readCatalogFilters(searchParams), [searchParams]);
+  const focusId = searchParams.get('focus');
+  const focus = registryFocus(focusId);
+  const detail = useCatalogAsset(focus?.kind === 'asset' ? focus.id : undefined);
+  const focusedAsset = focus?.kind === 'asset' && detail.data?.id === focus.id ? detail.data : undefined;
+  const schemaScope = focus?.kind === 'schema' ? focus
+    : focusedAsset?.asset_type === 'SCHEMA' && focusedAsset.database && focusedAsset.schema_name
+      ? { database: focusedAsset.database, schema: focusedAsset.schema_name } : undefined;
+  const scopedFilters: CatalogFilters = schemaScope
+    ? { database: schemaScope.database, schema: schemaScope.schema, type: 'TABLE,VIEW,MATERIALIZED_VIEW', status: 'active', sort: 'qualified_name' }
+    : filters;
+  const exactItem = schemaScope ? undefined : focusedAsset;
+  const context = searchParams.get('from') === 'sources' ? 'sources' : catalogContextFor(focusedAsset?.asset_type);
+  const clearFocus = () => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    next.delete('focus'); next.delete('from');
+    return next;
+  }, { replace: true });
+  useEffect(() => rememberRegistryFilters(searchParams), [searchParams]);
   const selectedTypes = useMemo(() => filters.type?.split(',').filter(Boolean) ?? [], [filters.type]);
   const q = filters.q ?? '';
   const [searchDraft, setSearchDraft] = useState(q);
@@ -340,8 +358,14 @@ const ObjectsPage = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%', gap: 12, overflow: 'hidden' }}>
       <Space direction="vertical" size={12} style={{ width: '100%', flexShrink: 0 }}>
-      <ObjectsHeader freshness={freshness} />
-      <FilterToolbar>
+      <ObjectsHeader freshness={freshness} focus={focusId} context={context} />
+      {focus && <div className="catalog-registry-focus">
+        <Tag color="blue">{schemaScope ? 'Состав схемы' : 'Выбранный объект'}</Tag>
+        <strong>{schemaScope ? `${schemaScope.database}.${schemaScope.schema}` : focusedAsset?.display_name ?? (focus.kind === 'unavailable' ? 'Нет физического объекта' : 'Загрузка объекта…')}</strong>
+        {focusedAsset?.attributes.unresolved === true && <Tag color="orange">Не найден в каталоге</Tag>}
+        <Button size="small" onClick={clearFocus}>Весь реестр</Button>
+      </div>}
+      {!focus && <><FilterToolbar>
         <FilterChipGroup
           options={TYPE_TOGGLES}
           selected={selectedTypes}
@@ -384,9 +408,13 @@ const ObjectsPage = () => {
             {label}: {filters[key]}
           </Tag>
         ) : null)}
+      </Space></>}
       </Space>
-      </Space>
-      <ObjectsGrid filters={filters} onFreshness={onFreshness} />
+      {focus?.kind === 'unavailable' ? <Alert type="info" showIcon message="Для этой области нет физической схемы или объекта в реестре."/>
+        : focus?.kind === 'asset' && detail.isError ? <Alert type="warning" showIcon message="Не удалось открыть выбранный объект в реестре" description={detail.error?.message}/>
+        : focus?.kind === 'asset' && !focusedAsset ? <Typography.Text type="secondary">Загрузка объекта…</Typography.Text>
+        : <ObjectsGrid key={focusId ?? 'registry'} filters={scopedFilters} exactItem={exactItem}
+            exactFreshness={focusedAsset?.collector_freshness} onFreshness={onFreshness} />}
     </div>
   );
 };

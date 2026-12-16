@@ -1,0 +1,122 @@
+diff --git a/frontend/web/src/modules/catalog/components/LineageInspector.tsx b/frontend/web/src/modules/catalog/components/LineageInspector.tsx
+index 8c43960..7408647 100644
+--- a/frontend/web/src/modules/catalog/components/LineageInspector.tsx
++++ b/frontend/web/src/modules/catalog/components/LineageInspector.tsx
+@@ -1,10 +1,14 @@
+ import { ExperimentOutlined, ExportOutlined } from '@ant-design/icons';
+ import type { LineageEdge, LineageNode } from '@shared/api/generated';
+ import { Alert, Button, Space, Typography } from 'antd';
+-import { useEffect, useMemo, useState } from 'react';
+-import { useNavigate } from 'react-router-dom';
++import { useContext, useEffect, useMemo, useState } from 'react';
++import { Link, useNavigate } from 'react-router-dom';
++import { formatBytes } from '@shared/ui/portal';
+ import { ASSET_TYPE_LABELS } from '../assetTypes';
+ import { lineagePaths } from '../lineagePaths';
++import { LineageSnapshotContext } from '../lineageSnapshot';
++import { useCatalogAsset } from '../queries';
++import { catalogDetailId, objectSize } from './lineageObjectDetails';
+ import { inspectorConnections } from './lineageInspector';
+ 
+ type Props = {
+@@ -19,15 +23,24 @@ type Props = {
+   showConnections?: boolean;
+   /** The host supplies the panel heading (Atlas properties drawer). */
+   embedded?: boolean;
++  /** Original catalog nodes, not the synthetic schema projection. */
++  catalogNodes?: readonly LineageNode[];
+   onFocusNode: (assetId: string) => void;
+ };
+ 
+-const LineageInspector = ({ nodes, edges, assetId, focused, description, showCard = true, showAtlas = true, showConnections = true, embedded = false, onFocusNode }: Props) => {
++const LineageInspector = ({ nodes, edges, assetId, focused, description, showCard = true, showAtlas = true, showConnections = true, embedded = false, catalogNodes, onFocusNode }: Props) => {
+   const navigate = useNavigate();
+   const [pages, setPages] = useState({ incoming: 0, outgoing: 0 });
+   useEffect(() => setPages({ incoming: 0, outgoing: 0 }), [assetId]);
+   const node = nodes.find((item) => item.id === assetId);
+   const unresolved = Boolean(node && (node.unresolved || node.qualified_name.startsWith('unresolved:')));
++  const snapshot = useContext(LineageSnapshotContext);
++  const detailId = embedded && !snapshot && !unresolved && node && catalogNodes
++    ? catalogDetailId(node, catalogNodes) : undefined;
++  // Only physical relations have size snapshots. Do not fetch the whole graph's details.
++  const hasPhysicalSize = node?.asset_type === 'TABLE' || node?.asset_type === 'MATERIALIZED_VIEW';
++  const detail = useCatalogAsset(hasPhysicalSize ? detailId : undefined);
++  const bytes = detailId && hasPhysicalSize ? objectSize(detailId, detail.data) : undefined;
+   const connections = useMemo(
+     () => inspectorConnections(
+       assetId ?? '',
+@@ -56,6 +69,7 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, showCar
+           <dl className="lineage-inspector__properties">
+             <dt>Тип</dt>
+             <dd>{ASSET_TYPE_LABELS[node.asset_type] ?? node.asset_type}</dd>
++            {bytes !== undefined && <><dt>Размер</dt><dd>{formatBytes(bytes)}</dd></>}
+             <dt>Описание</dt>
+             <dd>{description?.trim() || '—'}</dd>
+             {(unresolved || node.qualified_name !== node.display_name) && <>
+@@ -64,6 +78,11 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, showCar
+             </>}
+             {node.kind ? <><dt>Вид</dt><dd>{node.kind}</dd></> : null}
+           </dl>
++          {detailId && (
++            <Link className="la-object-detail-link" to={`/objects/${detailId}`}>
++              <ExportOutlined aria-hidden="true" /> Открыть карточку объекта
++            </Link>
++          )}
+           {!unresolved && (showCard || showAtlas) && (
+             <Space wrap size={4}>
+               {showCard ? (
+diff --git a/frontend/web/src/modules/catalog/components/lineageMaps.css b/frontend/web/src/modules/catalog/components/lineageMaps.css
+index 356ef13..3974d26 100644
+--- a/frontend/web/src/modules/catalog/components/lineageMaps.css
++++ b/frontend/web/src/modules/catalog/components/lineageMaps.css
+@@ -154,3 +154,9 @@
+ .la-page .la-inspector .lineage-inspector--embedded .lineage-inspector__name {
+   margin:0; overflow-wrap:anywhere;
+ }
++
++.la-page .la-object-detail-link {
++  display:inline-flex; align-items:center; gap:6px; align-self:flex-start;
++  color:var(--lm-accent); font-weight:500; font-size:12px; text-decoration:none;
++}
++.la-page .la-object-detail-link:hover { text-decoration:underline; }
+diff --git a/frontend/web/src/modules/catalog/components/lineageObjectDetails.ts b/frontend/web/src/modules/catalog/components/lineageObjectDetails.ts
+new file mode 100644
+index 0000000..4865ec6
+--- /dev/null
++++ b/frontend/web/src/modules/catalog/components/lineageObjectDetails.ts
+@@ -0,0 +1,23 @@
++import type { AssetDetailResponse, LineageNode } from '@shared/api/generated';
++
++const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
++const isCatalogObject = (node: LineageNode) =>
++  UUID.test(node.id) && !node.unresolved && !node.qualified_name.startsWith('unresolved:');
++
++/** A projected schema may have a synthetic id; match only explicit catalog membership. */
++export const catalogDetailId = (node: LineageNode, catalog: readonly LineageNode[]): string | undefined => {
++  if (node.unresolved || node.qualified_name.startsWith('unresolved:')) return undefined;
++  const exact = catalog.find(item => item.id === node.id && isCatalogObject(item));
++  if (exact) return exact.id;
++  if (node.asset_type !== 'SCHEMA' || !node.database || !node.schema_name) return undefined;
++  const matches = catalog.filter(item => item.asset_type === 'SCHEMA' && isCatalogObject(item)
++    && item.database === node.database && item.schema_name === node.schema_name);
++  return matches.length === 1 ? matches[0].id : undefined;
++};
++
++/** Zero is a valid measurement; missing, invalid or stale values are not. */
++export const objectSize = (id: string, detail?: AssetDetailResponse): number | undefined => {
++  if (detail?.id !== id || detail.attributes.unresolved === true) return undefined;
++  const bytes = detail.metrics.total_bytes;
++  return typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0 ? bytes : undefined;
++};
+diff --git a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+index ba86598..06b43a4 100644
+--- a/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
++++ b/frontend/web/src/modules/catalog/pages/LineagePanoramaPage.tsx
+@@ -203,6 +203,7 @@
+             <LineageInspector
+               nodes={graph.nodes} edges={selectedEdges} assetId={active.id} focused embedded
+               description={nodeDescription(active)} showCard={false} showAtlas={false}
++              catalogNodes={raw.data?.nodes}
+               showConnections={active.asset_type !== 'SCHEMA'} onFocusNode={id => select(id, true)}
+             />
+             {territory && active.id === territory.assetId && <p>{territory.count} объектов · {territory.internal} внутренних зависимостей</p>}

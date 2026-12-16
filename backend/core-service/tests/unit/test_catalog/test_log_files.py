@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from domains.catalog.models import Asset, AssetType
 from domains.catalog.providers.log_files import LogFilesProvider
-from domains.catalog.seed import PROVIDER_REG
+from domains.catalog.demo.seed import PROVIDER_REG
 from domains.catalog.services.extraction_load_service import ExtractionLoadService
 
 SOURCE_ID = "c2000000-0000-0000-0000-000000000006"

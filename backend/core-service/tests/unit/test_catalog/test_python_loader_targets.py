@@ -4,7 +4,7 @@ import textwrap
 
 import pytest
 
-from domains.catalog.lineage_adapters.python_loader_analysis import PythonLoaderAnalyzer
+from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
 
 
 def analyze(tmp_path, sources, entry="Loader"):

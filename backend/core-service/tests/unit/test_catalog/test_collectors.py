@@ -1,12 +1,11 @@
 import datetime
 import uuid
-from types import SimpleNamespace
 
-from domains.catalog.collectors.catalog import CatalogCollector
-from domains.catalog.collectors.changes import ChangeCollector
-from domains.catalog.collectors.extraction_registry import ExtractionRegistryCollector
-from domains.catalog.collectors.runner import run_daily_collection
-from domains.catalog.collectors.storage import StorageCollector
+from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
+from domains.catalog.collection.collectors.changes import ChangeCollector
+from domains.catalog.collection.collectors.extraction_registry import ExtractionRegistryCollector
+from domains.catalog.collection.runner import run_daily_collection
+from domains.catalog.collection.collectors.storage import StorageCollector
 from domains.catalog.identity import compute_structure_hash
 from domains.catalog.models import (
     AssetColumn,
@@ -15,13 +14,13 @@ from domains.catalog.models import (
     AssetType,
     CollectorStatus,
 )
-from domains.catalog.providers.lineage import (
+from domains.catalog.providers.protocols import (
     ExtractionSourceRecord,
     LoaderMetadata,
     LoaderTarget,
 )
-from domains.catalog.providers.metadata import CatalogObject
-from domains.catalog.providers.python_metadata import resolve_python_metadata
+from domains.catalog.providers.protocols import CatalogObject
+from domains.catalog.providers.loader_metadata import parse_loader_metadata
 from domains.catalog.providers.rest_metadata import metadata_url
 from settings.portal import DwhCollectorSettings, PortalSettings
 
@@ -109,15 +108,15 @@ def test_catalog_scope_follows_the_full_schema_list(store, now):
     raw_and_core = raw_only + [_schema("core"), _named_table("core", "prices")]
     core_only = [database, _schema("core"), _named_table("core", "prices")]
 
-    CatalogCollector(store, FakeMetadataProvider(raw_only)).run(now)
-    CatalogCollector(store, FakeMetadataProvider(raw_and_core)).run(
+    CatalogCollector(store, FakeMetadataProvider(raw_only)).collect(now)
+    CatalogCollector(store, FakeMetadataProvider(raw_and_core)).collect(
         now + datetime.timedelta(hours=1)
     )
     active, _ = store.list_assets(AssetQuery(status=AssetStatus.ACTIVE, page_size=100))
     active_tables = {item.name for item in active if item.asset_type == AssetType.TABLE}
     assert active_tables == {"ice_brent", "prices"}
 
-    CatalogCollector(store, FakeMetadataProvider(core_only)).run(now + datetime.timedelta(hours=2))
+    CatalogCollector(store, FakeMetadataProvider(core_only)).collect(now + datetime.timedelta(hours=2))
     active, _ = store.list_assets(AssetQuery(status=AssetStatus.ACTIVE, page_size=100))
     active_tables = {item.name for item in active if item.asset_type == AssetType.TABLE}
     deleted, _ = store.list_assets(AssetQuery(status=AssetStatus.DELETED, page_size=100))
@@ -131,8 +130,8 @@ def test_catalog_failure_does_not_soft_delete_existing_scope(store, now):
         def list_assets(self):
             raise ValueError("schemas not found: missing")
 
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
-    run = CatalogCollector(store, RaisingProvider()).run(now + datetime.timedelta(hours=1))
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+    run = CatalogCollector(store, RaisingProvider()).collect(now + datetime.timedelta(hours=1))
     assert run.status == CollectorStatus.FAILED
     assert "schemas not found: missing" in (run.message or "")
     active, _ = store.list_assets(AssetQuery(status=AssetStatus.ACTIVE, page_size=100))
@@ -141,8 +140,8 @@ def test_catalog_failure_does_not_soft_delete_existing_scope(store, now):
 
 def test_catalog_collector_is_idempotent(store, now):
     collector = CatalogCollector(store, FakeMetadataProvider(_catalog_objects()))
-    collector.run(now)
-    collector.run(now + datetime.timedelta(days=1))
+    collector.collect(now)
+    collector.collect(now + datetime.timedelta(days=1))
     assets, _ = store.list_assets(AssetQuery(page_size=100))
     tables = [item for item in assets if item.asset_type == AssetType.TABLE]
     assert len(tables) == 1
@@ -181,7 +180,7 @@ def test_python_handler_is_deferred_without_metadata_call(store, now):
         def resolve_process_metadata(self, handler):
             raise AssertionError("Python handlers must not resolve get_metadata")
 
-    ExtractionRegistryCollector(store, AssertNoResolve([record], {})).run(now)
+    ExtractionRegistryCollector(store, AssertNoResolve([record], {})).collect(now)
     processes = [item for item in store.assets.values() if item.asset_type == AssetType.PROCESS]
     assert len(processes) == 1
     assert processes[0].attributes["metadata_status"] == "DEFERRED"
@@ -224,7 +223,7 @@ def test_unresolved_target_is_kept_and_does_not_fail_run(store, now):
     )
     run = ExtractionRegistryCollector(
         store, FakeLineageProvider([record], {"https://loader.internal/ok": metadata})
-    ).run(now)
+    ).collect(now)
     assert run.status == CollectorStatus.PARTIAL
     unresolved = [item for item in store.assets.values() if item.attributes.get("unresolved")]
     assert unresolved
@@ -232,7 +231,7 @@ def test_unresolved_target_is_kept_and_does_not_fail_run(store, now):
 
 
 def test_writes_to_table_and_storage_view_is_derived_from(store, now):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     view_obj = CatalogObject(
         asset_type=AssetType.VIEW,
         database="dwh",
@@ -241,7 +240,7 @@ def test_writes_to_table_and_storage_view_is_derived_from(store, now):
         native_id="124",
         columns=[],
     )
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects() + [view_obj])).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects() + [view_obj])).collect(now)
     record = ExtractionSourceRecord(
         id="src-3",
         name="Brent",
@@ -285,7 +284,7 @@ def test_writes_to_table_and_storage_view_is_derived_from(store, now):
     )
     run = ExtractionRegistryCollector(
         store, FakeLineageProvider([record], {"https://loader.internal/ok": metadata})
-    ).run(now)
+    ).collect(now)
     assert run.status == CollectorStatus.SUCCESS
     from domains.catalog.models import RelationshipType
 
@@ -312,8 +311,8 @@ def test_writes_to_table_and_storage_view_is_derived_from(store, now):
 
 
 def test_change_detector_emits_added_and_structure_change(store, now):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
-    ChangeCollector(store).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+    ChangeCollector(store).collect(now)
     table = store.find_by_qualified_name("dwh.raw.ice_brent")
     assert table is not None
     columns = store.get_columns(table.id)
@@ -338,7 +337,7 @@ def test_change_detector_emits_added_and_structure_change(store, now):
             }
         )
     )
-    ChangeCollector(store).run(later)
+    ChangeCollector(store).collect(later)
     types = {
         event.change_type.value for event in store.changes.values() if event.asset_id == table.id
     }
@@ -348,8 +347,8 @@ def test_change_detector_emits_added_and_structure_change(store, now):
 
 def test_storage_run_keeps_the_catalog_snapshot(store, now):
     provider = FakeMetadataProvider(_catalog_objects())
-    CatalogCollector(store, provider).run(now)
-    storage_run = StorageCollector(store).run(now + datetime.timedelta(minutes=1))
+    CatalogCollector(store, provider).collect(now)
+    storage_run = StorageCollector(store).collect(now + datetime.timedelta(minutes=1))
     table = store.find_by_qualified_name("dwh.raw.ice_brent")
     assert table is not None
     snapshots = store.list_snapshots(asset_id=table.id)
@@ -363,9 +362,9 @@ def test_storage_run_keeps_the_catalog_snapshot(store, now):
 
 def test_structure_change_survives_storage_run(store, now):
     provider = FakeMetadataProvider(_catalog_objects())
-    CatalogCollector(store, provider).run(now)
-    StorageCollector(store).run(now)
-    ChangeCollector(store).run(now)
+    CatalogCollector(store, provider).collect(now)
+    StorageCollector(store).collect(now)
+    ChangeCollector(store).collect(now)
     table = store.find_by_qualified_name("dwh.raw.ice_brent")
     assert table is not None
     columns = store.get_columns(table.id)
@@ -389,8 +388,8 @@ def test_structure_change_survives_storage_run(store, now):
             }
         )
     )
-    StorageCollector(store).run(later)
-    ChangeCollector(store).run(later)
+    StorageCollector(store).collect(later)
+    ChangeCollector(store).collect(later)
     types = {
         event.change_type.value for event in store.changes.values() if event.asset_id == table.id
     }
@@ -404,8 +403,8 @@ def test_change_detector_visits_every_asset_page(store, now):
         _named_table("raw", "one"),
         _named_table("raw", "two"),
     ]
-    CatalogCollector(store, FakeMetadataProvider(objects)).run(now)
-    ChangeCollector(store, page_size=1).run(now)
+    CatalogCollector(store, FakeMetadataProvider(objects)).collect(now)
+    ChangeCollector(store, page_size=1).collect(now)
     added_names = set()
     for event in store.changes.values():
         if event.change_type.value != "ADDED":
@@ -416,29 +415,13 @@ def test_change_detector_visits_every_asset_page(store, now):
     assert added_names == {"one", "two"}
 
 
-def test_python_and_rest_discovery_helpers(monkeypatch):
-    module = SimpleNamespace(
-        get_metadata=lambda: {
-            "schema_version": "1.0",
-            "name": "ice_brent_loader",
-            "writes_to": [
-                {"type": "table", "database": "dwh", "schema": "raw", "name": "ice_brent"}
-            ],
-        }
-    )
-
-    def fake_import(name: str):
-        if name == "company.ice_brent":
-            return module
-        raise ModuleNotFoundError(name)
-
-    monkeypatch.setattr(
-        "domains.catalog.providers.python_metadata.importlib.import_module", fake_import
-    )
-    resolved = resolve_python_metadata("company.ice_brent", "ice")
+def test_declarative_and_rest_discovery_helpers():
+    resolved = parse_loader_metadata({
+        "schema_version": "1.0",
+        "name": "ice_brent_loader",
+        "writes_to": [{"type": "table", "database": "dwh", "schema": "raw", "name": "ice_brent"}],
+    }, default_name="ice")
     assert resolved.writes_to[0].name == "ice_brent"
-    missing = resolve_python_metadata("missing.mod", "ice")
-    assert missing.metadata_status == "FAILED"
     assert metadata_url("https://loader.internal/api/v1/ice/brent") == (
         "https://loader.internal/api/v1/ice/brent/metadata"
     )
@@ -466,7 +449,7 @@ def test_daily_runner_localizes_lineage_failure(store):
 
 
 def test_portal_store_purge_drops_previous_snapshots(store, now):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     assert not store.is_empty()
     store.purge()
     assert store.is_empty()
@@ -477,7 +460,7 @@ def test_portal_store_purge_drops_previous_snapshots(store, now):
 def test_collect_reset_purges_before_run(store, monkeypatch):
     from domains.catalog import collect as collect_mod
 
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run()
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect()
     assert not store.is_empty()
     monkeypatch.setattr(
         collect_mod,
@@ -498,7 +481,7 @@ def test_collect_reset_purges_before_run(store, monkeypatch):
 def test_collect_reset_on_collect_setting(store, monkeypatch):
     from domains.catalog import collect as collect_mod
 
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run()
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect()
     monkeypatch.setattr(
         collect_mod,
         "get_portal_settings",

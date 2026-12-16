@@ -10,6 +10,8 @@ export interface PermissionRequirement<TAction extends string = string, TContext
 
 export interface MenuItem<TAction extends string = string> {
   path: string;
+  /** Other route prefixes represented by this same navigation entry. */
+  activePaths?: readonly string[];
   label: string;
   strong?: boolean;
   getLabel?: () => ReactNode;

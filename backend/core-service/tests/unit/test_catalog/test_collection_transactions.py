@@ -5,7 +5,7 @@ from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
-from application.catalog import collect_snapshots as workflow
+from domains.catalog.collection import transactions as workflow
 from domains.catalog.models import CollectionRun, CollectorStatus
 from domains.catalog.repositories.sql import SqlPortalStore
 from domains.catalog.services.collection_service import CollectionService

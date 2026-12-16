@@ -1,10 +1,14 @@
 import { ExperimentOutlined, ExportOutlined } from '@ant-design/icons';
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
-import { Button, Space, Typography } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Alert, Button, Space, Typography } from 'antd';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { formatBytes } from '@shared/ui/portal';
 import { ASSET_TYPE_LABELS } from '../assetTypes';
 import { lineagePaths } from '../lineagePaths';
+import { LineageSnapshotContext } from '../lineageSnapshot';
+import { useCatalogAsset } from '../queries';
+import { catalogDetailId, objectSize } from './lineageObjectDetails';
 import { inspectorConnections } from './lineageInspector';
 
 type Props = {
@@ -17,14 +21,26 @@ type Props = {
   showCard?: boolean;
   showAtlas?: boolean;
   showConnections?: boolean;
+  /** The host supplies the panel heading (Atlas properties drawer). */
+  embedded?: boolean;
+  /** Original catalog nodes, not the synthetic schema projection. */
+  catalogNodes?: readonly LineageNode[];
   onFocusNode: (assetId: string) => void;
 };
 
-const LineageInspector = ({ nodes, edges, assetId, focused, description, showCard = true, showAtlas = true, showConnections = true, onFocusNode }: Props) => {
+const LineageInspector = ({ nodes, edges, assetId, focused, description, showCard = true, showAtlas = true, showConnections = true, embedded = false, catalogNodes, onFocusNode }: Props) => {
   const navigate = useNavigate();
   const [pages, setPages] = useState({ incoming: 0, outgoing: 0 });
   useEffect(() => setPages({ incoming: 0, outgoing: 0 }), [assetId]);
   const node = nodes.find((item) => item.id === assetId);
+  const unresolved = Boolean(node && (node.unresolved || node.qualified_name.startsWith('unresolved:')));
+  const snapshot = useContext(LineageSnapshotContext);
+  const detailId = !snapshot && !unresolved && node && catalogNodes
+    ? catalogDetailId(node, catalogNodes) : undefined;
+  // Only physical relations have size snapshots. Do not fetch the whole graph's details.
+  const hasPhysicalSize = node?.asset_type === 'TABLE' || node?.asset_type === 'MATERIALIZED_VIEW';
+  const detail = useCatalogAsset(hasPhysicalSize ? detailId : undefined);
+  const bytes = detailId && hasPhysicalSize ? objectSize(detailId, detail.data) : undefined;
   const connections = useMemo(
     () => inspectorConnections(
       assetId ?? '',
@@ -35,24 +51,39 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, showCar
   );
 
   return (
-    <aside className="lineage-inspector" aria-label="Об объекте">
-      <Typography.Title level={5} style={{ margin: 0 }}>Об объекте</Typography.Title>
+    <aside className={`lineage-inspector${embedded ? ' lineage-inspector--embedded' : ''}`} aria-label="Об объекте">
+      {!embedded && <Typography.Title level={5} style={{ margin: 0 }}>Об объекте</Typography.Title>}
       {node ? (
         <>
-          <Typography.Text type="secondary">{focused ? 'Выбранный объект' : 'Объект открытой цепочки'}</Typography.Text>
-          <Typography.Title level={5} className="lineage-inspector__name">{node.display_name}</Typography.Title>
+          {!embedded && <Typography.Text type="secondary">{focused ? 'Выбранный объект' : 'Объект открытой цепочки'}</Typography.Text>}
+          <Typography.Title level={5} className="lineage-inspector__name" style={embedded ? { margin: 0 } : undefined}>{node.display_name}</Typography.Title>
+          {unresolved && (
+            <Alert
+              type="warning"
+              showIcon
+              message="Объект не найден в каталоге"
+              description="Цель связи обнаружена, но не сопоставлена с объектом текущего снимка каталога."
+              style={{ padding: '7px 10px' }}
+            />
+          )}
           <dl className="lineage-inspector__properties">
             <dt>Тип</dt>
             <dd>{ASSET_TYPE_LABELS[node.asset_type] ?? node.asset_type}</dd>
+            {bytes !== undefined && <><dt>Размер</dt><dd>{formatBytes(bytes)}</dd></>}
             <dt>Описание</dt>
             <dd>{description?.trim() || '—'}</dd>
-            <dt>Полное имя</dt>
-            <dd>{node.qualified_name}</dd>
+            {(unresolved || node.qualified_name !== node.display_name) && <>
+              <dt>{unresolved ? 'Техническое имя цели' : 'Полное имя'}</dt>
+              <dd>{node.qualified_name}</dd>
+            </>}
             {node.kind ? <><dt>Вид</dt><dd>{node.kind}</dd></> : null}
           </dl>
-          {node.unresolved ? (
-            <Typography.Text type="danger">Объект не найден в каталоге</Typography.Text>
-          ) : (
+          {detailId && (
+            <Link className="la-object-detail-link" to={`/objects/${detailId}`}>
+              <ExportOutlined aria-hidden="true" /> Открыть карточку объекта
+            </Link>
+          )}
+          {!unresolved && (showCard || showAtlas) && (
             <Space wrap size={4}>
               {showCard ? (
                 <Button size="small" icon={<ExportOutlined />} onClick={() => navigate(`/objects/${node.id}`)}>Карточка</Button>

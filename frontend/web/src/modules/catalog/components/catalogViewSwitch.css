@@ -1,0 +1,23 @@
+/* The same switch and heading in the registry, explorer and Atlas. */
+.catalog-view-header {
+  display:flex; align-items:center; justify-content:space-between; gap:12px; flex:0 0 auto; min-width:0;
+}
+.catalog-view-title { min-width:0; line-height:1.35; color:inherit; }
+.catalog-view-title > div { display:flex; align-items:baseline; gap:7px; font-size:14px; }
+.catalog-view-title strong { font-weight:600; }
+.catalog-view-header .catalog-view-title h1 { display:inline; font:inherit; margin:0!important; color:inherit; }
+.catalog-view-title small { display:block; font-size:11px; margin-top:3px; opacity:.75; }
+.catalog-view-switch { display:inline-flex; align-items:center; flex:none; padding:3px; gap:2px;
+  border:1px solid var(--cv-border); border-radius:7px; background:var(--cv-bg); font:500 13px/1.4 system-ui,sans-serif; }
+.catalog-view-switch > :is(a,span) { display:block; padding:7px 13px; border-radius:4px; color:var(--cv-ink); text-decoration:none; white-space:nowrap; }
+.catalog-view-switch > a:hover { background:var(--cv-hover); color:var(--cv-ink); }
+.catalog-view-switch > [aria-current='page'] { background:var(--cv-active); color:var(--cv-on-active); }
+.catalog-view-switch > a:focus-visible { outline:2px solid var(--cv-active); outline-offset:2px; }
+.catalog-registry-focus { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
+.catalog-registry-focus strong { overflow-wrap:anywhere; }
+.catalog-registry-focus .ant-btn { margin-left:auto; }
+.lineage-inspector .la-object-detail-link { display:inline-flex; align-items:center; gap:6px; font-weight:500; font-size:12px; }
+@media(max-width:900px) {
+  .catalog-view-title small { display:none; }
+  .catalog-view-switch > :is(a,span) { padding-inline:8px; }
+}

@@ -1,7 +1,8 @@
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
 import { Input, Tree, Typography } from 'antd';
 import type { DataNode } from 'antd/es/tree';
-import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useContext, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { LineageSnapshotContext } from '../lineageSnapshot';
 import { relationSchemaId, schemaCatalog, type SchemaCatalogGroup } from '../lineageExport';
 import { sourceRoots } from '../lineagePanoramaModel';
 import { ruCardType as ruAssetLabel } from '../ruLabels';
@@ -46,11 +47,14 @@ export type LineageSchemaTreeHandle = {
   showSelection: () => void;
 };
 
+let portalTreeExpansion: React.Key[] = [];
 const LineageSchemaTree = forwardRef<LineageSchemaTreeHandle, Props>(function LineageSchemaTree({ nodes, edges, selectedId, embedded, onOpenAsset, onOpenSchema }, ref) {
   const openSchemaRef = useRef(onOpenSchema);
   useLayoutEffect(() => { openSchemaRef.current = onOpenSchema; }, [onOpenSchema]);
+  const offline = useContext(LineageSnapshotContext) !== null;
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<React.Key[]>([]);
+  const [expanded, setExpanded] = useState<React.Key[]>(() => offline ? [] : [...portalTreeExpansion]);
+  useLayoutEffect(() => { if (!offline && !query.trim()) portalTreeExpansion = [...expanded]; }, [offline, query, expanded]);
   const [revealNonce, setRevealNonce] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pendingReveal = useRef<string | null>(null);

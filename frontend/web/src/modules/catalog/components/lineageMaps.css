@@ -145,3 +145,18 @@
 @media(max-width:900px) {
   .la-page .la-workspace.has-inspector { grid-template-rows:440px; }
 }
+
+/* The Atlas drawer owns its heading; the shared inspector supplies only its contents. */
+.la-page .la-inspector .lineage-inspector--embedded {
+  padding:0; border:0; min-height:0; height:auto; overflow:visible; gap:8px;
+  background:transparent!important;
+}
+.la-page .la-inspector .lineage-inspector--embedded .lineage-inspector__name {
+  margin:0; overflow-wrap:anywhere;
+}
+
+.la-page .la-object-detail-link {
+  display:inline-flex; align-items:center; gap:6px; align-self:flex-start;
+  color:var(--lm-accent); font-weight:500; font-size:12px; text-decoration:none;
+}
+.la-page .la-object-detail-link:hover { text-decoration:underline; }

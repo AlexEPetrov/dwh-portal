@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from domains.catalog.providers.lineage import ExtractionSourceRecord, LoaderMetadata
+from domains.catalog.providers.protocols import ExtractionSourceRecord, LoaderMetadata
 from domains.catalog.providers.rest_metadata import resolve_rest_metadata
 from settings.portal import DwhCollectorSettings
 

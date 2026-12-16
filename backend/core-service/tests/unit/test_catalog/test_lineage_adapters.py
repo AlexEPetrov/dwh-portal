@@ -1,22 +1,21 @@
 import logging
 import warnings
 
-from domains.catalog.collectors.catalog import CatalogCollector
-from domains.catalog.collectors.extraction_registry import ExtractionRegistryCollector
-from domains.catalog.collectors.runner import run_daily_collection
+from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
+from domains.catalog.collection.collectors.extraction_registry import ExtractionRegistryCollector
+from domains.catalog.collection.runner import run_daily_collection
 from domains.catalog.identity import airflow_extraction_identity, airflow_process_identity
-from domains.catalog.lineage_adapters.airflow_dags import (
-    AirflowDagsLineageAdapter,
-    parse_dag_meta,
-)
-from domains.catalog.lineage_adapters.airflow_syntax import parse_module, write_targets_for_closure
-from domains.catalog.lineage_adapters.postgres_sql import PostgresSqlLineageAdapter
-from domains.catalog.lineage_adapters.python_modules import PythonModulesLineageAdapter
-from domains.catalog.lineage_adapters.registry import default_adapter_specs, load_lineage_adapters
+from domains.catalog.collection.collectors.airflow_dags import AirflowDagsCollector as AirflowDagsLineageAdapter
+from domains.catalog.analysis.airflow.dag_metadata import parse_dag_meta
+from domains.catalog.analysis.source_policy import parse_source
+from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
+from domains.catalog.collection.collectors.postgres_lineage import PostgresLineageCollector as PostgresSqlLineageAdapter
+from domains.catalog.collection.collectors.python_modules import PythonModulesCollector as PythonModulesLineageAdapter
+from domains.catalog.collection.registry import default_collector_specs as default_adapter_specs, load_lineage_collectors as load_lineage_adapters
 from domains.catalog.models import AssetType, CollectorStatus, RelationshipType
 from domains.catalog.providers.extraction_registry import ExtractionRegistryMissing
-from domains.catalog.providers.lineage import ExtractionSourceRecord
-from domains.catalog.providers.metadata import CatalogObject, RelationDependency
+from domains.catalog.providers.protocols import ExtractionSourceRecord
+from domains.catalog.providers.protocols import CatalogObject, RelationDependency
 from domains.catalog.services.lineage_service import LineageService
 from settings.portal import DwhCollectorSettings
 
@@ -85,7 +84,7 @@ class _MissingRegistry:
 
 def test_postgres_sql_adapter_links_view_to_table(store, now):
     objects = _catalog_objects() + [_view()]
-    CatalogCollector(store, FakeMetadataProvider(objects)).run(now)
+    CatalogCollector(store, FakeMetadataProvider(objects)).collect(now)
     run = PostgresSqlLineageAdapter(
         store,
         DwhCollectorSettings(),
@@ -125,7 +124,7 @@ def test_missing_extraction_registry_is_skipped_and_sql_lineage_remains(store, n
 
 
 def test_airflow_adapter_uses_module_name_and_dag_description(store, now, tmp_path):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     dag = tmp_path / "load_platts_egd.py"
     dag.write_text(
         """
@@ -149,6 +148,8 @@ dag = DAG(
 
 def load_data():
     year_dates.to_sql(schema="raw", name="ice_brent", con=conn, if_exists="append")
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -181,7 +182,7 @@ def load_data():
 
 
 def test_airflow_adapter_does_not_create_storage_location(store, now, tmp_path):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     folder = tmp_path / "platts_egd"
     folder.mkdir()
     (folder / "load_platts_egd.py").write_text(
@@ -195,6 +196,8 @@ dag = DAG(
 
 def load_data():
     year_dates.to_sql(schema="raw", name="ice_brent", con=conn, if_exists="append")
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -230,7 +233,7 @@ def load_data():
 
 def test_airflow_and_sql_form_extraction_to_view_chain(store, now, tmp_path):
     objects = _catalog_objects() + [_view()]
-    CatalogCollector(store, FakeMetadataProvider(objects)).run(now)
+    CatalogCollector(store, FakeMetadataProvider(objects)).collect(now)
     PostgresSqlLineageAdapter(
         store,
         DwhCollectorSettings(),
@@ -245,6 +248,8 @@ dag = DAG(dag_id="load_platts_egd", description="Загрузка Platts")
 
 def load_data():
     year_dates.to_sql(schema="raw", name="ice_brent", con=conn, if_exists="append")
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -265,7 +270,7 @@ def load_data():
 
 
 def test_airflow_adapter_follows_imports_and_requires_write(store, now, tmp_path):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     pkg = tmp_path / "platts_egd"
     scrapers = pkg / "scrapers"
     scrapers.mkdir(parents=True)
@@ -311,6 +316,8 @@ dag = DAG(
     dag_id="load_platts_egd",
     description="Загрузка Platts",
 )
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -331,7 +338,7 @@ dag = DAG(
 
 
 def test_airflow_adapter_ignores_select_without_write(store, now, tmp_path):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     (tmp_path / "plot_dag.py").write_text(
         """
 from airflow import DAG
@@ -405,7 +412,7 @@ def _python_source_record(module: str = "loaders.ice_brent", source_id: str = "s
 
 
 def test_python_modules_logs_module_lookup(store, now, tmp_path, caplog):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     package = tmp_path / "loaders"
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
@@ -424,7 +431,7 @@ def load_data(conn):
                 _python_source_record("loaders.missing_one", "src-py-2"),
             ]
         ),
-    ).run(now)
+    ).collect(now)
     with caplog.at_level(logging.INFO):
         PythonModulesLineageAdapter(
             store, DwhCollectorSettings(python_modules_root=str(tmp_path))
@@ -439,7 +446,7 @@ def load_data(conn):
 
 
 def test_python_modules_attaches_writes_to_registry_process(store, now, tmp_path):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     package = tmp_path / "loaders"
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
@@ -450,7 +457,7 @@ def load_data(conn):
 """,
         encoding="utf-8",
     )
-    ExtractionRegistryCollector(store, _NoResolveRegistry([_python_source_record()])).run(now)
+    ExtractionRegistryCollector(store, _NoResolveRegistry([_python_source_record()])).collect(now)
     process = next(item for item in store.assets.values() if item.asset_type == AssetType.PROCESS)
     assert process.attributes["metadata_status"] == "DEFERRED"
     process_id = process.id
@@ -483,7 +490,7 @@ def load_data(conn):
 
 
 def test_python_modules_does_not_use_airflow_dags_root(store, now, tmp_path):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     dags = tmp_path / "dags"
     modules = tmp_path / "modules"
     dags.mkdir()
@@ -507,7 +514,7 @@ def load_data(conn):
 """,
         encoding="utf-8",
     )
-    ExtractionRegistryCollector(store, _NoResolveRegistry([_python_source_record()])).run(now)
+    ExtractionRegistryCollector(store, _NoResolveRegistry([_python_source_record()])).collect(now)
     # Only Airflow root set — python_modules must skip, not scan DAGs.
     skipped = PythonModulesLineageAdapter(
         store, DwhCollectorSettings(airflow_dags_root=str(dags), python_modules_root="")
@@ -523,7 +530,7 @@ def load_data(conn):
 
 
 def test_airflow_catalog_mode_skips_table_absent_from_snapshot(store, now, tmp_path):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     (tmp_path / "load_gassco.py").write_text(
         """
 from airflow import DAG
@@ -532,6 +539,9 @@ dag = DAG(dag_id="load_gassco", description="Gassco")
 
 def load_data():
     sql = "INSERT INTO src_gassco.gassco_flows VALUES (1)"
+    conn.execute(sql)
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -559,6 +569,9 @@ dag = DAG(dag_id="load_gassco", description="Gassco")
 
 def load_data():
     sql = f"INSERT INTO {CBR_SCHEMA}.{CBR_TABLE} VALUES (1)"
+    conn.execute(sql)
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -586,6 +599,7 @@ def test_airflow_code_mode_reads_insert_fstring_with_unresolved_columns(store, n
     (tmp_path / "load_rgmc.py").write_text(
         """
 from airflow import DAG
+from sqlalchemy import text
 
 SCHEMA, TABLE = "src_rgmc", "an_p_15"
 TABLE_FIELDS = ["latitude", "longitude"]
@@ -596,7 +610,9 @@ def load_file():
     fields = ", ".join(TABLE_FIELDS)
     fields_subst = ", ".join([f":{field}" for field in TABLE_FIELDS])
     sql = text(f"INSERT INTO {SCHEMA}.{TABLE} ({fields}) VALUES ({fields_subst})")
-    return sql
+    conn.execute(sql)
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_file, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -616,9 +632,8 @@ def load_file():
 
 
 def _targets(path, source: str):
-    facts = parse_module(path, source)
-    assert facts is not None
-    return write_targets_for_closure([path], {path: facts})
+    path.write_text(source, encoding="utf-8")
+    return PythonLoaderAnalyzer(path.parent).analyze(path, entry_point="run").refs
 
 
 def test_loader_attribute_pipe_reads_string_table_on_subclass(tmp_path):
@@ -643,6 +658,10 @@ class EpiasGdrpLoader(EpiasBaseLoader):
 class EpiasTdaaLoader(EpiasBaseLoader):
     _DB_SCHEMA = "src_epias"
     _TABLE_NAME = "gas_transmission_daily_actualization_amount"
+
+def run():
+    EpiasGdrpLoader.load_file(df)
+    EpiasTdaaLoader.load_file(df)
 """
     refs = _targets(path, source)
     assert [(item.schema, item.name) for item in refs] == [
@@ -673,6 +692,10 @@ class OrmLoader(BaseLoader):
     _MODEL = InboxModel
     _TABLE_NAME = _MODEL.__tablename__
     _DB_SCHEMA = InboxModel.__table_args__["schema"]
+
+def run():
+    ConstLoader().save(df, ConstLoader._TABLE_NAME, ConstLoader._DB_SCHEMA)
+    OrmLoader().save(df, OrmLoader._TABLE_NAME, OrmLoader._DB_SCHEMA)
 """
     refs = _targets(path, source)
     assert [(item.schema, item.name) for item in refs] == [
@@ -696,9 +719,13 @@ class MrgDemandsForecastLoader:
 
     def load(self, df):
         df.to_sql(
-            name=cls.TABLE, con=get_engine(), schema=cls.SCHEMA,
-            if_exists="append", index=False, method="multi", chunksize=cls.CHUNK_SIZE,
+            name=self.TABLE, con=get_engine(), schema=self.SCHEMA,
+            if_exists="append", index=False, method="multi", chunksize=self.CHUNK_SIZE,
         )
+
+def run():
+    OtherLoader().load(df)
+    MrgDemandsForecastLoader().load(df)
 """
     refs = _targets(path, source)
     assert [(item.schema, item.name) for item in refs] == [
@@ -710,12 +737,16 @@ class MrgDemandsForecastLoader:
 def test_sql_fstring_resolves_class_attributes(tmp_path):
     path = tmp_path / "mrg.py"
     source = """
+from sqlalchemy import text
 class MrgDemandsForecastLoader:
     SCHEMA, TABLE = "src_d314", "mrg_demands_forecast"
 
     def load(self, fields, values):
-        sql = f"INSERT INTO {cls.SCHEMA}.{cls.TABLE} ({fields}) VALUES ({values})"
+        sql = f"INSERT INTO {self.SCHEMA}.{self.TABLE} ({fields}) VALUES ({values})"
         conn.execute(text(sql))
+
+def run():
+    MrgDemandsForecastLoader().load(fields, values)
 """
     refs = _targets(path, source)
     assert [(item.schema, item.name) for item in refs] == [
@@ -732,6 +763,9 @@ EXPORT_SCENARIOS_INFO_UNQ = "sol_export_scnr_export_scenarios_info_unq"
 EXPORT_SCENARIOS = "export_scenarios"
 EXPORT_SCENARIOS_UNQ = "sol_export_scnr_export_scenarios_unq"
 
+from sqlalchemy import text
+class BaseExcelTemplateFileModel: pass
+
 class ExportScenariosLoader(BaseExcelTemplateFileModel):
     _DB_SCHEMA = EXPORT_SCENARIOS_SCHEMA
     _TABLES_SCHEMA = {
@@ -746,6 +780,9 @@ class ExportScenariosLoader(BaseExcelTemplateFileModel):
                       VALUES ({values}) ON CONFLICT ON CONSTRAINT {unique_constraint}
                       DO UPDATE SET ({fields}) = ({update_fields})"""
             conn.execute(text(sql), row)
+
+def run():
+    ExportScenariosLoader.save_db_schema(ExportScenariosLoader._TABLES_SCHEMA)
 '''
     refs = _targets(path, source)
     assert [(item.schema, item.name) for item in refs] == [
@@ -765,6 +802,10 @@ class Loader:
 
     def load(self):
         sql = f"INSERT INTO {SCHEMA}.{TABLE} ({fields}) VALUES ({vals})"
+        conn.execute(sql)
+
+def run():
+    Loader().load()
 """
     refs = _targets(path, source)
     assert [(item.schema, item.name) for item in refs] == [("src_rgmc", "an_p_15")]
@@ -774,12 +815,15 @@ def test_airflow_code_mode_skips_insert_fstring_without_constant_table(store, no
     (tmp_path / "load_rgmc.py").write_text(
         """
 from airflow import DAG
+from sqlalchemy import text
 
 dag = DAG(dag_id="load_rgmc", description="RGMC")
 
 def load_file(schema, table, fields):
     sql = text(f"INSERT INTO {schema}.{table} ({fields}) VALUES (:x)")
-    return sql
+    conn.execute(sql)
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_file, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -808,7 +852,10 @@ dag = DAG(dag_id="load_platts_egd", description="Загрузка Platts")
 
 def load_data():
     sql = "INSERT INTO src_gassco.gassco_flows VALUES (1)"
+    conn.execute(sql)
     return LANDING
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -838,7 +885,7 @@ def load_data():
 
 
 def test_airflow_code_mode_ignores_unimported_paths_file(store, now, tmp_path):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     folder = tmp_path / "platts_egd"
     folder.mkdir()
     (folder / "load_platts_egd.py").write_text(
@@ -849,6 +896,8 @@ dag = DAG(dag_id="load_platts_egd", description="Загрузка Platts")
 
 def load_data():
     year_dates.to_sql(schema="raw", name="ice_brent", con=conn, if_exists="append")
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -874,7 +923,10 @@ dag = DAG(dag_id="load_gassco", description="Gassco")
 
 def load_data():
     sql = "INSERT INTO src_gassco.gassco_flows VALUES (1)"
+    conn.execute(sql)
 
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
 if __name__ == "__main__":
     LANDING = "/data/landing/should_ignore"
     sql = "INSERT INTO src_ignore.ignored VALUES (1)"
@@ -911,6 +963,9 @@ def filter_uloaded_files(html_filename):
     images = soup.find_all("img")
     word_imgs = [img for img in images if img.attrs["src"] == "/Content/img/word.png"]
     sql = "INSERT INTO src_epdk.docs VALUES (1)"
+    conn.execute(sql)
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=filter_uloaded_files, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -926,7 +981,7 @@ def filter_uloaded_files(html_filename):
 
 
 def test_airflow_adapter_ignores_pandas_merge(store, now, tmp_path):
-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
     (tmp_path / "load_gnph.py").write_text(
         """
 from airflow import DAG
@@ -938,6 +993,8 @@ def load_data():
     df = pd.DataFrame()
     other = pd.DataFrame()
     df.merge(other, on="date")
+from airflow.operators.python import PythonOperator
+task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
 """,
         encoding="utf-8",
     )
@@ -959,7 +1016,7 @@ def test_parse_module_ignores_invalid_string_escapes(tmp_path):
     )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        facts = parse_module(path, path.read_text(encoding="utf-8"))
+        facts = parse_source(path.read_text(encoding="utf-8"), str(path))
     assert facts is not None
     assert not any(issubclass(item.category, SyntaxWarning) for item in caught)
 

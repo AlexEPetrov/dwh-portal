@@ -4,8 +4,8 @@ from urllib.parse import urljoin
 
 import requests
 
-from domains.catalog.providers.lineage import LoaderMetadata
-from domains.catalog.providers.python_metadata import parse_loader_metadata
+from domains.catalog.providers.protocols import LoaderMetadata
+from domains.catalog.providers.loader_metadata import parse_loader_metadata
 from settings.portal import DwhCollectorSettings
 
 

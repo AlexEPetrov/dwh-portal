@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from domains.catalog.models import AssetType
-from domains.catalog.providers.metadata import CatalogObject, RelationDependency
+from domains.catalog.providers.protocols import CatalogObject, RelationDependency
 from settings.portal import DwhCollectorSettings
 
 RELATION_KIND = {

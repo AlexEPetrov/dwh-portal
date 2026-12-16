@@ -1,0 +1,2441 @@
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py b/backend/core-service/src/domains/catalog/analysis/python/source_graph.py
+copy from backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py
+copy to backend/core-service/src/domains/catalog/analysis/python/source_graph.py
+index 5abf34f2b25f6c3597b38664dae06242e7507fe7..e0ed6ccf841912d8d6b8496645d3186a70c8fd7b 100644
+GIT binary patch
+delta 416
+zc-lL0l5Kg|WIIOv$(I==Co?mN$tLC{=2RAE7V8yMmSp7TDP-mr<QJ7F<YeY%mK1|j
+z=%T66D@)8NO)Z8g)ZkJ8f>1wiKmTw)9j?jlj>4HbV6ph%%G{*<94N;VtUNUZ%5|+M
+zNi6~z4CVSI=B5@GBqpaq`M&unr8zK;56CSLwqtHmW_oFUX)#2>WIrZJd${|G^Gl18
+zQ{xNrb25`FVeTtPEGkZohe&a8aV6&@78ff7gSqZSi3J%}lV9q*V25~DZ}LUm8aUfm
+zuZ$Z>_vF)hDwBWcorKA6KB#ZW&5dNzW<KlNj3@$sZK_cOCimDyqbT@o*DDA&uOonk
+F4FK4jk_Z3*
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py b/backend/core-service/src/domains/catalog/analysis/python/inheritance.py
+copy from backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py
+copy to backend/core-service/src/domains/catalog/analysis/python/inheritance.py
+index 5abf34f2b25f6c3597b38664dae06242e7507fe7..5e242fc561c697c472a4230656efff23678bd081 100644
+GIT binary patch
+delta 516
+zc-mc&%}T>S6osh;m25>pLC8k1QtRG@&|+JPCbg#3rQ9T!c3^&DW~MZ&F5IcRynq`Q
+zx)S;l`Xa7;2pgM8i?cf4+;ivLnfd%$|M@7TXQh+$y;ModYdibEfhLm3T9l}f;5K2A
+zh?PwVBT8nD<A09Y7^p^RjE9yzUjz5T?cTaoD{a@erq#c_yY5xJH)!VIbUd%)wsZ0l
+z<_nrbLuel6x;ar8&jWLGfuW2bK+~rqjB|a?jH?^7KKRs_rVc6yK|#)|wFXEduQ5O}
+zE{^l=X&)!5C_?BdP{@$0WlT?FoGcq!F$`A>9WE8{AT$Y0u9<_(FEUyLsk!NV$dNE`
+znLYPH*O^a-T4?ErP-k;jEXxWgNNIQY2xF2(;OXr7W_NF6@lCbaYxKQYz*Dkq74Y)#
+Lcu>I6n<)PRegK?h
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py b/backend/core-service/src/domains/catalog/analysis/python/expressions.py
+copy from backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py
+copy to backend/core-service/src/domains/catalog/analysis/python/expressions.py
+index 5abf34f2b25f6c3597b38664dae06242e7507fe7..d01fe3a78cee9ce983697f7671b4aa9aeb746103 100644
+GIT binary patch
+delta 1046
+zc-mc3O=uHA7-d>%by3tvYN?Hm)k31%fS^LfRH{vDXiT+fu~_Od-JLXxyEEIJNoX$i
+zAW9JgaSlbiiXsU91j#}0pgmNv2QP{j6@N~(J$Vy~yXpR@d-~q{-uvd8H@o<{>Ek;f
+zdcc5aY-ougf{Y5&S<<TTA|+5aEoyUU=%&t@tLXYqkt`#lgqbglOVIg7bA!2|^Ep`(
+z1HC(D<vOPfo$Wn0n)ZOFP)5>YBOY}olh0>z10Kp(%t>l^;3O>(&8yQh9NW$g9?T&V
+zGYhHM_mwPcdv%}bs%GoMF-IEW$RCK9Zy3fZ*2{q>KW&WQ86Kj38%>#*_)LZ{j!1Bv
+zGq*_n)v|6%eoa+m^p}Xrcj=VKQbLj>)j*8F^o(U=#vGO%tKNQCZfsspH(A~K_y_QT
+z`1Ryg(75*WZbJYLJX_uzfauFdfu*|esu?t8kvXX$vFGN_2uwl5c(T5Qb6g)Th-_!%
+z6mcR;bsRV9!k!KpB72IZ2-R@Xtz<Y!wMuH-wGLxmvPr!D#_I~VmzWSR5$V>jN^Qic
+ztr$AvsqqOJ+I2lk<tV{2<P{4mDmC5s)~R|nP`vMqwz=a~YE=}&Ny=R>Uhwu5&ri4S
+z4fAtb7UD%2`T`kZQWp2#Myu6@zv4?Q{tmO)|7InOZ2Qu6DFAmq%rymI->2~n0l55C
+z3O#e*AB3_)%U$8<i$AZ1&-86&cTj`XgMmn1odUHRjo`~BpQ@Q#z*>X25|4<(V@Cvy
+z#>Di|*4m|QfCmTFKDU4i!HsI&ZD0)~iil_i)|^{Azdmt)9Oq#fHVR3_$;eOwdj3TW
+pbV+&vdJZuhiEi|}^Y>GrwKa@T`6ppvWZUNlW8g$>s2wad{{i2-X9xfQ
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py b/backend/core-service/src/domains/catalog/analysis/python/receivers.py
+copy from backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py
+copy to backend/core-service/src/domains/catalog/analysis/python/receivers.py
+index 5abf34f2b25f6c3597b38664dae06242e7507fe7..a7a29b4a718d3da93d46b8d7d9021b94076f9a23 100644
+GIT binary patch
+delta 402
+zc-l>nu};H442IQ!I&?!qpduu~1Ov**z`y{sC_-FC69iji5))3kT-vi+nyD)jOCE)R
+zSAd0AK}b9RQMd$d@@N0||CZn0yWe?v+&SzL8>!RMaW;2AgDOapm*oj6a%DEj4Z9)S
+zDIDW{x#DarTg{~4hg^GeP%~_$`#raM*WyBqZp1+ik)<dc+=jMw=?8%?&MgfVjHa@+
+zc$PKQ$Ygc4#nW8Vk_|}BjSn&;z+mye_ynja#~7oWqp=uFRfr32hmZsej2X7JRqoXc
+zP4V|(XdtZxTfZ$|6N8SMgrP*0l)~xv+w;&=d5=aiMhqrJE}xw3wO*`%$ZZy)qnGE;
+M)%Dkpz0TL}57JwF+5i9m
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py b/backend/core-service/src/domains/catalog/analysis/python/interpreter.py
+copy from backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py
+copy to backend/core-service/src/domains/catalog/analysis/python/interpreter.py
+index 5abf34f2b25f6c3597b38664dae06242e7507fe7..61a246ba4f4ed51d9702470e7df28c23b8ffab93 100644
+GIT binary patch
+delta 746
+zc-oDT!E4k&6vlbowo0%E?OG687~3KnSR)?12uf8}3DxYn*-}9y#N@>e%+7>Nc4hG(
+zN-uhikei+g{sBtxq96+DMGv05dGaLQJPDd)XCv#$IfVDieD9lY=DmAA|L6@QXW>Lr
+zn^{_Mxywe9N+TS_JAxD14@DFcM*B3Dh2ri%3S;Q90m_N6p^<!TS({dS+iI5JobR^I
+zZL0c0+v=ItR!gB0I=$Alp89pgv~AP6q{triZwfXs5(B>NE9jz!bcm5clgrrU9xA+C
+z1fJBwbJ@iK_hKq|Q`0p~^O!3oF?ozp7-9ZBoxL*Q+3bE+XvrCp-dl#%g{jVD@k_lS
+z%RITDp`ta)4kL8qohBLAT=<y$yt;U#B7;$mT<C-br6$?iI5bZPGKuN!W!TX5GHJ02
+zd2avLY0|?=dG^7AHP|<vhmn471F2x41FzS7>cuLP$Alb2s82hPJL#_uETx}1aJ-hE
+zoBi&<F077Qd<-b3#cdtr!|BHKeiwfHhb{|kFb_^rWiNcNXR>4K@U)g4xCQmOYKJg*
+zT&w7%fS{fnJ$Y(9cf4M{8h876BYzBuEHE4&^QlGX1jRg(x6fCyxn1~J*`=Q!z+UAx
+OdI<b*Mc<yl*V#Y#rTB0F
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py b/backend/core-service/src/domains/catalog/analysis/python/values.py
+copy from backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py
+copy to backend/core-service/src/domains/catalog/analysis/python/values.py
+index 5abf34f2b25f6c3597b38664dae06242e7507fe7..3b41cb8cc8f0f70bf0e551570e58e11b44f1ff77 100644
+GIT binary patch
+delta 235
+zc-lL0l5MMqo05`}V^VQRQDSn5LO^9nMt+_`Sz=CUYO$VzUus!ukwRu(aY<rcNoHb6
+zssd0^X=08-PJUtvP$oYqD>b>KSPy8#WLrjq$*UNnCNE){y!iq1B=*TCc&2GOq$HLk
+zCg&s;7i**z+PWp?6sKx(f%yvYKKaRsIc}wS$t9Wjd6T7C#KiJbQmqsci%axiqAsav
+z3N@4OsEImoDF8uoPJVG|5l~G^W^ze1(8)Rqj(L@_V7Zjkw9LFrkf!+5yfO?W029el
+A@Bjb+
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py b/backend/core-service/src/domains/catalog/analysis/python/modules.py
+copy from backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py
+copy to backend/core-service/src/domains/catalog/analysis/python/modules.py
+index 5abf34f2b25f6c3597b38664dae06242e7507fe7..28f0942b3eaccbe6f5f104848e1c198553208098 100644
+GIT binary patch
+delta 81
+zc-lL0l5L&RWIIOf$#sl|lW#DJOlD>hGfT`%%&9ESEY>TiEXl~v(<@8NDNQX_$jmLs
+jFDg;c;8Fkr$K0gM^wRv&V&D9f(wtNsF3rs`yhQ>4jUOAD
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py b/backend/core-service/src/domains/catalog/analysis/python/limits.py
+copy from backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py
+copy to backend/core-service/src/domains/catalog/analysis/python/limits.py
+index 5abf34f2b25f6c3597b38664dae06242e7507fe7..47d392007693eb41aa125c551da1a5c880814899 100644
+GIT binary patch
+delta 66
+zc-lL0lI=00g_4p|a7JQLYKlTpYH@yPQF5w6QfW$hYDuv|T7Hp2aY<rHX0k#+Wl2VU
+Vo<d??VoqgoX0e`<(qvQS)c`cn7$g7y
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py b/backend/core-service/src/domains/catalog/analysis/python/analyzer.py
+rename from backend/core-service/src/domains/catalog/lineage_adapters/python_loader_analysis.py
+rename to backend/core-service/src/domains/catalog/analysis/python/analyzer.py
+index 5abf34f2b25f6c3597b38664dae06242e7507fe7..cd7ae4273e9bcbfa9898795ef1784c94d98baa19 100644
+GIT binary patch
+delta 831
+zc-nPRL5tHs6ebl^7K)&_;Gty*E4JO(y?F8<)MZ`8wUw^oK{3o`UYcPiGjV28HmAMl
+zFPK9Q;!W`4$^8-Q9y|*E5PyJ^v`J&o9EN#czVE&7y?Ng+E`RKs2hNW9;0(+!XLK8L
+z%rZsQFct)uLNrc<)aXE90&=waX)d)kI~6m@bR>AmWHhF_V7zNEhI7nPs8aSeko{hc
+zpN=Q5#$FNlhgp0i*eZA^QchO)XM&^*R>47DqP&X$vqvcpG!@*8TerH+s&OGL%No+Y
+zo}1fg(v(PL0RBwkBq}W)7TA6c<(gqrLwN*}YRm&DB~RASKP7OINKnd}tp>5ThH}ZE
+zDUlEWorA0d(-QcPDGkzQwCCDX1(_e6&S|gKm{+&#)y;V8LS8*Z|9&xg*L5cx&{6(M
+zK+tl2cLiq|s#^$!L=t9HX_+BbtWj4X%n1@Qh`_>FTlw?l5^1cC&3W5Bd);-~SC+dp
+zJbSafaM}a{h9&r6{@CX6`BsaD=F?l(L>D)%?(I&dqZgCuV)ov-W2RrbyMJ#+FTvWj
+z%I#8n2>9GXga*22Z~gv8(GGzS`BuSvIMKlK37DV1?=8N4b~dk7jF57wBD1x9(}=;B
+EKbUeTV*mgE
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_modules.py b/backend/core-service/src/domains/catalog/collection/collectors/python_modules.py
+rename from backend/core-service/src/domains/catalog/lineage_adapters/python_modules.py
+rename to backend/core-service/src/domains/catalog/collection/collectors/python_modules.py
+index 09ed0d06cbf8d85f1043b7a6cdc83568494798e9..2300e270e71d429a8633aa05d681d9a239b84082 100644
+GIT binary patch
+delta 1875
+zc-obe&rcIU6vxx@LnW9%Vk8(E#u}l8WkrG<h?`iU#0H49G@v5c47;=K#O+QqGh3*H
+z^gkdZ`ww{V;Dys3J(w6GC(j-|`X3lCCeCiVTNX-yP1@|ddEd`_``(*5I*Ogxhrb)p
+zf@YmzCRd1#Oa^eJN+<_KxNV{WGWrZkDnKU{h%F{-kVBJ{<WN+t^D?oT>ko(q>b!4W
+zAy7v&)7tAyYMe!hG;9;GC~4I<76{?&Y6;b#X}2Mn$~G?9#AZ#-X#}~L!8oC?gw!hJ
+z<q#DycFsj3rinC;1%ldEsH8|ERCn%ojW<qtpc>YZrJ<;os$*CZxpAyXfr%m$dJ<N~
+z)y{z_V#Kt4Ece={a!5;vM|)a?v>}W+OGmpBfFg?;QXyl)PXaBHx<fG!<z5B?Tni1C
+zMh}W~Cca%|h;o(nHn*LbuIWjT@j@5tRV0Chuq*}J3YUbgamZ~ZIX}A|xC7n&v4qrC
+z$*Y-SwvfxL<lbf%)%9F<!x`yWz8Pp;-m@DYJy+BeL#83CUY;VZ`|rkJ_p_inL2*(Y
+zixE|B6mrF^T6~kwuBF|H{;@vy_1(po^J(a>Gde8Ko-S@w_#Rt2Q})`QkuSVl$gZvJ
+zr`^KvmzXm+LI=(!<Q|O7#nP92OCJax_gCUa{2J~j!0lRUHxVdj+a4CgA1;3^4Ds)i
+zlnB*XSsJ~i3-4{nkm4LapL{9-?|xCdKM7c5M-jht7`+0yRz`XdvpGdAV;^w7Jp_xX
+z;Es_1vN)}$0XBRlP!y2V#7h#0`wM~1tq>bXWCL56l~c~gG2_x<7#jZ^zjG=L+iE4^
+z93<whQP0%G*VxpR-F-=~^d~;q;kZXdVpP_1i`jz6wf9kf>|JoIny2a_U+=;aP($`!
+z{1!;j=;GN+dYj4lwzFfsm}|6U=M*5xh)p%58d!{kP;NHYOg7;*GE;e>N`<tRueVO8
+zw>r^u%rsI%w61z5MDUV~i$TJgFH$vV=~%2$a^D+2n<39cEUZCODN-AyBg|`*(s?!g
+i{a&Z8H-YYx$1rv~vhU2#B%I@!DR*``6L$~uiQfO;rI_Ua
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/airflow_dags.py b/backend/core-service/src/domains/catalog/collection/collectors/airflow_dags.py
+rename from backend/core-service/src/domains/catalog/lineage_adapters/airflow_dags.py
+rename to backend/core-service/src/domains/catalog/collection/collectors/airflow_dags.py
+index 1c7e34d5ea2ac8cfb5cc4364980eb553030709be..805a6da8ff2bc4ff3690dd0823c503441d5a0473 100644
+GIT binary patch
+delta 4081
+zc-pO3&2Jl35La786%lQqX&N96ylxx1PL^#_aSCj~somBhU$WiM4@Jw%?z6q>de^-7
+zoYW1`N?f>7y&K}d0da#%P6!VC101+;p{HK?12}=0w_pBRr>($;*gHEjZ{BZaelz*;
+zt7BiczI^YD>(}d!S08tpEuV74o#x~BcOHLxK0w%^HP_!WThzA*W2R#hk2}0GUZZ{!
+z*?to{9@8z%G5FB2huscym>!!&f=7g+*mFLT=VP&!2+F?C*|5(b)2WT?W|MGigGS=G
+zfa_}@(h!)oh{a7%dPa<`4sZCL&bUu;otQ1m8!T}b3xi1d3`fjwQwtpUu48o)4{P~5
+z=8e*7(OkJ(EmkyC`KYvM7D{FK*}{|&GqTEdZTYSXmvE*aKHB!uuqd&7YKzt5mxDwF
+zG{~;ZibeXhOxwYA&u84Rv_wRSi=_!`I4upqNoI11>^LZ4zS|BD;dsX-Cdaf+IK&e~
+zM^&Y?8VXCEO&)3}HZ}LC!&7}30C?I>1<yP#$x3=)bY8o~2<0Z@W8rJDef-i&o-x9q
+zlH^yl(;^zWo?=sOd+DQ3D;)DS1XJ#TL0X836W%4+15l_2ikm@)b5}!|YMLHy64T6y
+z&raN#86US?%ve&oP<bpl;jnS?VC-rac&03)MQt4Qe3Yhdw*g7N%`Lx4q{jY%`2FS0
+z4+pVSGoe%&acjCM@qwFuTrO3MX7%o7v62%jr&{8h(+iiP%3^Sp-tJQ46hIZgqqsfs
+zLAB<%QQd1OvVrbFQplG3VwNA-bW#<(re=EVQq6VM#gl758}M<M>_H95P6eZ$zEpb~
+zK#jg20#4QBkX$Y|6aaZ>krqdlj>qxCBBeeZ4pM#qu>vGbcf6XfDhYpqXSNJM>|)ok
+zliSWQCAm4%UA#lwo(RO#3H_u~L!Qr(_+#SUImqV&xCoFV(VISqeb2E}VNY(&N41lA
+zWZYn0JvvSN{Mu}gvZ66ah%p*$`1(nsf=yzcuxp5E8u*YUCAHK_(iL3;L55b+d!Ree
+zt!X8OBoKCUjcFlC5<@(BX*To#BSI1pH8#r|Tctv=tRczJJD7n|VQyhg%gh(_12N<u
+z4WQmLgfl(+I_4Z(4a3FF9UCJYH8>o)EXLltApSY0i7V6SN=A`1F}E7TPOcDfNh}n9
+zzB)V8$Mz~t=McarN@tc{frR&1wmtF1RGcpfT~BB0xYZ(_t?nxp#137oRP!r9_tkv)
+zX0dACUSG>suiq*bl<ZqaQ~(ndf|14>9zi|@FenLuBpynruMyx~0@$Fo=X}~G3ByKr
+zJ<7f8Q}8{azz>Gei>qB`x3{-~;VL{DiS-RLCZ-UK%5!3{?!(cLcUfd<>7YFt0R2g3
+zvK?jtG8FP#$lnBf*aP;z-rokQa$I&_>1FV36fD3{AfB3a`C%t9u|o-}O1W6sSlxmm
+zkkBTzi9I`nIm?}VIplG&=XYe-QN>f`LV#*eG5}6fq7%E%A>uMJ5)_HcX1-i4<yZTH
+zl150WR5!}`n?-YDef4hmS|VkJ1d`!3=yyA!{!!Rcv4@P>7>S@Htu!NpQ*(QK@ch*5
+ze*9w_>=T(B=4$+)p~W0pKuhBplOx@S)Gmp|N6Qr;Vm>3Hzvga)oe^WG9R)fRS2xQ>
+zR_ZkX2*Y|~n@wh@15+mVj+{QZ`K86hMe*p&t&Yrm*I4F1%jfdQkcM`|{=H(|_rj5k
+zDTj;ooFvEM74g&L_d)z0feu_vot-uh^R+)eKP=af60I=FqN*%+qfKPl=qZU_ye*jF
+zb|URB4s74yivcHM@9M=Hvi{PZG*C}ZMg=*#8*Z<sx(DK~$qPXUjvnuz;Z#!N+YT4;
+ze@W1Y<Xld&lR)g)nK=?$XMbDB*!cTX+%0giG{s&-|L}*Yv&Y^|SMhM5j?zsCL=V?Y
+z(U^X7M&58=k<XCFf%kI@Z=dfkfd0ITbJLXo0Y9^ri#uUY4mk;5hl8SHK5#r+jut=(
+zfC-7;w18tB7%xOQ(2nSjHms<iD%%gcMwPZnoaE)~Y&{p!-%YQ*5Ym57-#dP2zA<)8
+txHG>T{;F@B5}z2KFUl#<zkut|B9TYAw)v{u@w;!u>1zvzPmM<>{{>ECECB!j
+
+diff --git a/backend/core-service/src/domains/catalog/collectors/__init__.py b/backend/core-service/src/domains/catalog/collectors/__init__.py
+deleted file mode 100644
+index 10299703b29853d5bd1bfe37acc89c779f9ca030..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/collectors/runner.py b/backend/core-service/src/domains/catalog/collectors/runner.py
+deleted file mode 100644
+index 9854f5a06e54f851a5411ed4fa56c5fb06fb2a29..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/__init__.py b/backend/core-service/src/domains/catalog/lineage_adapters/__init__.py
+deleted file mode 100644
+index 5f3e3688f8493f4b80318639cc9c4b0c9c576408..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/airflow_syntax.py b/backend/core-service/src/domains/catalog/lineage_adapters/airflow_syntax.py
+deleted file mode 100644
+index b3885f297fbd297d73c500248084433c913e50a6..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/extraction_registry.py b/backend/core-service/src/domains/catalog/lineage_adapters/extraction_registry.py
+deleted file mode 100644
+index 80dc14a18b72e90e833cd6bf80c2a00b7346e40d..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/protocol.py b/backend/core-service/src/domains/catalog/lineage_adapters/protocol.py
+deleted file mode 100644
+index d61e3855a8a55c41aacd46dc4443ff43189957ae..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/registry.py b/backend/core-service/src/domains/catalog/lineage_adapters/registry.py
+deleted file mode 100644
+index 5921eee3096492bb42d42a38a2042e7776970cd2..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/runs.py b/backend/core-service/src/domains/catalog/lineage_adapters/runs.py
+deleted file mode 100644
+index d8edad5454ec80dc0a9d086149736161200474b9..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/table_target_pipes.py b/backend/core-service/src/domains/catalog/lineage_adapters/table_target_pipes.py
+deleted file mode 100644
+index c55bfc651b6a5dea0be4e57de66a5fa546e2c1c1..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/providers/lineage.py b/backend/core-service/src/domains/catalog/providers/lineage.py
+deleted file mode 100644
+index 8058277b124b76dc7b60dbb726735a362e3d5cc2..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/providers/metadata.py b/backend/core-service/src/domains/catalog/providers/metadata.py
+deleted file mode 100644
+index 1ee1ce79b3a690e22cff8e712aadd71257d50885..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/providers/python_metadata.py b/backend/core-service/src/domains/catalog/providers/python_metadata.py
+deleted file mode 100644
+index 5a0ecafffc287537191fe734079c9e31044c2271..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+Hc-jL100001
+
+diff --git a/backend/core-service/src/domains/catalog/analysis/__init__.py b/backend/core-service/src/domains/catalog/analysis/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..716a0b60e2281111900e7b3e3303f3dc7b27c03e
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/analysis/__init__.py
+@@ -0,0 +1 @@
++"""DWH catalog implementation package."""
+diff --git a/backend/core-service/src/domains/catalog/analysis/airflow/__init__.py b/backend/core-service/src/domains/catalog/analysis/airflow/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..716a0b60e2281111900e7b3e3303f3dc7b27c03e
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/analysis/airflow/__init__.py
+@@ -0,0 +1 @@
++"""DWH catalog implementation package."""
+diff --git a/backend/core-service/src/domains/catalog/analysis/airflow/analyzer.py b/backend/core-service/src/domains/catalog/analysis/airflow/analyzer.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdc308f43956467de83c8a77fde4b969658c52ab
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/analysis/airflow/analyzer.py
+@@ -0,0 +1,224 @@
++"""Discover executable Airflow task entry points in the common Python engine.
++
++We statically interpret graph construction, not the Airflow runtime. SQL text
++in an unused function or variable is not evidence of a task write. Task return
++values are runtime values (XCom), not statically known table identities.
++"""
++from __future__ import annotations
++import ast
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Any
++
++from domains.catalog.analysis.models import LoaderAnalysis
++from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
++from domains.catalog.analysis.python.modules import PythonModuleRoots
++from domains.catalog.analysis.python.values import (
++    UNKNOWN, _Bound, _External, _Limit, _LocalFunction, _Method, _Symbol,
++)
++from domains.catalog.analysis.python import limits
++
++
++class AirflowRoots(PythonModuleRoots):
++    """A configured dags directory may be imported as the package `dags`."""
++    def resolve(self, spec, from_file=None, level=0):
++        found = super().resolve(spec, from_file, level)
++        if found is not None or level or not spec.startswith('dags.'):
++            return found
++        if any((root / 'dags').exists() for root in self.roots):
++            return None
++        return super().resolve(spec[5:], from_file, level)
++
++    def namespace(self, spec):
++        if super().namespace(spec):
++            return True
++        if any((root / 'dags').exists() for root in self.roots):
++            return False
++        return spec == 'dags' or (spec.startswith('dags.') and super().namespace(spec[5:]))
++
++
++@dataclass(eq=False)
++class _TaskFactory:
++    callback: Any
++    args: tuple = ()
++    kwargs: dict = field(default_factory=dict)
++
++
++@dataclass(eq=False)
++class _DagFactory:
++    callback: Any
++
++
++@dataclass(eq=False)
++class _TaskHandle:
++    """An opaque dependency handle, never a known data value."""
++
++
++def _airflow_name(value):
++    if not isinstance(value, _External) or not value.name.startswith('airflow.'):
++        return None
++    return value.name.rsplit('.', 1)[-1]
++
++
++class AirflowAnalyzer(PythonLoaderAnalyzer):
++    """Airflow-specific entry discovery; all DB semantics live in the base engine."""
++    def __init__(self, roots: Path | PythonModuleRoots):
++        super().__init__(roots if isinstance(roots, PythonModuleRoots) else AirflowRoots(roots))
++        self.task_count = 0
++        self._task_depth = 0
++
++    def analyze_dag(self, entry: Path) -> LoaderAnalysis:
++        entry = entry.resolve()
++        try:
++            module = self._module(entry)
++            if module is None:
++                return self.finish()
++            # Graph construction must not itself emit task writes. A recognized
++            # task invocation or operator callback explicitly enables evidence.
++            self.pure += 1
++            try:
++                self._block(list(self._module_statements(module.tree.body)), {}, entry)
++            finally:
++                self.pure -= 1
++            if not self.task_count:
++                self._diagnostic('DAG_TASK_ENTRY_UNKNOWN', entry)
++        except (_Limit, RecursionError):
++            self._diagnostic('ANALYSIS_LIMIT', entry)
++        return self.finish()
++
++    def _decorator_kind(self, decorators, env, path):
++        kinds = []
++        for decorator in decorators:
++            expr = decorator.func if isinstance(decorator, ast.Call) else decorator
++            value = self._expr(expr, env, path)
++            name = _airflow_name(value)
++            if name == 'dag':
++                kinds.append('dag')
++            elif name == 'task' or (isinstance(value, _External) and '.task.' in value.name and value.name.startswith('airflow.') and name in {'branch', 'virtualenv', 'external_python', 'short_circuit'}):
++                kinds.append('task')
++            else:
++                return None
++        return kinds[0] if len(kinds) == 1 else None
++
++    def _declare_function(self, node, env, path):
++        if not node.decorator_list:
++            return super()._declare_function(node, env, path)
++        kind = self._decorator_kind(node.decorator_list, env, path)
++        callback = _LocalFunction(path, node, env, dict(env))
++        if kind == 'task':
++            return _TaskFactory(callback)
++        if kind == 'dag':
++            return _DagFactory(callback)
++        self._diagnostic('DECORATOR_UNSUPPORTED', path, node)
++        return UNKNOWN
++
++    def _factory(self, value):
++        # Imported TaskFlow definitions are source-visible symbols too.
++        if isinstance(value, _Symbol):
++            node = self._node(value)
++            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.decorator_list:
++                kind = self._decorator_kind(node.decorator_list, {}, value.path)
++                if kind == 'task':
++                    return _TaskFactory(value)
++                if kind == 'dag':
++                    return _DagFactory(value)
++        return value
++
++    def _attr(self, value, name, seen=None):
++        value = self._factory(value) if isinstance(value, _Symbol) and value.name else value
++        if isinstance(value, _TaskFactory) and name in {'override', 'partial', 'expand', 'expand_kwargs'}:
++            return _Method(value, name)
++        return super()._attr(value, name, seen)
++
++    def _run_task(self, callback, args, kwargs, path, node, *, context=False):
++        if not isinstance(callback, (_LocalFunction, _Symbol, _Bound)):
++            self._diagnostic('DAG_TASK_ENTRY_UNKNOWN', path, node)
++            return _TaskHandle()
++        self.task_count += 1
++        pure = self.pure
++        self.pure = 0
++        self._task_depth += 1
++        try:
++            self._invoke(callback, list(args), kwargs, entry=context)
++        finally:
++            self._task_depth -= 1
++            self.pure = pure
++        return _TaskHandle()
++
++    def _call_extension(self, function, args, kwargs, path, node):
++        if self._task_depth:
++            # Ordinary task code obeys the same Python semantics as a loader.
++            return False, UNKNOWN
++        function = self._factory(function)
++        if isinstance(function, _DagFactory):
++            self._invoke(function.callback, args, kwargs)
++            return True, UNKNOWN
++        if isinstance(function, _TaskFactory):
++            if function.kwargs.keys() & kwargs.keys():
++                self._diagnostic('CALL_ARGUMENTS_UNKNOWN', path, node)
++                return True, _TaskHandle()
++            return True, self._run_task(function.callback, (*function.args, *args), {**function.kwargs, **kwargs}, path, node)
++        if isinstance(function, _Method) and isinstance(function.receiver, _TaskFactory):
++            factory = function.receiver
++            if function.name == 'override':
++                return True, factory
++            if function.name == 'partial' and not args and not factory.kwargs.keys() & kwargs.keys():
++                return True, _TaskFactory(factory.callback, factory.args, {**factory.kwargs, **kwargs})
++            # Bounded mapping: evaluate actual finite combinations only. Dynamic
++            # mapping does not justify guessing table identifiers.
++            if function.name == 'expand' and not args and not factory.kwargs.keys() & kwargs.keys():
++                if kwargs and all(isinstance(value, tuple) for value in kwargs.values()):
++                    from itertools import product
++                    combinations = 1
++                    for value in kwargs.values():
++                        combinations *= len(value)
++                    if combinations > limits.MAX_ITEMS:
++                        self._diagnostic('ANALYSIS_LIMIT', path, node)
++                        return True, _TaskHandle()
++                    for row in product(*kwargs.values()):
++                        self._run_task(factory.callback, factory.args, {**factory.kwargs, **dict(zip(kwargs, row))}, path, node)
++                    return True, _TaskHandle()
++                self._diagnostic('DYNAMIC_TASK_MAPPING', path, node)
++                return True, self._run_task(factory.callback, factory.args, {**factory.kwargs, **dict.fromkeys(kwargs, UNKNOWN)}, path, node)
++            if function.name == 'expand_kwargs' and len(args) == 1 and isinstance(args[0], tuple) and not kwargs:
++                for row in args[0]:
++                    if not isinstance(row, dict) or not all(isinstance(key, str) for key in row) or factory.kwargs.keys() & row.keys():
++                        self._diagnostic('DYNAMIC_TASK_MAPPING', path, node)
++                        return True, _TaskHandle()
++                    self._run_task(factory.callback, factory.args, {**factory.kwargs, **row}, path, node)
++                return True, _TaskHandle()
++            self._diagnostic('DAG_TASK_ENTRY_UNKNOWN', path, node)
++            return True, _TaskHandle()
++        name = _airflow_name(function)
++        if name in {'PythonOperator', 'BranchPythonOperator', 'ShortCircuitOperator', 'PythonVirtualenvOperator', 'ExternalPythonOperator'}:
++            callback = kwargs.get('python_callable', UNKNOWN)
++            positional = kwargs.get('op_args', ())
++            named = kwargs.get('op_kwargs', {})
++            if isinstance(positional, tuple) and isinstance(named, dict) and all(isinstance(key, str) for key in named):
++                return True, self._run_task(callback, positional, named, path, node, context=True)
++            self._diagnostic('CALL_ARGUMENTS_UNKNOWN', path, node)
++            return True, _TaskHandle()
++        if name in {'SQLExecuteQueryOperator', 'PostgresOperator'}:
++            self.task_count += 1
++            statement = kwargs.get('sql', UNKNOWN)
++            # .sql template file: only a confined literal file, never a template
++            # evaluation or an arbitrary filesystem read.
++            if isinstance(statement, str) and statement.endswith('.sql') and '\n' not in statement:
++                root = self.sources.owner(path)
++                target = (path.parent / statement).resolve()
++                try:
++                    if root is None or not target.is_relative_to(root) or target.stat().st_size > limits.MAX_FILE_BYTES:
++                        raise ValueError('SQL source outside configured root or oversized')
++                    statement = target.read_text(encoding='utf-8')
++                    for text in (statement,):
++                        self._sql(text, target, node)
++                except (OSError, UnicodeError, ValueError):
++                    self._diagnostic('SQL_SOURCE_UNAVAILABLE', path, node)
++            else:
++                for text in statement if isinstance(statement, tuple) else (statement,):
++                    self._sql(text, path, node)
++            return True, _TaskHandle()
++        if name and name.endswith('Operator'):
++            self._diagnostic('DAG_OPERATOR_UNSUPPORTED', path, node)
++            return True, _TaskHandle()
++        return False, UNKNOWN
+diff --git a/backend/core-service/src/domains/catalog/analysis/airflow/dag_metadata.py b/backend/core-service/src/domains/catalog/analysis/airflow/dag_metadata.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..7be300e9961b74cc2125fc5aae331f641047078b
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/analysis/airflow/dag_metadata.py
+@@ -0,0 +1,74 @@
++"""Airflow DAG identification and display metadata, not write inference."""
++from __future__ import annotations
++import ast
++from dataclasses import dataclass
++
++from domains.catalog.analysis.source_policy import parse_source
++
++
++@dataclass(frozen=True)
++class DagMeta:
++    dag_id: str | None = None
++    description: str | None = None
++
++
++def _path(node):
++    if isinstance(node, ast.Name):
++        return node.id
++    if isinstance(node, ast.Attribute):
++        parent = _path(node.value)
++        return f"{parent}.{node.attr}" if parent else ""
++    return ""
++
++
++def _constant(node):
++    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
++
++
++def inspect_dag(tree: ast.Module) -> tuple[bool, DagMeta]:
++    aliases = {}
++    for statement in tree.body:
++        if isinstance(statement, ast.Import):
++            for alias in statement.names:
++                aliases[alias.asname or alias.name.split('.')[0]] = alias.name if alias.asname else alias.name.split('.')[0]
++        elif isinstance(statement, ast.ImportFrom) and statement.module and not statement.level:
++            for alias in statement.names:
++                aliases[alias.asname or alias.name] = f"{statement.module}.{alias.name}"
++
++    def is_dag(node):
++        name = _path(node)
++        first, _, tail = name.partition('.')
++        qualified = aliases.get(first, first) + ('.' + tail if tail else '')
++        return qualified in {"DAG", "dag"} or (
++            qualified.startswith("airflow.") and qualified.rsplit('.', 1)[-1] in {"DAG", "dag"}
++        )
++
++    # Do not treat a DAG appearing only in a __main__ test block as a real DAG.
++    found = False
++    for statement in tree.body:
++        if isinstance(statement, ast.If) and any(
++            isinstance(node, ast.Constant) and node.value == "__main__"
++            for node in ast.walk(statement.test)
++        ):
++            continue
++        for node in ast.walk(statement):
++            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
++                is_dag(item.func if isinstance(item, ast.Call) else item) for item in node.decorator_list
++            ):
++                found = True
++            if not isinstance(node, ast.Call) or not is_dag(node.func):
++                continue
++            found = True
++            values = {item.arg: _constant(item.value) for item in node.keywords if item.arg}
++            dag_id = values.get('dag_id') or (_constant(node.args[0]) if node.args else None)
++            description = values.get('description')
++            if dag_id or description:
++                return True, DagMeta(dag_id, ' '.join(description.split()) if description else None)
++    return found, DagMeta()
++
++
++def parse_dag_meta(text: str) -> DagMeta:
++    try:
++        return inspect_dag(parse_source(text, '<dag>'))[1]
++    except SyntaxError:
++        return DagMeta()
+diff --git a/backend/core-service/src/domains/catalog/analysis/models.py b/backend/core-service/src/domains/catalog/analysis/models.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ec849a0fa9b5414f38e4412de60ad03a61ad962
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/analysis/models.py
+@@ -0,0 +1,25 @@
++"""Source-analysis facts, independent of the portal store and collectors."""
++from __future__ import annotations
++from dataclasses import dataclass, field
++
++
++@dataclass(frozen=True)
++class TableRef:
++    schema: str | None
++    name: str
++    source_path: str | None = None
++
++
++@dataclass(frozen=True)
++class StoragePathRef:
++    path: str
++    source_path: str
++
++
++@dataclass
++class LoaderAnalysis:
++    """Confirmed write identities, evidence and non-fatal diagnostics."""
++    refs: list[TableRef] = field(default_factory=list)
++    evidence: list[dict] = field(default_factory=list)
++    diagnostics: list[dict] = field(default_factory=list)
++    source_files: list[str] = field(default_factory=list)
+diff --git a/backend/core-service/src/domains/catalog/analysis/python/__init__.py b/backend/core-service/src/domains/catalog/analysis/python/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..716a0b60e2281111900e7b3e3303f3dc7b27c03e
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/analysis/python/__init__.py
+@@ -0,0 +1 @@
++"""DWH catalog implementation package."""
+diff --git a/backend/core-service/src/domains/catalog/analysis/python/storage_paths.py b/backend/core-service/src/domains/catalog/analysis/python/storage_paths.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3a177e2bf515cb9164bffed324637848d6fbbad5
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/analysis/python/storage_paths.py
+@@ -0,0 +1,75 @@
++"""Shared, conservative storage-path candidates from a confined source closure.
++
++A path literal is a discovery candidate, not evidence of a SQL write. Preserve
++its source provenance and never import or execute the source modules.
++"""
++from __future__ import annotations
++import ast
++import re
++from pathlib import Path
++
++from domains.catalog.analysis.models import StoragePathRef
++from domains.catalog.analysis.python import limits
++from domains.catalog.analysis.python.values import _Limit, _Symbol
++
++_HTTP_URL = re.compile(r"(?i)^https?://")
++_SQL_START = re.compile(r"(?i)^\s*(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|MERGE|COPY|ALTER)\b")
++_STORAGE_URI = re.compile(r"(?i)^(?:s3|gs|abfss|wasbs|file|hdfs)://")
++_WIN_PATH = re.compile(r"^[A-Za-z]:[\\/]")
++_WEB_PREFIXES = ("/content/", "/static/", "/assets/", "/img/", "/images/", "/css/", "/js/", "/media/", "/fonts/", "/public/", "/dist/", "/build/", "/favicon", "/scripts/", "/styles/", "/vendor/")
++_WEB_EXT = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".webp", ".css", ".js", ".mjs", ".woff", ".woff2", ".ttf", ".eot", ".map", ".html", ".htm"}
++_DATA_EXT = {".csv", ".parquet", ".json", ".jsonl", ".ndjson", ".xml", ".xlsx", ".xls", ".zip", ".gz", ".tsv", ".txt", ".orc", ".avro", ".pkl", ".feather"}
++_POSIX_ROOTS = ("/data/", "/mnt/", "/opt/", "/var/", "/tmp/", "/home/", "/app/", "/srv/", "/warehouse/", "/datalake/")
++_DATA_HINTS = ("landing", "airflow_files", "warehouse", "datalake", "/raw/", "/staging/", "/bronze/", "/silver/", "/extract", "/inbox", "/outbox")
++
++
++def _looks_like_storage_path(text: str) -> bool:
++    value = text.strip()
++    if not 4 <= len(value) <= 512 or _HTTP_URL.match(value) or _SQL_START.match(value):
++        return False
++    if "\n" in value or "?" in value or "#" in value:
++        return False
++    lowered = value.lower().replace("\\", "/")
++    if any(lowered.startswith(prefix.rstrip("/")) for prefix in _WEB_PREFIXES):
++        return False
++    ext = Path(value).suffix.lower()
++    if _STORAGE_URI.match(value):
++        return True
++    if _WIN_PATH.match(value) or value.startswith("\\\\"):
++        return any(hint in lowered for hint in _DATA_HINTS) or ext in _DATA_EXT
++    if not value.startswith("/") or ext in _WEB_EXT:
++        return False
++    return (any(lowered.startswith(root) for root in _POSIX_ROOTS)
++            or any(hint in lowered for hint in _DATA_HINTS)
++            or ext in _DATA_EXT and value.count("/") >= 2)
++
++
++def storage_paths(analyzer, entry: Path) -> list[StoragePathRef]:
++    """Use the same module graph and bounds as the symbolic interpreter."""
++    queue = list(dict.fromkeys([entry.resolve(), *analyzer.modules]))
++    seen = set()
++    found = {}
++    while queue and len(seen) < limits.MAX_MODULES:
++        path = queue.pop(0)
++        if path in seen:
++            continue
++        seen.add(path)
++        try:
++            module = analyzer._module(path)
++        except (_Limit, RecursionError):
++            analyzer._diagnostic('ANALYSIS_LIMIT', entry)
++            break
++        if module is None:
++            continue
++        queue.extend(sorted(module.dependencies - seen))
++        queue.extend(v.path for v in module.imports.values()
++                     if isinstance(v, _Symbol) and v.path not in seen)
++        for statement in analyzer._module_statements(module.tree.body):
++            for node in ast.walk(statement):
++                if isinstance(node, ast.Constant) and isinstance(node.value, str) and _looks_like_storage_path(node.value):
++                    value = node.value.strip()
++                    found.setdefault(value.lower(), StoragePathRef(value, str(path)))
++    if any(path not in seen for path in queue):
++        analyzer._diagnostic('ANALYSIS_LIMIT', entry)
++    analyzer.finish()
++    return list(found.values())
+diff --git a/backend/core-service/src/domains/catalog/analysis/source_policy.py b/backend/core-service/src/domains/catalog/analysis/source_policy.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..96df1c3f9ebecf67bb4ae0bdb33092fe73ea7db8
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/analysis/source_policy.py
+@@ -0,0 +1,13 @@
++"""Shared confined Python source-reading policy."""
++from __future__ import annotations
++import ast
++import warnings
++
++MAX_FILE_BYTES = 1_000_000
++SKIP_DIRS = frozenset({".git", ".venv", "venv", "__pycache__", "node_modules", ".mypy_cache"})
++
++
++def parse_source(text: str, filename: str) -> ast.Module:
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore", SyntaxWarning)
++        return ast.parse(text, filename=filename)
+diff --git a/backend/core-service/src/domains/catalog/analysis/sql/__init__.py b/backend/core-service/src/domains/catalog/analysis/sql/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..716a0b60e2281111900e7b3e3303f3dc7b27c03e
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/analysis/sql/__init__.py
+@@ -0,0 +1 @@
++"""DWH catalog implementation package."""
+diff --git a/backend/core-service/src/domains/catalog/collection/__init__.py b/backend/core-service/src/domains/catalog/collection/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..716a0b60e2281111900e7b3e3303f3dc7b27c03e
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/collection/__init__.py
+@@ -0,0 +1 @@
++"""DWH catalog implementation package."""
+diff --git a/backend/core-service/src/domains/catalog/collection/collectors/__init__.py b/backend/core-service/src/domains/catalog/collection/collectors/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..716a0b60e2281111900e7b3e3303f3dc7b27c03e
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/collection/collectors/__init__.py
+@@ -0,0 +1 @@
++"""DWH catalog implementation package."""
+diff --git a/backend/core-service/src/domains/catalog/collection/evidence.py b/backend/core-service/src/domains/catalog/collection/evidence.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..dd7525bd9c1ef7d357484b3b76accfa4fae551d3
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/collection/evidence.py
+@@ -0,0 +1,31 @@
++"""Canonical persistence for collection evidence and diagnostics."""
++from __future__ import annotations
++import datetime
++import logging
++
++from domains.catalog.models import DiscoveryDiagnostic, Relationship, RelationshipType
++from domains.catalog.repositories.ports import PortalStore
++
++logger = logging.getLogger(__name__)
++
++
++def record_diagnostic(store: PortalStore, asset_id, now: datetime.datetime, payload: dict) -> None:
++    store.add_diagnostic(DiscoveryDiagnostic(
++        asset_id=asset_id, detected_at=now, severity="warning",
++        code=str(payload.get("code") or "DIAGNOSTIC"),
++        message=str(payload.get("message") or payload.get("code") or "diagnostic"),
++        details=payload,
++    ))
++
++
++def record_relationship(store: PortalStore, provider: str, from_id, to_id,
++                        rel_type: RelationshipType) -> None:
++    store.upsert_relationship(Relationship(from_asset_id=from_id, to_asset_id=to_id,
++        relationship_type=rel_type, source_provider=provider))
++
++
++def log_analysis(name: str, module: str, *, refs, matched, diagnostics, elapsed_ms: float) -> None:
++    codes = ", ".join(f"{d.get('code')}@{d.get('file', '?')}:{d.get('line', '?')}" for d in diagnostics[:12])
++    logger.info("%s: module=%s targets=%d matched=%d diagnostics=%d elapsed_ms=%d%s", name, module,
++                len(refs), len(matched), len(diagnostics), elapsed_ms,
++                f" [{codes}]" if codes else "")
+diff --git a/backend/core-service/src/domains/catalog/collection/progress.py b/backend/core-service/src/domains/catalog/collection/progress.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..13e6196758ee5059f8cbba592488ec0f6273ccce
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/collection/progress.py
+@@ -0,0 +1,19 @@
++"""Consistent stage progress logging (stdout remains available for CLI JSON)."""
++from __future__ import annotations
++import logging
++import time
++
++logger = logging.getLogger(__name__)
++
++
++def run_logged(name, execute, collect):
++    started = time.monotonic()
++    logger.info("collect: stage=%s started", name)
++    try:
++        run = execute(collect)
++    except Exception:
++        logger.exception("collect: stage=%s failed", name)
++        raise
++    logger.info("collect: stage=%s status=%s elapsed_ms=%d", name, run.status,
++                (time.monotonic() - started) * 1000)
++    return run
+diff --git a/backend/core-service/src/domains/catalog/collection/protocol.py b/backend/core-service/src/domains/catalog/collection/protocol.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..91c6fc3cfde5783340a2e6254342ec049ee5efff
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/collection/protocol.py
+@@ -0,0 +1,15 @@
++"""Single contract for all catalog collection stages."""
++from __future__ import annotations
++
++import datetime
++from typing import Protocol
++
++from domains.catalog.models import CollectionRun
++
++
++class Collector(Protocol):
++    name: str
++
++    def collect(self, now: datetime.datetime | None = None) -> CollectionRun:
++        """Materialize a collection stage and record its outcome."""
++        ...
+diff --git a/backend/core-service/src/domains/catalog/collection/registry.py b/backend/core-service/src/domains/catalog/collection/registry.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc125568a36685e3eb4660da4037a624f8d7c352
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/collection/registry.py
+@@ -0,0 +1,84 @@
++"""Configuration and loading of collection stages; no source-code analysis here."""
++from __future__ import annotations
++
++import datetime
++import importlib
++from typing import Any
++
++from domains.catalog.collection.protocol import Collector
++from domains.catalog.collection.runs import record_run
++from domains.catalog.models import CollectorStatus
++from domains.catalog.repositories.ports import PortalStore
++from settings.portal import DwhCollectorSettings
++
++BUILTIN_COLLECTORS = {
++    "postgres_sql": "domains.catalog.collection.collectors.postgres_lineage:PostgresLineageCollector",
++    "extraction_registry": "domains.catalog.collection.collectors.extraction_registry:ExtractionRegistryCollector",
++    "python_modules": "domains.catalog.collection.collectors.python_modules:PythonModulesCollector",
++    "airflow_dags": "domains.catalog.collection.collectors.airflow_dags:AirflowDagsCollector",
++}
++# Preserve existing deployment configuration, not old implementations or imports.
++_CONFIG_ALIASES = {
++    "domains.catalog.lineage_adapters.postgres_sql:PostgresSqlLineageAdapter": "postgres_sql",
++    "domains.catalog.lineage_adapters.extraction_registry:ExtractionRegistryLineageAdapter": "extraction_registry",
++    "domains.catalog.lineage_adapters.python_modules:PythonModulesLineageAdapter": "python_modules",
++    "domains.catalog.lineage_adapters.airflow_dags:AirflowDagsLineageAdapter": "airflow_dags",
++}
++
++
++def default_collector_specs(settings: DwhCollectorSettings) -> list[str]:
++    return list(BUILTIN_COLLECTORS)
++
++
++def parse_collector_specs(settings: DwhCollectorSettings) -> list[str]:
++    raw = (settings.lineage_adapters or "").strip()
++    return [part.strip() for part in raw.split(",") if part.strip()] if raw else default_collector_specs(settings)
++
++
++def resolve_collector_class(spec: str) -> type:
++    spec = _CONFIG_ALIASES.get(spec, spec)
++    target = BUILTIN_COLLECTORS.get(spec, spec)
++    if ":" not in target:
++        raise ValueError(f"Unknown lineage collector {spec!r}; use a built-in name or module:Class")
++    module_name, class_name = target.split(":", 1)
++    return getattr(importlib.import_module(module_name), class_name)
++
++
++def _collector_name(spec: str) -> str:
++    spec = _CONFIG_ALIASES.get(spec, spec)
++    return spec if spec in BUILTIN_COLLECTORS else spec.rsplit(":", 1)[-1]
++
++
++class FailedLoadCollector:
++    def __init__(self, name: str, store: PortalStore, error: Exception):
++        self.name = name
++        self._store = store
++        self._error = error
++
++    def collect(self, now: datetime.datetime | None = None):
++        return record_run(self._store, name=self.name,
++                          started=now or datetime.datetime.now(datetime.timezone.utc),
++                          status=CollectorStatus.FAILED, message=str(self._error),
++                          details={"error": str(self._error), "code": "ADAPTER_LOAD_FAILED"})
++
++
++def load_lineage_collectors(store: PortalStore, settings: DwhCollectorSettings | None = None,
++                            *, lineage_provider: Any | None = None,
++                            metadata_provider: Any | None = None) -> list[Collector]:
++    settings = settings or DwhCollectorSettings()
++    collectors: list[Collector] = []
++    kwargs = {"lineage_provider": lineage_provider, "metadata_provider": metadata_provider}
++    for spec in parse_collector_specs(settings):
++        name = _collector_name(spec)
++        try:
++            cls = resolve_collector_class(spec)
++            if _CONFIG_ALIASES.get(spec, spec) in {"extraction_registry", BUILTIN_COLLECTORS["extraction_registry"]}:
++                instance = cls(store, settings=settings, **kwargs)
++            else:
++                instance = cls(store, settings, **kwargs)
++            if not isinstance(instance.name, str) or not callable(instance.collect):
++                raise TypeError("Collector must provide name and collect()")
++            collectors.append(instance)
++        except Exception as exc:
++            collectors.append(FailedLoadCollector(name, store, exc))
++    return collectors
+diff --git a/backend/core-service/src/domains/catalog/collection/runner.py b/backend/core-service/src/domains/catalog/collection/runner.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c21a2a569c0dce531b795015c65be03dae9f964b
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/collection/runner.py
+@@ -0,0 +1,52 @@
++from __future__ import annotations
++
++from collections.abc import Callable
++
++from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
++from domains.catalog.collection.collectors.changes import ChangeCollector
++from domains.catalog.collection.collectors.storage import StorageCollector
++from domains.catalog.collection.protocol import Collector
++from domains.catalog.collection.registry import load_lineage_collectors
++from domains.catalog.collection.progress import run_logged
++from domains.catalog.models import CollectionRun
++from domains.catalog.providers.protocols import LineageProvider, MetadataProvider
++from domains.catalog.providers.postgres import DirectPostgresMetadataProvider
++from domains.catalog.repositories.collection_transactions import CollectionStage
++from domains.catalog.repositories.ports import PortalStore
++from settings.portal import DwhCollectorSettings
++
++
++def run_daily_collection(
++    store: PortalStore,
++    *,
++    metadata_provider: MetadataProvider | None = None,
++    lineage_provider: LineageProvider | None = None,
++    lineage_adapters: list[Collector] | None = None,
++    settings: DwhCollectorSettings | None = None,
++    schemas: tuple[str, ...] | None = None,
++    run_stage: Callable[[CollectionStage], CollectionRun] | None = None,
++) -> dict[str, CollectionRun]:
++    """One stage contract and execution path, preserving the configured collection order.
++
++    The schema allow-list is the full active scope of this run. A schema omitted
++    from a later collection is soft-deleted, as in previous releases.
++    """
++    settings = settings or DwhCollectorSettings()
++    metadata_provider = metadata_provider or DirectPostgresMetadataProvider(settings, schemas=schemas)
++    execute = run_stage or _run_stage
++    collectors = lineage_adapters if lineage_adapters is not None else load_lineage_collectors(
++        store, settings, lineage_provider=lineage_provider, metadata_provider=metadata_provider,
++    )
++    stages = [CatalogCollector(store, metadata_provider, settings), StorageCollector(store),
++              *collectors, ChangeCollector(store)]
++    runs = {}
++    names = [stage.name for stage in stages]
++    if len(names) != len(set(names)):
++        raise ValueError(f"Duplicate collection stage names: {names}")
++    for stage in stages:
++        runs[stage.name] = run_logged(stage.name, execute, stage.collect)
++    return runs
++
++
++def _run_stage(collect: CollectionStage) -> CollectionRun:
++    return collect()
+diff --git a/backend/core-service/src/domains/catalog/collection/runs.py b/backend/core-service/src/domains/catalog/collection/runs.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..4976a4af09ce810595b6e475c1f27c5f058820b5
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/collection/runs.py
+@@ -0,0 +1,21 @@
++from __future__ import annotations
++
++import datetime
++
++from domains.catalog.models import CollectionRun, CollectorStatus
++from domains.catalog.repositories.ports import PortalStore
++
++
++def record_run(store: PortalStore, *, name: str, started: datetime.datetime,
++               status: CollectorStatus, message: str, details: dict | None = None) -> CollectionRun:
++    return store.add_collection_run(CollectionRun(
++        collector_name=name, started_at=started,
++        finished_at=datetime.datetime.now(datetime.timezone.utc), status=status,
++        message=message, details=details or {},
++    ))
++
++
++def skipped_run(store: PortalStore, *, name: str, started: datetime.datetime,
++                reason: str, message: str) -> CollectionRun:
++    return record_run(store, name=name, started=started, status=CollectorStatus.SUCCESS,
++                      message=message, details={"skipped": True, "reason": reason})
+diff --git a/backend/core-service/src/domains/catalog/demo/__init__.py b/backend/core-service/src/domains/catalog/demo/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..716a0b60e2281111900e7b3e3303f3dc7b27c03e
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/demo/__init__.py
+@@ -0,0 +1 @@
++"""DWH catalog implementation package."""
+diff --git a/backend/core-service/src/domains/catalog/providers/loader_metadata.py b/backend/core-service/src/domains/catalog/providers/loader_metadata.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f884cdb806169faa14e9788e78b1df66ff6bf26d
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/providers/loader_metadata.py
+@@ -0,0 +1,29 @@
++"""Parse declarative loader metadata without importing or executing loaders."""
++from __future__ import annotations
++from typing import Any
++from domains.catalog.providers.protocols import STORAGE_TARGET_TYPES, LoaderMetadata, LoaderTarget
++
++
++def parse_loader_metadata(payload: dict[str, Any], *, default_name: str) -> LoaderMetadata:
++    writes = [target for item in payload.get("writes_to") or [] if (target := _parse_target(item)) is not None]
++    reads = [target for item in payload.get("reads_from") or [] if (target := _parse_target(item)) is not None]
++    return LoaderMetadata(schema_version=str(payload.get("schema_version") or "1.0"),
++                          name=str(payload.get("name") or default_name), description=payload.get("description"),
++                          writes_to=writes, reads_from=reads, metadata_status="OK")
++
++
++def _parse_target(item: Any, *, allow_derived_from: bool = True) -> LoaderTarget | None:
++    if not isinstance(item, dict):
++        return None
++    target_type = str(item.get("type") or "table").lower()
++    if target_type in STORAGE_TARGET_TYPES:
++        path = item.get("path") or item.get("name")
++        return LoaderTarget(type=target_type, path=str(path)) if path else None
++    if not item.get("database") or not item.get("schema") or not item.get("name"):
++        return None
++    derived_from = None
++    raw_derived = item.get("derived_from") if allow_derived_from else None
++    if isinstance(raw_derived, dict):
++        derived_from = _parse_target(raw_derived, allow_derived_from=False)
++    return LoaderTarget(type=target_type, database=str(item["database"]), schema=str(item["schema"]),
++                        name=str(item["name"]), derived_from=derived_from)
+diff --git a/backend/core-service/src/domains/catalog/providers/protocols.py b/backend/core-service/src/domains/catalog/providers/protocols.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee2f46acea60b6157904e6051a5dba2bda6c6136
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/providers/protocols.py
+@@ -0,0 +1,88 @@
++"""Contracts for reading catalog inventory, dependencies and loader metadata."""
++from __future__ import annotations
++
++from dataclasses import dataclass, field
++from typing import Any, Protocol
++
++from domains.catalog.models import AssetType
++
++STORAGE_TARGET_TYPES = frozenset({"storage", "storage_location", "s3", "file", "object_store"})
++VIEW_TARGET_TYPES = frozenset({"view"})
++WRITE_RELATION_TYPES = frozenset({"table", "materialized_view"})
++
++
++@dataclass(frozen=True)
++class RelationDependency:
++    database: str
++    dependent_schema: str
++    dependent_name: str
++    source_schema: str
++    source_name: str
++
++
++@dataclass(frozen=True)
++class CatalogObject:
++    asset_type: AssetType
++    database: str
++    schema: str | None
++    name: str
++    description: str | None = None
++    native_id: str | None = None
++    columns: list[dict[str, Any]] = field(default_factory=list)
++    constraints: list[dict[str, Any]] = field(default_factory=list)
++    table_bytes: int | None = None
++    index_bytes: int | None = None
++    total_bytes: int | None = None
++    row_estimate: int | None = None
++    attributes: dict[str, Any] = field(default_factory=dict)
++
++
++class MetadataProvider(Protocol):
++    def list_assets(self) -> list[CatalogObject]: ...
++    def get_asset(self, qualified_name: str) -> CatalogObject | None: ...
++
++
++@dataclass(frozen=True)
++class LoaderTarget:
++    type: str
++    database: str | None = None
++    schema: str | None = None
++    name: str | None = None
++    path: str | None = None
++    derived_from: "LoaderTarget | None" = None
++
++
++@dataclass(frozen=True)
++class LoaderMetadata:
++    schema_version: str
++    name: str
++    description: str | None = None
++    writes_to: list[LoaderTarget] = field(default_factory=list)
++    reads_from: list[LoaderTarget] = field(default_factory=list)
++    metadata_status: str = "OK"
++    diagnostic: dict[str, Any] | None = None
++
++
++@dataclass(frozen=True)
++class ExtractionSourceRecord:
++    id: str
++    name: str | None
++    descr: str | None
++    access_level: int | None
++    is_active: bool | None
++    extract_source_type_id: int | None
++    extract_options: dict[str, Any]
++    storage_options: dict[str, Any]
++    load_options: dict[str, Any]
++    load_schedule_id: str | None
++    data_source_id: str | None
++    data_source_name: str | None
++    tags: str | None
++    parent_id: str | None
++    comment: str | None
++    data_source_kind: str | None = None
++
++
++class LineageProvider(Protocol):
++    def list_extraction_sources(self) -> list[ExtractionSourceRecord]: ...
++    def resolve_process_metadata(self, handler: dict[str, Any]) -> LoaderMetadata: ...
+diff --git a/backend/core-service/src/domains/catalog/resolution/__init__.py b/backend/core-service/src/domains/catalog/resolution/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..716a0b60e2281111900e7b3e3303f3dc7b27c03e
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/resolution/__init__.py
+@@ -0,0 +1 @@
++"""DWH catalog implementation package."""
+diff --git a/backend/core-service/src/domains/catalog/resolution/storage_targets.py b/backend/core-service/src/domains/catalog/resolution/storage_targets.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..757929837135a15592d85f64b080ce344eb0bc07
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/resolution/storage_targets.py
+@@ -0,0 +1,28 @@
++"""Shared storage identity and upsert policy; caller supplies provider provenance."""
++from __future__ import annotations
++from datetime import datetime
++from typing import Any
++from domains.catalog.identity import storage_location_identity
++from domains.catalog.models import Asset, AssetType
++from domains.catalog.repositories.ports import PortalStore
++
++
++def upsert_storage(store: PortalStore, provider: str, path: str, now: datetime,
++                   attributes: dict[str, Any], *, reuse_canonical: bool = False) -> Asset:
++    qualified_name, identity_key = storage_location_identity(path)
++    asset = store.find_by_identity(provider, identity_key)
++    if asset is None and reuse_canonical:
++        asset = store.find_by_qualified_name(qualified_name)
++    attrs = dict(attributes)
++    if asset is not None:
++        if 'source_files' in attrs:
++            old = asset.attributes.get('source_files') or []
++            attrs['source_files'] = sorted(set(old if isinstance(old, list) else []) | set(attrs['source_files']))
++        asset.last_seen_at = now
++        asset.deleted_at = None
++        asset.attributes = {**asset.attributes, **attrs}
++    else:
++        asset = Asset(asset_type=AssetType.STORAGE_LOCATION, qualified_name=qualified_name,
++                      name=path, source_provider=provider, identity_key=identity_key,
++                      first_seen_at=now, last_seen_at=now, attributes=attrs)
++    return store.upsert_asset(asset)
+diff --git a/backend/core-service/src/domains/catalog/resolution/table_targets.py b/backend/core-service/src/domains/catalog/resolution/table_targets.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5e869005b2d0cb1b2c84e76bd55ca2428766bfbe
+--- /dev/null
++++ b/backend/core-service/src/domains/catalog/resolution/table_targets.py
+@@ -0,0 +1,135 @@
++"""Canonical resolution of code-proven relation names against the catalog."""
++from __future__ import annotations
++
++from collections import defaultdict
++from dataclasses import dataclass
++from datetime import datetime
++from typing import Iterable
++
++from domains.catalog.analysis.models import TableRef
++from domains.catalog.identity import relation_identity, unresolved_target_identity
++from domains.catalog.models import Asset, AssetQuery, AssetStatus, AssetType
++from domains.catalog.repositories.ports import PortalStore
++
++
++def active_assets(store: PortalStore, *, kinds: set[AssetType] | None = None):
++    page = 1
++    while True:
++        items, total = store.list_assets(AssetQuery(status=AssetStatus.ACTIVE, page=page, page_size=1000))
++        yield from (item for item in items if kinds is None or item.asset_type in kinds)
++        if not items or page * 1000 >= total:
++            return
++        page += 1
++
++
++def catalog_write_targets(store: PortalStore, kinds: set[AssetType]) -> list[Asset]:
++    return [item for item in active_assets(store, kinds=kinds) if not item.attributes.get('unresolved')]
++
++
++def find_relation(store: PortalStore, connection: str, database: str, schema: str, name: str) -> Asset | None:
++    _, identity = relation_identity(connection, database, schema, name)
++    asset = store.find_by_identity('postgres', identity)
++    if asset is None or asset.deleted_at is not None or asset.attributes.get('unresolved'):
++        return None
++    return asset
++
++
++def unresolved_table(store: PortalStore, provider: str, database: str, schema: str, name: str,
++                     now: datetime, *, include_type: bool = False) -> Asset:
++    qualified_name, identity_key = unresolved_target_identity(database, schema, name)
++    target_ref = {'database': database, 'schema': schema, 'name': name}
++    if include_type:
++        target_ref['type'] = 'table'
++    attrs = {'unresolved': True, 'target_ref': target_ref, 'database': database,
++             'schema': schema, 'display_name': f'{schema}.{name}'}
++    asset = store.find_by_identity(provider, identity_key)
++    if asset is not None:
++        asset.last_seen_at = now
++        asset.deleted_at = None
++        asset.attributes = {**asset.attributes, **attrs}
++    else:
++        asset = Asset(asset_type=AssetType.TABLE, qualified_name=qualified_name, name=name,
++                      source_provider=provider, identity_key=identity_key, first_seen_at=now,
++                      last_seen_at=now, attributes=attrs)
++    return store.upsert_asset(asset)
++
++
++class TableTargetIndex:
++    """One index per collection stage. A qualified reference never falls back to name-only."""
++
++    def __init__(self, assets: Iterable[Asset]):
++        self.by_name = defaultdict(list)
++        self.by_schema = defaultdict(list)
++        self.by_database = defaultdict(list)
++        for asset in assets:
++            if asset.deleted_at is not None or asset.attributes.get('unresolved'):
++                continue
++            name = asset.name.lower()
++            schema = str(asset.attributes.get('schema') or '').lower()
++            database = str(asset.attributes.get('database') or '').lower()
++            self.by_name[name].append(asset)
++            self.by_schema[(schema, name)].append(asset)
++            self.by_database[(database, schema, name)].append(asset)
++
++    @staticmethod
++    def parts(ref: TableRef) -> tuple[str | None, str | None, str]:
++        if ref.schema is not None:
++            return None, ref.schema, ref.name
++        parts = ref.name.split('.')
++        if len(parts) == 2:
++            return None, parts[0], parts[1]
++        if len(parts) == 3:
++            return parts[0], parts[1], parts[2]
++        return None, None, ref.name
++
++    def match(self, ref: TableRef) -> Asset | None:
++        database, schema, name = self.parts(ref)
++        if not name or (schema is not None and not schema):
++            return None
++        if database:
++            hits = self.by_database[(database.lower(), schema.lower(), name.lower())]
++        elif schema:
++            hits = self.by_schema[(schema.lower(), name.lower())]
++        else:
++            hits = self.by_name[name.lower()]
++        return hits[0] if len(hits) == 1 else None
++
++    def resolve(self, ref: TableRef, *, store: PortalStore, provider: str, database: str,
++                mode: str, now: datetime) -> Asset | None:
++        asset = self.match(ref)
++        if asset is not None:
++            return asset
++        if mode != 'code':
++            return None
++        db, schema, name = self.parts(ref)
++        if not name or '.' in name and ref.schema is None:
++            return None
++        return unresolved_table(store, provider, db or database, schema or '_', name, now)
++
++
++@dataclass
++class TargetResolution:
++    matched: list[Asset]
++    unmatched: list[TableRef]
++
++
++def resolve_targets(index: TableTargetIndex, refs: Iterable[TableRef], *, store: PortalStore,
++                    provider: str, database: str, mode: str, now: datetime,
++                    attach=None) -> TargetResolution:
++    """Resolve every proven reference once; deduplicate only canonical asset IDs.
++
++    A qualified miss must never be silently replaced by a same-named object.
++    Multiple distinct references can legitimately resolve to one asset.
++    """
++    matched = {}
++    unmatched = []
++    for ref in refs:
++        asset = index.resolve(ref, store=store, provider=provider, database=database,
++                              mode=mode, now=now)
++        if asset is None:
++            unmatched.append(ref)
++            continue
++        if attach is not None:
++            asset = attach(asset, ref)
++        matched[asset.id] = asset
++    return TargetResolution(list(matched.values()), unmatched)
+diff --git a/backend/core-service/tests/unit/test_catalog/test_airflow_shared_analysis.py b/backend/core-service/tests/unit/test_catalog/test_airflow_shared_analysis.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d78cd2998b6f5baf64c62735b25cf034c3073671
+--- /dev/null
++++ b/backend/core-service/tests/unit/test_catalog/test_airflow_shared_analysis.py
+@@ -0,0 +1,77 @@
++"""Airflow task discovery must use the same bounded interpreter as loaders."""
++from textwrap import dedent
++
++from domains.catalog.analysis.airflow.analyzer import AirflowAnalyzer
++
++
++def analyze(tmp_path, source, **modules):
++    entry = tmp_path / 'dag.py'
++    entry.write_text(dedent(source), encoding='utf-8')
++    for name, content in modules.items():
++        (tmp_path / f'{name}.py').write_text(dedent(content), encoding='utf-8')
++    return AirflowAnalyzer(tmp_path).analyze_dag(entry)
++
++
++def targets(result):
++    return {(ref.schema, ref.name) for ref in result.refs}
++
++
++def test_operator_reaches_imported_inherited_writer(tmp_path):
++    result = analyze(tmp_path, '''
++        from airflow import DAG
++        from airflow.operators.python import PythonOperator
++        from loader import Loader
++        dag = DAG(dag_id='test')
++        def task():
++            Loader().save()
++        PythonOperator(task_id='load', python_callable=task, dag=dag)
++    ''', loader='''
++        class Base:
++            def save(self):
++                df.to_sql(self.TABLE, schema=self.SCHEMA)
++        class Loader(Base):
++            TABLE = 'orders'
++            SCHEMA = 'raw'
++        class Unused(Base):
++            TABLE = 'wrong'
++            SCHEMA = 'raw'
++    ''')
++    assert targets(result) == {('raw', 'orders')}
++
++
++def test_taskflow_nested_task_and_finite_mapping(tmp_path):
++    result = analyze(tmp_path, '''
++        from airflow.decorators import dag, task
++        @dag(dag_id='demo')
++        def pipeline():
++            @task
++            def save(table):
++                df.to_sql(table, schema='raw')
++            save.expand(table=['orders', 'prices'])
++        pipeline()
++    ''')
++    assert targets(result) == {('raw', 'orders'), ('raw', 'prices')}
++
++
++def test_unused_function_and_sql_literal_are_not_writes(tmp_path):
++    result = analyze(tmp_path, '''
++        from airflow import DAG
++        from airflow.operators.python import PythonOperator
++        dag = DAG(dag_id='demo')
++        def unused():
++            conn.execute('INSERT INTO raw.wrong VALUES (1)')
++        def task():
++            sql = 'INSERT INTO raw.also_wrong VALUES (1)'
++        PythonOperator(task_id='load', python_callable=task, dag=dag)
++    ''')
++    assert not result.refs
++
++
++def test_sql_operator_is_real_write_entry(tmp_path):
++    result = analyze(tmp_path, '''
++        from airflow import DAG
++        from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
++        dag = DAG(dag_id='demo')
++        SQLExecuteQueryOperator(task_id='load', sql='INSERT INTO raw.orders VALUES (1)', dag=dag)
++    ''')
++    assert targets(result) == {('raw', 'orders')}
+diff --git a/backend/core-service/tests/unit/test_catalog/test_shared_target_resolution.py b/backend/core-service/tests/unit/test_catalog/test_shared_target_resolution.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e17f3c281571263367b26e0b1ec718fd5528ef77
+--- /dev/null
++++ b/backend/core-service/tests/unit/test_catalog/test_shared_target_resolution.py
+@@ -0,0 +1,41 @@
++from types import SimpleNamespace
++
++from domains.catalog.analysis.models import TableRef
++from domains.catalog.resolution.table_targets import TableTargetIndex, catalog_write_targets
++from domains.catalog.models import AssetType
++
++
++def asset(schema, name='orders', database='dwh', unresolved=False, deleted=False):
++    return SimpleNamespace(name=name, deleted_at=object() if deleted else None,
++                           asset_type=AssetType.TABLE,
++                           attributes={'schema': schema, 'database': database, 'unresolved': unresolved})
++
++
++def test_explicit_schema_is_never_replaced_with_unique_other_schema():
++    other = asset('mart')
++    index = TableTargetIndex([other])
++    assert index.match(TableRef('raw', 'orders')) is None
++    assert index.match(TableRef(None, 'orders')) is other
++
++
++def test_unqualified_ambiguous_and_explicit_qualified():
++    raw, mart = asset('raw'), asset('mart')
++    index = TableTargetIndex([raw, mart])
++    assert index.match(TableRef(None, 'orders')) is None
++    assert index.match(TableRef('raw', 'orders')) is raw
++    assert index.match(TableRef(None, 'dwh.mart.orders')) is mart
++
++
++def test_unresolved_and_deleted_are_not_candidates():
++    real = asset('raw')
++    index = TableTargetIndex([real, asset('raw', unresolved=True), asset('raw', deleted=True)])
++    assert index.match(TableRef('raw', 'orders')) is real
++
++
++def test_catalog_targets_paginate_beyond_first_page():
++    assets = [asset('raw', str(i)) for i in range(2001)]
++    class Store:
++        def list_assets(self, query):
++            offset = (query.page - 1) * query.page_size
++            return assets[offset:offset+query.page_size], len(assets)
++    assert catalog_write_targets(Store(), {AssetType.TABLE}) == assets
+diff --git a/backend/core-service/src/domains/catalog/collectors/catalog.py b/backend/core-service/src/domains/catalog/collection/collectors/postgres_catalog.py
+rename from backend/core-service/src/domains/catalog/collectors/catalog.py
+rename to backend/core-service/src/domains/catalog/collection/collectors/postgres_catalog.py
+--- a/backend/core-service/src/domains/catalog/collectors/catalog.py
++++ b/backend/core-service/src/domains/catalog/collection/collectors/postgres_catalog.py
+@@ -20,5 +20,5 @@
+     RelationshipType,
+ )
+-from domains.catalog.providers.metadata import CatalogObject, MetadataProvider
++from domains.catalog.providers.protocols import CatalogObject, MetadataProvider
+ from domains.catalog.repositories.ports import PortalStore
+ from settings.portal import DwhCollectorSettings
+@@ -31,4 +31,6 @@
+     """Persist PostgreSQL catalog inventory as canonical assets."""
+ 
++    name = "catalog"
++
+     def __init__(
+         self,
+@@ -41,5 +43,5 @@
+         self._settings = settings or DwhCollectorSettings()
+ 
+-    def run(self, now: datetime.datetime | None = None) -> CollectionRun:
++    def collect(self, now: datetime.datetime | None = None) -> CollectionRun:
+         started = now or datetime.datetime.now(datetime.timezone.utc)
+         seen: set[uuid.UUID] = set()
+diff --git a/backend/core-service/src/domains/catalog/collectors/changes.py b/backend/core-service/src/domains/catalog/collection/collectors/changes.py
+rename from backend/core-service/src/domains/catalog/collectors/changes.py
+rename to backend/core-service/src/domains/catalog/collection/collectors/changes.py
+--- a/backend/core-service/src/domains/catalog/collectors/changes.py
++++ b/backend/core-service/src/domains/catalog/collection/collectors/changes.py
+@@ -23,9 +23,11 @@
+     """Compare the two newest catalog snapshots and emit structural change events."""
+ 
++    name = "changes"
++
+     def __init__(self, store: PortalStore, page_size: int = _PAGE_SIZE):
+         self._store = store
+         self._page_size = page_size
+ 
+-    def run(self, now: datetime.datetime | None = None) -> CollectionRun:
++    def collect(self, now: datetime.datetime | None = None) -> CollectionRun:
+         """Emit change events for every tracked asset, one page of assets at a time."""
+         started = now or datetime.datetime.now(datetime.timezone.utc)
+diff --git a/backend/core-service/src/domains/catalog/collectors/storage.py b/backend/core-service/src/domains/catalog/collection/collectors/storage.py
+rename from backend/core-service/src/domains/catalog/collectors/storage.py
+rename to backend/core-service/src/domains/catalog/collection/collectors/storage.py
+--- a/backend/core-service/src/domains/catalog/collectors/storage.py
++++ b/backend/core-service/src/domains/catalog/collection/collectors/storage.py
+@@ -16,8 +16,10 @@
+     """
+ 
++    name = "storage"
++
+     def __init__(self, store: PortalStore):
+         self._store = store
+ 
+-    def run(self, now: datetime.datetime | None = None) -> CollectionRun:
++    def collect(self, now: datetime.datetime | None = None) -> CollectionRun:
+         """Mark the storage collect complete using the catalog size snapshot."""
+         started = now or datetime.datetime.now(datetime.timezone.utc)
+diff --git a/backend/core-service/src/application/catalog/collect_snapshots.py b/backend/core-service/src/domains/catalog/collection/transactions.py
+rename from backend/core-service/src/application/catalog/collect_snapshots.py
+rename to backend/core-service/src/domains/catalog/collection/transactions.py
+--- a/backend/core-service/src/application/catalog/collect_snapshots.py
++++ b/backend/core-service/src/domains/catalog/collection/transactions.py
+@@ -1,3 +1,3 @@
+-from domains.catalog.collectors.runner import run_daily_collection
++from domains.catalog.collection.runner import run_daily_collection
+ from domains.catalog.models import CollectionRun, CollectorStatus
+ from domains.catalog.repositories.collection_transactions import (
+diff --git a/backend/core-service/src/domains/catalog/services/collection_service.py b/backend/core-service/src/domains/catalog/services/collection_service.py
+--- a/backend/core-service/src/domains/catalog/services/collection_service.py
++++ b/backend/core-service/src/domains/catalog/services/collection_service.py
+@@ -4,6 +4,6 @@
+ from typing import Any, Literal
+ 
+-from application.catalog.collect_snapshots import collect_snapshots
+-from domains.catalog.collectors.runner import run_daily_collection
++from domains.catalog.collection.transactions import collect_snapshots
++from domains.catalog.collection.runner import run_daily_collection
+ from domains.catalog.db_targets import log_database_targets
+ from domains.catalog.models import CollectorStatus
+diff --git a/backend/core-service/src/domains/catalog/providers/__init__.py b/backend/core-service/src/domains/catalog/providers/__init__.py
+--- a/backend/core-service/src/domains/catalog/providers/__init__.py
++++ b/backend/core-service/src/domains/catalog/providers/__init__.py
+@@ -3,6 +3,6 @@
+     ExtractionRegistryProvider,
+ )
+-from domains.catalog.providers.lineage import LineageProvider, LoaderMetadata, LoaderTarget
+-from domains.catalog.providers.metadata import CatalogObject, MetadataProvider, RelationDependency
++from domains.catalog.providers.protocols import LineageProvider, LoaderMetadata, LoaderTarget
++from domains.catalog.providers.protocols import CatalogObject, MetadataProvider, RelationDependency
+ from domains.catalog.providers.postgres import DirectPostgresMetadataProvider
+ 
+diff --git a/backend/core-service/src/domains/catalog/providers/extraction_registry.py b/backend/core-service/src/domains/catalog/providers/extraction_registry.py
+--- a/backend/core-service/src/domains/catalog/providers/extraction_registry.py
++++ b/backend/core-service/src/domains/catalog/providers/extraction_registry.py
+@@ -3,5 +3,5 @@
+ from typing import Any
+ 
+-from domains.catalog.providers.lineage import ExtractionSourceRecord, LoaderMetadata
++from domains.catalog.providers.protocols import ExtractionSourceRecord, LoaderMetadata
+ from domains.catalog.providers.rest_metadata import resolve_rest_metadata
+ from settings.portal import DwhCollectorSettings
+diff --git a/backend/core-service/src/domains/catalog/providers/postgres.py b/backend/core-service/src/domains/catalog/providers/postgres.py
+--- a/backend/core-service/src/domains/catalog/providers/postgres.py
++++ b/backend/core-service/src/domains/catalog/providers/postgres.py
+@@ -4,5 +4,5 @@
+ 
+ from domains.catalog.models import AssetType
+-from domains.catalog.providers.metadata import CatalogObject, RelationDependency
++from domains.catalog.providers.protocols import CatalogObject, RelationDependency
+ from settings.portal import DwhCollectorSettings
+ 
+diff --git a/backend/core-service/src/domains/catalog/providers/rest_metadata.py b/backend/core-service/src/domains/catalog/providers/rest_metadata.py
+--- a/backend/core-service/src/domains/catalog/providers/rest_metadata.py
++++ b/backend/core-service/src/domains/catalog/providers/rest_metadata.py
+@@ -5,6 +5,6 @@
+ import requests
+ 
+-from domains.catalog.providers.lineage import LoaderMetadata
+-from domains.catalog.providers.python_metadata import parse_loader_metadata
++from domains.catalog.providers.protocols import LoaderMetadata
++from domains.catalog.providers.loader_metadata import parse_loader_metadata
+ from settings.portal import DwhCollectorSettings
+ 
+diff --git a/backend/core-service/src/domains/catalog/runtime.py b/backend/core-service/src/domains/catalog/runtime.py
+--- a/backend/core-service/src/domains/catalog/runtime.py
++++ b/backend/core-service/src/domains/catalog/runtime.py
+@@ -6,5 +6,5 @@
+ from domains.catalog.repositories.ports import PortalStore
+ from domains.catalog.repositories.sql import SqlPortalStore
+-from domains.catalog.seed import seed_demo_catalog
++from domains.catalog.demo.seed import seed_demo_catalog
+ from domains.catalog.services.asset_service import AssetService
+ from domains.catalog.services.change_service import ChangeService
+diff --git a/backend/core-service/src/domains/catalog/seed.py b/backend/core-service/src/domains/catalog/demo/seed.py
+similarity index 100%
+rename from backend/core-service/src/domains/catalog/seed.py
+rename to backend/core-service/src/domains/catalog/demo/seed.py
+diff --git a/backend/core-service/src/domains/catalog/collect.py b/backend/core-service/src/domains/catalog/collect.py
+--- a/backend/core-service/src/domains/catalog/collect.py
++++ b/backend/core-service/src/domains/catalog/collect.py
+@@ -29,4 +29,5 @@
+ import argparse
+ import json
++import logging
+ import sys
+ from typing import Literal
+@@ -67,4 +68,5 @@
+ def main(argv: list[str] | None = None) -> int:
+     args = parse_args(argv)
++    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
+     settings = get_portal_settings()
+     store = create_portal_store(settings)
+diff --git a/backend/core-service/src/domains/catalog/__init__.py b/backend/core-service/src/domains/catalog/__init__.py
+--- a/backend/core-service/src/domains/catalog/__init__.py
++++ b/backend/core-service/src/domains/catalog/__init__.py
+@@ -1,6 +1,1 @@
+-"""Canonical DWH Portal catalog domain (read-model).
+-
+-DDD-lite package: models, services, repositories, providers, collectors,
+-lineage_adapters, runtime. Write/upload concerns belong to ``domains.admin``
+-and ``domains.documents``.
+-"""
++"""Canonical DWH catalog: collection, source analysis, resolution, persistence and query services."""
+diff --git a/backend/core-service/tests/unit/test_catalog/test_collection_transactions.py b/backend/core-service/tests/unit/test_catalog/test_collection_transactions.py
+--- a/backend/core-service/tests/unit/test_catalog/test_collection_transactions.py
++++ b/backend/core-service/tests/unit/test_catalog/test_collection_transactions.py
+@@ -6,5 +6,5 @@
+ from sqlalchemy.orm import sessionmaker
+ 
+-from application.catalog import collect_snapshots as workflow
++from domains.catalog.collection import transactions as workflow
+ from domains.catalog.models import CollectionRun, CollectorStatus
+ from domains.catalog.repositories.sql import SqlPortalStore
+diff --git a/backend/core-service/tests/unit/test_catalog/conftest.py b/backend/core-service/tests/unit/test_catalog/conftest.py
+--- a/backend/core-service/tests/unit/test_catalog/conftest.py
++++ b/backend/core-service/tests/unit/test_catalog/conftest.py
+@@ -5,5 +5,5 @@
+ from domains.catalog.repositories.memory import InMemoryPortalStore
+ from domains.catalog.runtime import reset_portal_store
+-from domains.catalog.seed import seed_demo_catalog
++from domains.catalog.demo.seed import seed_demo_catalog
+ 
+ 
+diff --git a/backend/core-service/tests/unit/test_catalog/test_log_files.py b/backend/core-service/tests/unit/test_catalog/test_log_files.py
+--- a/backend/core-service/tests/unit/test_catalog/test_log_files.py
++++ b/backend/core-service/tests/unit/test_catalog/test_log_files.py
+@@ -5,5 +5,5 @@
+ from domains.catalog.models import Asset, AssetType
+ from domains.catalog.providers.log_files import LogFilesProvider
+-from domains.catalog.seed import PROVIDER_REG
++from domains.catalog.demo.seed import PROVIDER_REG
+ from domains.catalog.services.extraction_load_service import ExtractionLoadService
+ 
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/python_sql_writes.py b/backend/core-service/src/domains/catalog/analysis/sql/write_targets.py
+similarity index 100%
+rename from backend/core-service/src/domains/catalog/lineage_adapters/python_sql_writes.py
+rename to backend/core-service/src/domains/catalog/analysis/sql/write_targets.py
+diff --git a/backend/core-service/src/domains/catalog/collectors/extraction_registry.py b/backend/core-service/src/domains/catalog/collection/collectors/extraction_registry.py
+rename from backend/core-service/src/domains/catalog/collectors/extraction_registry.py
+rename to backend/core-service/src/domains/catalog/collection/collectors/extraction_registry.py
+--- a/backend/core-service/src/domains/catalog/collectors/extraction_registry.py
++++ b/backend/core-service/src/domains/catalog/collection/collectors/extraction_registry.py
+@@ -8,10 +8,11 @@
+     extraction_source_identity,
+     process_identity,
+-    relation_identity,
+-    storage_location_identity,
+     strip_secrets,
+     unresolved_target_identity,
+ )
+-from domains.catalog.lineage_adapters.runs import skipped_run
++from domains.catalog.collection.runs import skipped_run
++from domains.catalog.collection.evidence import record_diagnostic, record_relationship
++from domains.catalog.resolution.table_targets import find_relation, unresolved_table
++from domains.catalog.resolution.storage_targets import upsert_storage
+ from domains.catalog.models import (
+     Asset,
+@@ -19,12 +20,10 @@
+     CollectionRun,
+     CollectorStatus,
+-    DiscoveryDiagnostic,
+     LineageStatus,
+     MetadataStatus,
+-    Relationship,
+     RelationshipType,
+ )
+-from domains.catalog.providers.extraction_registry import ExtractionRegistryMissing
+-from domains.catalog.providers.lineage import (
++from domains.catalog.providers.extraction_registry import ExtractionRegistryMissing, ExtractionRegistryProvider
++from domains.catalog.providers.protocols import (
+     STORAGE_TARGET_TYPES,
+     VIEW_TARGET_TYPES,
+@@ -54,15 +53,18 @@
+     """Materialize source-to-DWH lineage without failing the whole catalog."""
+ 
++    name = "extraction_registry"
++
+     def __init__(
+         self,
+         store: PortalStore,
+-        provider: LineageProvider,
++        provider: LineageProvider | None = None,
+         settings: DwhCollectorSettings | None = None,
++        *, lineage_provider: LineageProvider | None = None, **_kwargs,
+     ):
+         self._store = store
+-        self._provider = provider
+         self._settings = settings or DwhCollectorSettings()
++        self._provider = lineage_provider or provider or ExtractionRegistryProvider(self._settings)
+ 
+-    def run(self, now: datetime.datetime | None = None) -> CollectionRun:
++    def collect(self, now: datetime.datetime | None = None) -> CollectionRun:
+         started = now or datetime.datetime.now(datetime.timezone.utc)
+         details = {"sources": 0, "diagnostics": 0, "unresolved": 0}
+@@ -245,26 +247,6 @@
+             )
+             return self._unresolved_storage_target(target.type, now)
+-        qualified_name, identity_key = storage_location_identity(path)
+-        existing = self._store.find_by_identity(PROVIDER, identity_key)
+-        if existing is not None:
+-            existing.last_seen_at = now
+-            existing.deleted_at = None
+-            attrs = dict(existing.attributes or {})
+-            attrs["storage_kind"] = target.type
+-            attrs["path"] = path
+-            existing.attributes = attrs
+-            return self._store.upsert_asset(existing)
+-        return self._store.upsert_asset(
+-            Asset(
+-                asset_type=AssetType.STORAGE_LOCATION,
+-                qualified_name=qualified_name,
+-                name=path,
+-                source_provider=PROVIDER,
+-                identity_key=identity_key,
+-                first_seen_at=now,
+-                last_seen_at=now,
+-                attributes={"path": path, "storage_kind": target.type},
+-            )
+-        )
++        return upsert_storage(self._store, PROVIDER, path, now,
++                              {"path": path, "storage_kind": target.type})
+ 
+     def _resolve_relation_write_target(
+@@ -319,8 +301,5 @@
+             return self._unresolved_target("?", "?", "?", now)
+         connection = self._settings.connection_identity
+-        _qualified, identity_key = relation_identity(
+-            connection, target.database, target.schema, target.name
+-        )
+-        asset = self._store.find_by_identity("postgres", identity_key)
++        asset = find_relation(self._store, connection, target.database, target.schema, target.name)
+         if asset is not None:
+             return asset
+@@ -410,17 +389,5 @@
+         cleaned = strip_secrets(record.storage_options)
+         path = str(cleaned.get("path") or record.id)
+-        qualified_name, identity_key = storage_location_identity(path)
+-        return self._store.upsert_asset(
+-            Asset(
+-                asset_type=AssetType.STORAGE_LOCATION,
+-                qualified_name=qualified_name,
+-                name=path,
+-                source_provider=PROVIDER,
+-                identity_key=identity_key,
+-                first_seen_at=now,
+-                last_seen_at=now,
+-                attributes=cleaned,
+-            )
+-        )
++        return upsert_storage(self._store, PROVIDER, path, now, cleaned)
+ 
+     def _upsert_process(
+@@ -468,48 +435,9 @@
+         self, database: str, schema: str, name: str, now: datetime.datetime
+     ) -> Asset:
+-        qualified_name, identity_key = unresolved_target_identity(database, schema, name)
+-        return self._store.upsert_asset(
+-            Asset(
+-                asset_type=AssetType.TABLE,
+-                qualified_name=qualified_name,
+-                name=name,
+-                source_provider=PROVIDER,
+-                identity_key=identity_key,
+-                first_seen_at=now,
+-                last_seen_at=now,
+-                attributes={
+-                    "unresolved": True,
+-                    "target_ref": {
+-                        "type": "table",
+-                        "database": database,
+-                        "schema": schema,
+-                        "name": name,
+-                    },
+-                    "database": database,
+-                    "schema": schema,
+-                    "display_name": f"{schema}.{name}",
+-                },
+-            )
+-        )
++        return unresolved_table(self._store, PROVIDER, database, schema, name, now, include_type=True)
+ 
+     def _rel(self, from_id: uuid.UUID, to_id: uuid.UUID, rel_type: RelationshipType) -> None:
+-        self._store.upsert_relationship(
+-            Relationship(
+-                from_asset_id=from_id,
+-                to_asset_id=to_id,
+-                relationship_type=rel_type,
+-                source_provider=PROVIDER,
+-            )
+-        )
++        record_relationship(self._store, PROVIDER, from_id, to_id, rel_type)
+ 
+     def _diagnostic(self, asset_id: uuid.UUID, now: datetime.datetime, payload: dict) -> None:
+-        self._store.add_diagnostic(
+-            DiscoveryDiagnostic(
+-                asset_id=asset_id,
+-                detected_at=now,
+-                severity="warning",
+-                code=str(payload.get("code") or "DIAGNOSTIC"),
+-                message=str(payload.get("message") or payload.get("code") or "diagnostic"),
+-                details=payload,
+-            )
+-        )
++        record_diagnostic(self._store, asset_id, now, payload)
+diff --git a/backend/core-service/src/domains/catalog/lineage_adapters/postgres_sql.py b/backend/core-service/src/domains/catalog/collection/collectors/postgres_lineage.py
+rename from backend/core-service/src/domains/catalog/lineage_adapters/postgres_sql.py
+rename to backend/core-service/src/domains/catalog/collection/collectors/postgres_lineage.py
+--- a/backend/core-service/src/domains/catalog/lineage_adapters/postgres_sql.py
++++ b/backend/core-service/src/domains/catalog/collection/collectors/postgres_lineage.py
+@@ -4,16 +4,15 @@
+ from typing import Any
+ 
+-from domains.catalog.identity import relation_identity, unresolved_target_identity
+-from domains.catalog.lineage_adapters.runs import record_adapter_run, skipped_run
++from domains.catalog.resolution.table_targets import find_relation, unresolved_table
++from domains.catalog.collection.evidence import record_diagnostic
++from domains.catalog.collection.runs import record_run, skipped_run
+ from domains.catalog.models import (
+     Asset,
+-    AssetType,
+     CollectionRun,
+     CollectorStatus,
+-    DiscoveryDiagnostic,
+     Relationship,
+     RelationshipType,
+ )
+-from domains.catalog.providers.metadata import RelationDependency
++from domains.catalog.providers.protocols import RelationDependency
+ from domains.catalog.repositories.ports import PortalStore
+ from settings.portal import DwhCollectorSettings
+@@ -22,5 +21,5 @@
+ 
+ 
+-class PostgresSqlLineageAdapter:
++class PostgresLineageCollector:
+     """Restore VIEW/MATERIALIZED_VIEW DERIVED_FROM edges from PostgreSQL catalog."""
+ 
+@@ -62,5 +61,5 @@
+             )
+         except Exception as exc:
+-            return record_adapter_run(
++            return record_run(
+                 self._store,
+                 name=self.name,
+@@ -70,5 +69,5 @@
+                 details={"error": str(exc)},
+             )
+-        return record_adapter_run(
++        return record_run(
+             self._store,
+             name=self.name,
+@@ -84,11 +83,5 @@
+         connection = self._settings.connection_identity
+         database = item.database
+-        _qn, view_key = relation_identity(
+-            connection, database, item.dependent_schema, item.dependent_name
+-        )
+-        _qn, source_key = relation_identity(
+-            connection, database, item.source_schema, item.source_name
+-        )
+-        view = self._store.find_by_identity(PROVIDER, view_key)
++        view = find_relation(self._store, connection, database, item.dependent_schema, item.dependent_name)
+         if view is None:
+             details["diagnostics"] += 1
+@@ -105,5 +98,5 @@
+             )
+             return
+-        source = self._store.find_by_identity(PROVIDER, source_key)
++        source = find_relation(self._store, connection, database, item.source_schema, item.source_name)
+         if source is None:
+             source = self._unresolved(
+@@ -141,39 +134,6 @@
+         self, database: str, schema: str, name: str, now: datetime.datetime
+     ) -> Asset:
+-        qualified_name, identity_key = unresolved_target_identity(database, schema, name)
+-        existing = self._store.find_by_identity(PROVIDER, identity_key)
+-        if existing is not None:
+-            existing.last_seen_at = now
+-            return self._store.upsert_asset(existing)
+-        return self._store.upsert_asset(
+-            Asset(
+-                asset_type=AssetType.TABLE,
+-                qualified_name=qualified_name,
+-                name=name,
+-                source_provider=PROVIDER,
+-                identity_key=identity_key,
+-                first_seen_at=now,
+-                last_seen_at=now,
+-                attributes={
+-                    "unresolved": True,
+-                    "target_ref": {"database": database, "schema": schema, "name": name},
+-                    "database": database,
+-                    "schema": schema,
+-                    "display_name": f"{schema}.{name}",
+-                },
+-            )
+-        )
++        return unresolved_table(self._store, PROVIDER, database, schema, name, now)
+ 
+-    def _diagnostic(
+-        self, asset_id, now: datetime.datetime, payload: dict
+-    ) -> None:
+-        self._store.add_diagnostic(
+-            DiscoveryDiagnostic(
+-                asset_id=asset_id,
+-                detected_at=now,
+-                severity="warning",
+-                code=str(payload.get("code") or "DIAGNOSTIC"),
+-                message=str(payload.get("message") or payload.get("code") or "diagnostic"),
+-                details=payload,
+-            )
+-        )
++    def _diagnostic(self, asset_id, now: datetime.datetime, payload: dict) -> None:
++        record_diagnostic(self._store, asset_id, now, payload)
+diff --git a/backend/core-service/tests/unit/test_catalog/test_python_loader_analysis.py b/backend/core-service/tests/unit/test_catalog/test_python_loader_analysis.py
+--- a/backend/core-service/tests/unit/test_catalog/test_python_loader_analysis.py
++++ b/backend/core-service/tests/unit/test_catalog/test_python_loader_analysis.py
+@@ -6,9 +6,7 @@
+ 
+-from domains.catalog.lineage_adapters import python_loader_analysis as analysis_module
+-from domains.catalog.lineage_adapters.python_loader_analysis import (
+-    AmbiguousModule,
+-    PythonLoaderAnalyzer,
+-    PythonModuleRoots,
+-)
+-from domains.catalog.lineage_adapters.python_modules import PythonModulesLineageAdapter
++from domains.catalog.analysis.python import limits as analysis_module
++from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
++from domains.catalog.analysis.python.modules import PythonModuleRoots
++from domains.catalog.analysis.python.values import AmbiguousModule
++from domains.catalog.collection.collectors.python_modules import PythonModulesCollector as PythonModulesLineageAdapter
+ from domains.catalog.models import Asset, AssetType, RelationshipType
+diff --git a/backend/core-service/tests/unit/test_catalog/test_python_lineage_hardening.py b/backend/core-service/tests/unit/test_catalog/test_python_lineage_hardening.py
+--- a/backend/core-service/tests/unit/test_catalog/test_python_lineage_hardening.py
++++ b/backend/core-service/tests/unit/test_catalog/test_python_lineage_hardening.py
+@@ -6,4 +6,4 @@
+ 
+-from domains.catalog.lineage_adapters.python_loader_analysis import PythonLoaderAnalyzer
+-from domains.catalog.lineage_adapters.python_sql_writes import sql_write_targets
++from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
++from domains.catalog.analysis.sql.write_targets import sql_write_targets
+ 
+@@ -528,3 +528,3 @@
+ def test_regular_package_does_not_mix_children_from_other_root(tmp_path):
+-    from domains.catalog.lineage_adapters.python_loader_analysis import PythonModuleRoots
++    from domains.catalog.analysis.python.modules import PythonModuleRoots
+ 
+diff --git a/backend/core-service/tests/unit/test_catalog/test_python_loader_targets.py b/backend/core-service/tests/unit/test_catalog/test_python_loader_targets.py
+--- a/backend/core-service/tests/unit/test_catalog/test_python_loader_targets.py
++++ b/backend/core-service/tests/unit/test_catalog/test_python_loader_targets.py
+@@ -6,3 +6,3 @@
+ 
+-from domains.catalog.lineage_adapters.python_loader_analysis import PythonLoaderAnalyzer
++from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
+ 
+diff --git a/backend/core-service/tests/unit/test_catalog/test_collectors.py b/backend/core-service/tests/unit/test_catalog/test_collectors.py
+--- a/backend/core-service/tests/unit/test_catalog/test_collectors.py
++++ b/backend/core-service/tests/unit/test_catalog/test_collectors.py
+@@ -2,9 +2,8 @@
+ import uuid
+-from types import SimpleNamespace
+ 
+-from domains.catalog.collectors.catalog import CatalogCollector
+-from domains.catalog.collectors.changes import ChangeCollector
+-from domains.catalog.collectors.extraction_registry import ExtractionRegistryCollector
+-from domains.catalog.collectors.runner import run_daily_collection
+-from domains.catalog.collectors.storage import StorageCollector
++from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
++from domains.catalog.collection.collectors.changes import ChangeCollector
++from domains.catalog.collection.collectors.extraction_registry import ExtractionRegistryCollector
++from domains.catalog.collection.runner import run_daily_collection
++from domains.catalog.collection.collectors.storage import StorageCollector
+ from domains.catalog.identity import compute_structure_hash
+@@ -17,3 +16,3 @@
+ )
+-from domains.catalog.providers.lineage import (
++from domains.catalog.providers.protocols import (
+     ExtractionSourceRecord,
+@@ -22,4 +21,4 @@
+ )
+-from domains.catalog.providers.metadata import CatalogObject
+-from domains.catalog.providers.python_metadata import resolve_python_metadata
++from domains.catalog.providers.protocols import CatalogObject
++from domains.catalog.providers.loader_metadata import parse_loader_metadata
+ from domains.catalog.providers.rest_metadata import metadata_url
+@@ -111,4 +110,4 @@
+ 
+-    CatalogCollector(store, FakeMetadataProvider(raw_only)).run(now)
+-    CatalogCollector(store, FakeMetadataProvider(raw_and_core)).run(
++    CatalogCollector(store, FakeMetadataProvider(raw_only)).collect(now)
++    CatalogCollector(store, FakeMetadataProvider(raw_and_core)).collect(
+         now + datetime.timedelta(hours=1)
+@@ -119,3 +118,3 @@
+ 
+-    CatalogCollector(store, FakeMetadataProvider(core_only)).run(now + datetime.timedelta(hours=2))
++    CatalogCollector(store, FakeMetadataProvider(core_only)).collect(now + datetime.timedelta(hours=2))
+     active, _ = store.list_assets(AssetQuery(status=AssetStatus.ACTIVE, page_size=100))
+@@ -133,4 +132,4 @@
+ 
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+-    run = CatalogCollector(store, RaisingProvider()).run(now + datetime.timedelta(hours=1))
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
++    run = CatalogCollector(store, RaisingProvider()).collect(now + datetime.timedelta(hours=1))
+     assert run.status == CollectorStatus.FAILED
+@@ -143,4 +142,4 @@
+     collector = CatalogCollector(store, FakeMetadataProvider(_catalog_objects()))
+-    collector.run(now)
+-    collector.run(now + datetime.timedelta(days=1))
++    collector.collect(now)
++    collector.collect(now + datetime.timedelta(days=1))
+     assets, _ = store.list_assets(AssetQuery(page_size=100))
+@@ -183,3 +182,3 @@
+ 
+-    ExtractionRegistryCollector(store, AssertNoResolve([record], {})).run(now)
++    ExtractionRegistryCollector(store, AssertNoResolve([record], {})).collect(now)
+     processes = [item for item in store.assets.values() if item.asset_type == AssetType.PROCESS]
+@@ -226,3 +225,3 @@
+         store, FakeLineageProvider([record], {"https://loader.internal/ok": metadata})
+-    ).run(now)
++    ).collect(now)
+     assert run.status == CollectorStatus.PARTIAL
+@@ -234,3 +233,3 @@
+ def test_writes_to_table_and_storage_view_is_derived_from(store, now):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     view_obj = CatalogObject(
+@@ -243,3 +242,3 @@
+     )
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects() + [view_obj])).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects() + [view_obj])).collect(now)
+     record = ExtractionSourceRecord(
+@@ -287,3 +286,3 @@
+         store, FakeLineageProvider([record], {"https://loader.internal/ok": metadata})
+-    ).run(now)
++    ).collect(now)
+     assert run.status == CollectorStatus.SUCCESS
+@@ -314,4 +313,4 @@
+ def test_change_detector_emits_added_and_structure_change(store, now):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
+-    ChangeCollector(store).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
++    ChangeCollector(store).collect(now)
+     table = store.find_by_qualified_name("dwh.raw.ice_brent")
+@@ -340,3 +339,3 @@
+     )
+-    ChangeCollector(store).run(later)
++    ChangeCollector(store).collect(later)
+     types = {
+@@ -350,4 +349,4 @@
+     provider = FakeMetadataProvider(_catalog_objects())
+-    CatalogCollector(store, provider).run(now)
+-    storage_run = StorageCollector(store).run(now + datetime.timedelta(minutes=1))
++    CatalogCollector(store, provider).collect(now)
++    storage_run = StorageCollector(store).collect(now + datetime.timedelta(minutes=1))
+     table = store.find_by_qualified_name("dwh.raw.ice_brent")
+@@ -365,5 +364,5 @@
+     provider = FakeMetadataProvider(_catalog_objects())
+-    CatalogCollector(store, provider).run(now)
+-    StorageCollector(store).run(now)
+-    ChangeCollector(store).run(now)
++    CatalogCollector(store, provider).collect(now)
++    StorageCollector(store).collect(now)
++    ChangeCollector(store).collect(now)
+     table = store.find_by_qualified_name("dwh.raw.ice_brent")
+@@ -391,4 +390,4 @@
+     )
+-    StorageCollector(store).run(later)
+-    ChangeCollector(store).run(later)
++    StorageCollector(store).collect(later)
++    ChangeCollector(store).collect(later)
+     types = {
+@@ -406,4 +405,4 @@
+     ]
+-    CatalogCollector(store, FakeMetadataProvider(objects)).run(now)
+-    ChangeCollector(store, page_size=1).run(now)
++    CatalogCollector(store, FakeMetadataProvider(objects)).collect(now)
++    ChangeCollector(store, page_size=1).collect(now)
+     added_names = set()
+@@ -418,25 +417,9 @@
+ 
+-def test_python_and_rest_discovery_helpers(monkeypatch):
+-    module = SimpleNamespace(
+-        get_metadata=lambda: {
+-            "schema_version": "1.0",
+-            "name": "ice_brent_loader",
+-            "writes_to": [
+-                {"type": "table", "database": "dwh", "schema": "raw", "name": "ice_brent"}
+-            ],
+-        }
+-    )
+-
+-    def fake_import(name: str):
+-        if name == "company.ice_brent":
+-            return module
+-        raise ModuleNotFoundError(name)
+-
+-    monkeypatch.setattr(
+-        "domains.catalog.providers.python_metadata.importlib.import_module", fake_import
+-    )
+-    resolved = resolve_python_metadata("company.ice_brent", "ice")
+-    assert resolved.writes_to[0].name == "ice_brent"
+-    missing = resolve_python_metadata("missing.mod", "ice")
+-    assert missing.metadata_status == "FAILED"
++def test_declarative_and_rest_discovery_helpers():
++    resolved = parse_loader_metadata({
++        "schema_version": "1.0",
++        "name": "ice_brent_loader",
++        "writes_to": [{"type": "table", "database": "dwh", "schema": "raw", "name": "ice_brent"}],
++    }, default_name="ice")
++    assert resolved.writes_to[0].name == "ice_brent"
+     assert metadata_url("https://loader.internal/api/v1/ice/brent") == (
+@@ -468,3 +451,3 @@
+ def test_portal_store_purge_drops_previous_snapshots(store, now):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     assert not store.is_empty()
+@@ -479,3 +462,3 @@
+ 
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run()
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect()
+     assert not store.is_empty()
+@@ -500,3 +483,3 @@
+ 
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run()
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect()
+     monkeypatch.setattr(
+diff --git a/backend/core-service/tests/unit/test_catalog/test_lineage_adapters.py b/backend/core-service/tests/unit/test_catalog/test_lineage_adapters.py
+--- a/backend/core-service/tests/unit/test_catalog/test_lineage_adapters.py
++++ b/backend/core-service/tests/unit/test_catalog/test_lineage_adapters.py
+@@ -3,18 +3,17 @@
+ 
+-from domains.catalog.collectors.catalog import CatalogCollector
+-from domains.catalog.collectors.extraction_registry import ExtractionRegistryCollector
+-from domains.catalog.collectors.runner import run_daily_collection
++from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
++from domains.catalog.collection.collectors.extraction_registry import ExtractionRegistryCollector
++from domains.catalog.collection.runner import run_daily_collection
+ from domains.catalog.identity import airflow_extraction_identity, airflow_process_identity
+-from domains.catalog.lineage_adapters.airflow_dags import (
+-    AirflowDagsLineageAdapter,
+-    parse_dag_meta,
+-)
+-from domains.catalog.lineage_adapters.airflow_syntax import parse_module, write_targets_for_closure
+-from domains.catalog.lineage_adapters.postgres_sql import PostgresSqlLineageAdapter
+-from domains.catalog.lineage_adapters.python_modules import PythonModulesLineageAdapter
+-from domains.catalog.lineage_adapters.registry import default_adapter_specs, load_lineage_adapters
++from domains.catalog.collection.collectors.airflow_dags import AirflowDagsCollector as AirflowDagsLineageAdapter
++from domains.catalog.analysis.airflow.dag_metadata import parse_dag_meta
++from domains.catalog.analysis.source_policy import parse_source
++from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
++from domains.catalog.collection.collectors.postgres_lineage import PostgresLineageCollector as PostgresSqlLineageAdapter
++from domains.catalog.collection.collectors.python_modules import PythonModulesCollector as PythonModulesLineageAdapter
++from domains.catalog.collection.registry import default_collector_specs as default_adapter_specs, load_lineage_collectors as load_lineage_adapters
+ from domains.catalog.models import AssetType, CollectorStatus, RelationshipType
+ from domains.catalog.providers.extraction_registry import ExtractionRegistryMissing
+-from domains.catalog.providers.lineage import ExtractionSourceRecord
+-from domains.catalog.providers.metadata import CatalogObject, RelationDependency
++from domains.catalog.providers.protocols import ExtractionSourceRecord
++from domains.catalog.providers.protocols import CatalogObject, RelationDependency
+ from domains.catalog.services.lineage_service import LineageService
+@@ -87,3 +86,3 @@
+     objects = _catalog_objects() + [_view()]
+-    CatalogCollector(store, FakeMetadataProvider(objects)).run(now)
++    CatalogCollector(store, FakeMetadataProvider(objects)).collect(now)
+     run = PostgresSqlLineageAdapter(
+@@ -127,3 +126,3 @@
+ def test_airflow_adapter_uses_module_name_and_dag_description(store, now, tmp_path):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     dag = tmp_path / "load_platts_egd.py"
+@@ -151,3 +150,5 @@
+     year_dates.to_sql(schema="raw", name="ice_brent", con=conn, if_exists="append")
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -183,3 +184,3 @@
+ def test_airflow_adapter_does_not_create_storage_location(store, now, tmp_path):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     folder = tmp_path / "platts_egd"
+@@ -197,3 +198,5 @@
+     year_dates.to_sql(schema="raw", name="ice_brent", con=conn, if_exists="append")
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -232,3 +235,3 @@
+     objects = _catalog_objects() + [_view()]
+-    CatalogCollector(store, FakeMetadataProvider(objects)).run(now)
++    CatalogCollector(store, FakeMetadataProvider(objects)).collect(now)
+     PostgresSqlLineageAdapter(
+@@ -247,3 +250,5 @@
+     year_dates.to_sql(schema="raw", name="ice_brent", con=conn, if_exists="append")
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -267,3 +272,3 @@
+ def test_airflow_adapter_follows_imports_and_requires_write(store, now, tmp_path):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     pkg = tmp_path / "platts_egd"
+@@ -313,3 +318,5 @@
+ )
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -333,3 +340,3 @@
+ def test_airflow_adapter_ignores_select_without_write(store, now, tmp_path):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     (tmp_path / "plot_dag.py").write_text(
+@@ -407,3 +414,3 @@
+ def test_python_modules_logs_module_lookup(store, now, tmp_path, caplog):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     package = tmp_path / "loaders"
+@@ -426,3 +433,3 @@
+         ),
+-    ).run(now)
++    ).collect(now)
+     with caplog.at_level(logging.INFO):
+@@ -441,3 +448,3 @@
+ def test_python_modules_attaches_writes_to_registry_process(store, now, tmp_path):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     package = tmp_path / "loaders"
+@@ -452,3 +459,3 @@
+     )
+-    ExtractionRegistryCollector(store, _NoResolveRegistry([_python_source_record()])).run(now)
++    ExtractionRegistryCollector(store, _NoResolveRegistry([_python_source_record()])).collect(now)
+     process = next(item for item in store.assets.values() if item.asset_type == AssetType.PROCESS)
+@@ -485,3 +492,3 @@
+ def test_python_modules_does_not_use_airflow_dags_root(store, now, tmp_path):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     dags = tmp_path / "dags"
+@@ -509,3 +516,3 @@
+     )
+-    ExtractionRegistryCollector(store, _NoResolveRegistry([_python_source_record()])).run(now)
++    ExtractionRegistryCollector(store, _NoResolveRegistry([_python_source_record()])).collect(now)
+     # Only Airflow root set — python_modules must skip, not scan DAGs.
+@@ -525,3 +532,3 @@
+ def test_airflow_catalog_mode_skips_table_absent_from_snapshot(store, now, tmp_path):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     (tmp_path / "load_gassco.py").write_text(
+@@ -533,4 +540,7 @@
+ def load_data():
+     sql = "INSERT INTO src_gassco.gassco_flows VALUES (1)"
++    conn.execute(sql)
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -560,4 +570,7 @@
+ def load_data():
+     sql = f"INSERT INTO {CBR_SCHEMA}.{CBR_TABLE} VALUES (1)"
++    conn.execute(sql)
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -587,3 +600,4 @@
+         """
+ from airflow import DAG
++from sqlalchemy import text
+ 
+@@ -598,4 +612,6 @@
+     sql = text(f"INSERT INTO {SCHEMA}.{TABLE} ({fields}) VALUES ({fields_subst})")
+-    return sql
++    conn.execute(sql)
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_file, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -618,5 +634,4 @@
+ def _targets(path, source: str):
+-    facts = parse_module(path, source)
+-    assert facts is not None
+-    return write_targets_for_closure([path], {path: facts})
++    path.write_text(source, encoding="utf-8")
++    return PythonLoaderAnalyzer(path.parent).analyze(path, entry_point="run").refs
+ 
+@@ -645,3 +660,7 @@
+     _TABLE_NAME = "gas_transmission_daily_actualization_amount"
++
++def run():
++    EpiasGdrpLoader.load_file(df)
++    EpiasTdaaLoader.load_file(df)
+ """
+     refs = _targets(path, source)
+@@ -675,3 +694,7 @@
+     _DB_SCHEMA = InboxModel.__table_args__["schema"]
++
++def run():
++    ConstLoader().save(df, ConstLoader._TABLE_NAME, ConstLoader._DB_SCHEMA)
++    OrmLoader().save(df, OrmLoader._TABLE_NAME, OrmLoader._DB_SCHEMA)
+ """
+     refs = _targets(path, source)
+@@ -698,6 +721,10 @@
+         df.to_sql(
+-            name=cls.TABLE, con=get_engine(), schema=cls.SCHEMA,
+-            if_exists="append", index=False, method="multi", chunksize=cls.CHUNK_SIZE,
++            name=self.TABLE, con=get_engine(), schema=self.SCHEMA,
++            if_exists="append", index=False, method="multi", chunksize=self.CHUNK_SIZE,
+         )
++
++def run():
++    OtherLoader().load(df)
++    MrgDemandsForecastLoader().load(df)
+ """
+     refs = _targets(path, source)
+@@ -712,3 +739,4 @@
+     source = """
++from sqlalchemy import text
+ class MrgDemandsForecastLoader:
+     SCHEMA, TABLE = "src_d314", "mrg_demands_forecast"
+@@ -716,5 +744,8 @@
+     def load(self, fields, values):
+-        sql = f"INSERT INTO {cls.SCHEMA}.{cls.TABLE} ({fields}) VALUES ({values})"
++        sql = f"INSERT INTO {self.SCHEMA}.{self.TABLE} ({fields}) VALUES ({values})"
+         conn.execute(text(sql))
++
++def run():
++    MrgDemandsForecastLoader().load(fields, values)
+ """
+     refs = _targets(path, source)
+@@ -734,3 +765,6 @@
+ 
++from sqlalchemy import text
++class BaseExcelTemplateFileModel: pass
++
+ class ExportScenariosLoader(BaseExcelTemplateFileModel):
+     _DB_SCHEMA = EXPORT_SCENARIOS_SCHEMA
+@@ -748,3 +782,6 @@
+             conn.execute(text(sql), row)
++
++def run():
++    ExportScenariosLoader.save_db_schema(ExportScenariosLoader._TABLES_SCHEMA)
+ '''
+     refs = _targets(path, source)
+@@ -766,4 +803,8 @@
+     def load(self):
+         sql = f"INSERT INTO {SCHEMA}.{TABLE} ({fields}) VALUES ({vals})"
++        conn.execute(sql)
++
++def run():
++    Loader().load()
+ """
+     refs = _targets(path, source)
+@@ -775,3 +816,4 @@
+         """
+ from airflow import DAG
++from sqlalchemy import text
+ 
+@@ -781,4 +823,6 @@
+     sql = text(f"INSERT INTO {schema}.{table} ({fields}) VALUES (:x)")
+-    return sql
++    conn.execute(sql)
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_file, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -809,5 +853,8 @@
+ def load_data():
+     sql = "INSERT INTO src_gassco.gassco_flows VALUES (1)"
++    conn.execute(sql)
+     return LANDING
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -840,3 +887,3 @@
+ def test_airflow_code_mode_ignores_unimported_paths_file(store, now, tmp_path):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     folder = tmp_path / "platts_egd"
+@@ -851,3 +898,5 @@
+     year_dates.to_sql(schema="raw", name="ice_brent", con=conn, if_exists="append")
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -875,5 +924,8 @@
+ def load_data():
+     sql = "INSERT INTO src_gassco.gassco_flows VALUES (1)"
++    conn.execute(sql)
+ 
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
+ if __name__ == "__main__":
+     LANDING = "/data/landing/should_ignore"
+@@ -912,4 +964,7 @@
+     word_imgs = [img for img in images if img.attrs["src"] == "/Content/img/word.png"]
+     sql = "INSERT INTO src_epdk.docs VALUES (1)"
++    conn.execute(sql)
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=filter_uloaded_files, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -928,3 +983,3 @@
+ def test_airflow_adapter_ignores_pandas_merge(store, now, tmp_path):
+-    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).run(now)
++    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+     (tmp_path / "load_gnph.py").write_text(
+@@ -940,3 +995,5 @@
+     df.merge(other, on="date")
++from airflow.operators.python import PythonOperator
++task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
+ """,
+         encoding="utf-8",
+@@ -961,3 +1018,3 @@
+         warnings.simplefilter("always")
+-        facts = parse_module(path, path.read_text(encoding="utf-8"))
++        facts = parse_source(path.read_text(encoding="utf-8"), str(path))
+     assert facts is not None

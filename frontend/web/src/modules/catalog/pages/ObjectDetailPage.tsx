@@ -9,6 +9,7 @@ import { Alert, Button, Card, Descriptions, Empty, Space, Spin, Table, Tabs, Tag
 import { lazy, Suspense } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ExtractionLoadsPanel from '../components/ExtractionLoadsPanel';
+import { lineagePaths } from '../lineagePaths';
 import { useCatalogAsset, useCatalogChanges, useCatalogColumns } from '../queries';
 
 const LineageObjectTab = lazy(() => import('../components/LineageObjectTab'));
@@ -186,8 +187,8 @@ const ObjectDetailPage = () => {
           </Typography.Title>
           <Tag>{asset.asset_type}</Tag>
           <Tag color={asset.status === 'deleted' ? 'red' : 'green'}>{asset.status}</Tag>
-          <Button type="primary" onClick={() => navigate(`/lineage/${asset.id}`)}>
-            Открыть Lineage
+          <Button type="primary" onClick={() => navigate(lineagePaths.panorama(asset.id))}>
+            Открыть в Атласе
           </Button>
           <Button onClick={() => navigate('/objects')}>К списку</Button>
         </Space>

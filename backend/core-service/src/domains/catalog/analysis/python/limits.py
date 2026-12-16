@@ -1,0 +1,10 @@
+"""Shared resource budgets for static Python analysis."""
+MAX_MODULES = 80
+MAX_FILE_BYTES = 2_000_000
+MAX_NODES = 40_000
+MAX_STEPS = 30_000
+MAX_DEPTH = 24
+MAX_CALLS = 512
+MAX_ITERATIONS = 1024
+MAX_ITEMS = 128
+MAX_TEXT = 262144

@@ -1,0 +1,1 @@
+"""DWH catalog implementation package."""

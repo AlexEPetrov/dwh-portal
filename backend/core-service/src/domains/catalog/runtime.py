@@ -5,7 +5,7 @@ from functools import lru_cache
 from domains.catalog.repositories.memory import InMemoryPortalStore
 from domains.catalog.repositories.ports import PortalStore
 from domains.catalog.repositories.sql import SqlPortalStore
-from domains.catalog.seed import seed_demo_catalog
+from domains.catalog.demo.seed import seed_demo_catalog
 from domains.catalog.services.asset_service import AssetService
 from domains.catalog.services.change_service import ChangeService
 from domains.catalog.services.collection_service import CollectionService

@@ -1,11 +1,13 @@
 import { useOptionalThemeMode } from '@asset-management/app-shell/theme';
 import { createAppTheme } from '@asset-management/ui-kit/theme';
-import { Alert, ConfigProvider, Spin } from 'antd';
-import { useMemo, useRef, useState } from 'react';
+import { Alert, Button, ConfigProvider, Spin } from 'antd';
+import { useContext, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import LineageInspector from '../components/LineageInspector';
 import LineagePanoramaCanvas, { type AtlasOrientation } from '../components/LineagePanoramaCanvas';
-import LineageViewSwitch, { atlasHref, explorerHref } from '../components/LineageViewSwitch';
+import CatalogViewSwitch, { CatalogViewTitle, atlasHref, explorerHref } from '../components/CatalogViewSwitch';
+import { exportCatalogGraph, scopeCatalogExport } from '../catalogGraphExport';
+import { LineageSnapshotContext } from '../lineageSnapshot';
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
 import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
 import { nodeDescription } from '../lineageExport';
@@ -21,6 +23,9 @@ const metricLabel = (count: number, one: string, few: string, many: string) => {
 /** Overview and old panorama routes are two entry points into the same world. */
 const LineagePanoramaPage = () => {
     const dark = useOptionalThemeMode()?.resolvedMode === 'dark';
+    const offline = useContext(LineageSnapshotContext);
+    const [exporting, setExporting] = useState(false);
+    const [exportError, setExportError] = useState<string | null>(null);
     const { assetId } = useParams<{
         assetId: string;
     }>();
@@ -147,8 +152,26 @@ const LineagePanoramaPage = () => {
     const targets = payload?.unresolved_targets ?? [];
     const showInspector=Boolean(active&&inspectorOpen&&model?.points.has(active.id));
     const visiblePage = Math.min(page, Math.max(0, Math.ceil(results.length / 40) - 1));
+    const download = async () => {
+        if (!graph || !payload || offline) return;
+        setExporting(true); setExportError(null);
+        try {
+            const data = { ...graph, unresolved_targets: targets, collector_freshness: payload.collector_freshness };
+            const scoped = projection ? { ...data, ...projection, rootId: selectedId } : scopeCatalogExport(data, active);
+            await exportCatalogGraph(active?.display_name ?? 'Атлас данных', scoped, scoped.rootId);
+        } catch (error: unknown) {
+            setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
+        } finally { setExporting(false); }
+    };
     const content = <main className="lm-page lp-page la-page" data-atlas-theme={dark ? 'dark' : undefined}>
-    <header className="lineage-export-explorer__bar lineage-screen-header"><div className="lineage-screen-brand"><strong>Происхождение данных</strong><span aria-hidden="true">/</span><h1>Атлас данных</h1></div><LineageViewSwitch view="atlas" assetId={active?.id} context={context}/></header>
+    <header className="lineage-export-explorer__bar lineage-screen-header catalog-view-header">
+      <CatalogViewTitle view="atlas" />
+      <div className="sg-route-actions">
+        {!offline && <Button size="middle" loading={exporting} disabled={!graph} onClick={() => void download()}>Скачать HTML-граф</Button>}
+        <CatalogViewSwitch view="atlas" assetId={active?.id} context={context}/>
+      </div>
+    </header>
+    {exportError && <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError}/>}
     {raw.isPending || schema.isPending ? <div className="lm-state"><Spin /></div> : raw.isError || schema.isError ? <Alert type="error" showIcon message="Не удалось загрузить атлас" description={raw.error?.message ?? schema.error?.message}/> : !model || !graph ? <Alert type="info" showIcon message="Нет данных каталога"/> : <>
       <div className="lm-toolbar la-toolbar">
         <div className="lm-switch" role="group" aria-label="Контекст атласа"><button aria-pressed={context === 'schema'} onClick={() => switchContext('schema')}>От схем</button><button aria-pressed={context === 'sources'} onClick={() => switchContext('sources')}>От источников данных</button></div>
@@ -194,7 +217,32 @@ const LineagePanoramaPage = () => {
             </aside>
           )}
         </section>
-        {active && showInspector && <aside className="lm-inspector la-inspector"><div className="la-inspector-head"><div className="lm-kicker">ВЫБРАННЫЙ ОБЪЕКТ</div><button aria-label="Закрыть инспектор" onClick={() => setInspectorOpen(false)}>×</button></div><h2>{active.display_name}</h2><p>{ruAssetLabel(active.asset_type)}</p>{territory && active.id === territory.assetId && <p>{territory.count} объектов · {territory.internal} внутренних зависимостей</p>}<div className="la-inspector-actions"><button className="lm-button" onClick={() => select(active.id, true)}>Приблизить</button><Link className="lm-button" to={explorerHref(active.id, context)}>Открыть в Проводнике ↗</Link></div>{territoryLinks.length > 0 && <section className="lm-link-list"><h3>Потоки территории</h3>{territoryLinks.slice(0, 20).map(f => <button key={JSON.stringify([f.from.id, f.to.id])} onClick={() => select((f.from === territory ? f.to : f.from).assetId, true)}><span>{f.from === territory ? '→' : '←'} {(f.from === territory ? f.to : f.from).label}</span><b>{f.count}</b></button>)}{territoryLinks.length > 20 && <p>Показано 20 из {territoryLinks.length}; остальные доступны на карте.</p>}</section>}<LineageInspector nodes={graph.nodes} edges={selectedEdges} assetId={active.id} focused description={nodeDescription(active)} showCard={false} showAtlas={false} showConnections={active.asset_type !== 'SCHEMA'} onFocusNode={id => select(id, true)}/></aside>}
+        {active && showInspector && (
+          <aside className="lm-inspector la-inspector" aria-label="Свойства объекта">
+            <div className="la-inspector-head">
+              <div className="lm-kicker">СВОЙСТВА</div>
+              <button type="button" aria-label="Закрыть свойства" onClick={() => setInspectorOpen(false)}>×</button>
+            </div>
+            <LineageInspector
+              nodes={graph.nodes} edges={selectedEdges} assetId={active.id} focused embedded
+              description={nodeDescription(active)} showCard={false} showAtlas={false}
+              catalogNodes={raw.data?.nodes}
+              showConnections={active.asset_type !== 'SCHEMA'} onFocusNode={id => select(id, true)}
+            />
+            {territory && active.id === territory.assetId && <p>{territory.count} объектов · {territory.internal} внутренних зависимостей</p>}
+            {territoryLinks.length > 0 && (
+              <section className="lm-link-list">
+                <h3>Потоки территории</h3>
+                {territoryLinks.slice(0, 20).map(f => (
+                  <button key={JSON.stringify([f.from.id, f.to.id])} onClick={() => select((f.from === territory ? f.to : f.from).assetId, true)}>
+                    <span>{f.from === territory ? '→' : '←'} {(f.from === territory ? f.to : f.from).label}</span><b>{f.count}</b>
+                  </button>
+                ))}
+                {territoryLinks.length > 20 && <p>Показано 20 из {territoryLinks.length}; остальные доступны на карте.</p>}
+              </section>
+            )}
+          </aside>
+        )}
       </div>
       <footer className="lm-footer"><span>Территории — принадлежность объектов. Стрелки — зависимости данных. При увеличении раскрываются области, объекты и точные связи.</span></footer>
     </>}

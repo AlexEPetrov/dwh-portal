@@ -4,8 +4,8 @@ import textwrap
 
 import pytest
 
-from domains.catalog.lineage_adapters.python_loader_analysis import PythonLoaderAnalyzer
-from domains.catalog.lineage_adapters.python_sql_writes import sql_write_targets
+from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
+from domains.catalog.analysis.sql.write_targets import sql_write_targets
 
 
 def analyze(tmp_path, sources, entry="load", filename="loader.py"):
@@ -526,7 +526,7 @@ def test_class_override_mutation_cannot_reuse_base_value(tmp_path):
 
 
 def test_regular_package_does_not_mix_children_from_other_root(tmp_path):
-    from domains.catalog.lineage_adapters.python_loader_analysis import PythonModuleRoots
+    from domains.catalog.analysis.python.modules import PythonModuleRoots
 
     first, second = tmp_path / "first", tmp_path / "second"
     (first / "pkg").mkdir(parents=True)

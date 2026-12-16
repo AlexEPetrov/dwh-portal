@@ -42,6 +42,7 @@ const filterMenuItems = <TAction extends string>(
 const toNavigationItems = <TAction extends string>(items: MenuItem<TAction>[]): SideNavigationItem[] =>
   items.map((item) => ({
     path: item.path,
+    activePaths: item.activePaths,
     label: resolveMenuLabel(item),
     icon: item.icon,
     strong: item.strong,

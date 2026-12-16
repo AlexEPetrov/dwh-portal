@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from application.catalog.collect_snapshots import collect_snapshots
-from domains.catalog.collectors.runner import run_daily_collection
+from domains.catalog.collection.transactions import collect_snapshots
+from domains.catalog.collection.runner import run_daily_collection
 from domains.catalog.db_targets import log_database_targets
 from domains.catalog.models import CollectorStatus
 from domains.catalog.repositories.collection_transactions import TransactionalCollectionStore
