@@ -10,7 +10,7 @@ import {
   formatDateTime,
   formatRows,
 } from '@shared/ui/portal';
-import { Alert, Button, Input, Pagination, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Input, Pagination, Select, Space, Table, Tag, Tooltip, Typography, theme } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -293,15 +293,19 @@ const ObjectsGrid = memo(({ filters, exactItem, exactFreshness, onFreshness }: O
   );
 });
 
-const ObjectsHeader = memo(({ freshness, focus, context }: { freshness: FreshnessItem[]; focus: string | null; context: 'schema' | 'sources' }) => (
-  <div>
-    <header className="catalog-view-header">
+const ObjectsHeader = memo(({ freshness, focus, context }: { freshness: FreshnessItem[]; focus: string | null; context: 'schema' | 'sources' }) => {
+  const { token } = theme.useToken();
+  return <div style={{ flexShrink: 0 }}>
+    <header className="catalog-view-header catalog-view-header--registry" style={{
+      margin: `-${token.paddingLG}px -${token.paddingLG}px 8px`,
+      background: token.colorBgContainer, borderColor: token.colorBorderSecondary,
+    }}>
       <CatalogViewTitle view="registry" />
       <CatalogViewSwitch view="registry" assetId={focus} context={context} />
     </header>
     <FreshnessBar items={freshness} />
-  </div>
-));
+  </div>;
+});
 
 const ObjectsPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -356,9 +360,9 @@ const ObjectsPage = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%', gap: 12, overflow: 'hidden' }}>
-      <Space direction="vertical" size={12} style={{ width: '100%', flexShrink: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, width: '100%', gap: 12, overflow: 'visible' }}>
       <ObjectsHeader freshness={freshness} focus={focusId} context={context} />
+      <Space direction="vertical" size={12} style={{ width: '100%', flexShrink: 0 }}>
       {focus && <div className="catalog-registry-focus">
         <Tag color="blue">{schemaScope ? 'Состав схемы' : 'Выбранный объект'}</Tag>
         <strong>{schemaScope ? `${schemaScope.database}.${schemaScope.schema}` : focusedAsset?.display_name ?? (focus.kind === 'unavailable' ? 'Нет физического объекта' : 'Загрузка объекта…')}</strong>

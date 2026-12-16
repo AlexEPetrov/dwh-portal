@@ -13,7 +13,7 @@ type Camera = {
     angle: number;
     pitch: number;
 };
-const ORBIT_START_PITCH = .75;
+const ORBIT_START_PITCH = 50 * Math.PI / 180;
 // Open, single-weight signs. No miniature windows or nested outlines.
 const nodeGlyphs: Readonly<Record<string, string>> = {
     SCHEMA: 'M2 3H5L6.5 4.5H10 M2 8.5H10',
@@ -137,7 +137,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     const liveCamera = useRef(cam);
     liveCamera.current = cam;
     const stopAnimation = () => cancelAnimationFrame(animation.current);
-    const moveCamera = (target: Camera) => {
+    const moveCamera = (target: Camera, anchor?: Point) => {
         setHover(null);
         stopAnimation();
         const start = liveCamera.current, time = performance.now();
@@ -145,9 +145,16 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             setCamera(target);
             return;
         }
+        const anchorStart = anchor && project(anchor, start), anchorEnd = anchor && project(anchor, target);
         const frame = (now: number) => {
             const t = Math.min(1, (now - time) / 320), v = 1 - Math.pow(1 - t, 3);
-            setCamera({ x: start.x + (target.x - start.x) * v, y: start.y + (target.y - start.y) * v, scale: start.scale + (target.scale - start.scale) * v, angle: start.angle + (target.angle - start.angle) * v, pitch: start.pitch + (target.pitch - start.pitch) * v });
+            const next = { x: start.x + (target.x - start.x) * v, y: start.y + (target.y - start.y) * v, scale: start.scale + (target.scale - start.scale) * v, angle: start.angle + (target.angle - start.angle) * v, pitch: start.pitch + (target.pitch - start.pitch) * v };
+            if (anchor && anchorStart && anchorEnd) {
+                const projected = project(anchor, next);
+                next.x += anchorStart.x + (anchorEnd.x - anchorStart.x) * v - projected.x;
+                next.y += anchorStart.y + (anchorEnd.y - anchorStart.y) * v - projected.y;
+            }
+            setCamera(next);
             if (t < 1)
                 animation.current = requestAnimationFrame(frame);
         };
@@ -157,9 +164,16 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     const chooseRotate = () => {
         setMode('rotate');
         const current = liveCamera.current;
-        if (current.pitch === 0) {
-            moveCamera(keepAnchor(current, { ...current, angle: current.angle || -.32, pitch: ORBIT_START_PITCH }, { x: size.w / 2, y: size.h / 2 }));
-        }
+        if (mode === 'rotate' && current.pitch > .001) return;
+        const screenCenter = { x: size.w / 2, y: size.h / 2 };
+        const point = selected ? model.points.get(selected) : undefined;
+        const territory = selected ? model.territoryByNode.get(selected) : undefined;
+        // The centre of a schema platform, not its header label, is the pivot.
+        const anchor = point && territory && (territory.headerAssetId === selected || point.node.asset_type === 'SCHEMA')
+            ? territory : point ?? unproject(screenCenter, current);
+        const next = current.pitch < .001 ? { ...current, angle: current.angle || -.32, pitch: ORBIT_START_PITCH } : current;
+        const offset = project(anchor, { ...next, x: 0, y: 0 });
+        moveCamera({ ...next, x: screenCenter.x - offset.x, y: screenCenter.y - offset.y }, anchor);
     };
     const zoom = (factor: number, at = { x: size.w / 2, y: size.h / 2 }) => { stopAnimation(); setCamera(old => { const c = old ?? fit; const scale = clamp(c.scale * factor, fit.scale * .2, 4); const ratio = scale / c.scale; return { ...c, scale, x: at.x - (at.x - c.x) * ratio, y: at.y - (at.y - c.y) * ratio }; }); };
     const fitBox = (box: {

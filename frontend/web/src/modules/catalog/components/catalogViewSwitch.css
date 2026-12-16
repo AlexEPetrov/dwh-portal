@@ -1,7 +1,10 @@
 /* The same switch and heading in the registry, explorer and Atlas. */
 .catalog-view-header {
-  display:flex; align-items:center; justify-content:space-between; gap:12px; flex:0 0 auto; min-width:0;
+  display:flex; align-items:center; justify-content:space-between; gap:12px; flex:0 0 48px; min-width:0;
+  box-sizing:border-box; height:48px; min-height:48px; padding:0 20px;
 }
+.catalog-view-header--registry { border-bottom:1px solid; }
+.catalog-view-header .sg-route-actions { display:flex; align-items:center; gap:8px; flex:0 0 auto; }
 .catalog-view-title { min-width:0; line-height:1.35; color:inherit; }
 .catalog-view-title > div { display:flex; align-items:baseline; gap:7px; font-size:14px; }
 .catalog-view-title strong { font-weight:600; }

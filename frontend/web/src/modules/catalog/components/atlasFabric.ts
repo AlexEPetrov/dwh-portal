@@ -86,12 +86,48 @@ export function fabricPlatformDepth(points: readonly FabricPoint[], outlined: bo
     const edge = Math.min(...points.map((p, i) => Math.hypot(p.x - points[(i + 1) % points.length].x, p.y - points[(i + 1) % points.length].y)));
     return outlined && edge > 12 ? Math.min(13, Math.max(3, edge * .075)) * Math.sin(pitch) : 0;
 }
+/** Sample the same quadratic corner on roof and extruded side. The rounding
+ * shrinks with projected edge length, including near-horizontal views. */
+export function fabricPlatformOutline(points: FabricPoint[]): FabricPoint[] {
+    const edge = Math.min(...points.map((p, i) => Math.hypot(p.x - points[(i + 1) % points.length].x, p.y - points[(i + 1) % points.length].y)));
+    const radius = Math.min(7, edge * .09);
+    if (radius < .4) return points;
+    return points.flatMap((v, i) => {
+        const a = interpolate(v, points[(i + points.length - 1) % points.length], radius);
+        const b = interpolate(v, points[(i + 1) % points.length], radius);
+        return Array.from({ length: 9 }, (_, k) => {
+            const t = k / 8, u = 1 - t;
+            return { x: u*u*a.x + 2*u*t*v.x + t*t*b.x, y: u*u*a.y + 2*u*t*v.y + t*t*b.y };
+        });
+    });
+}
 export function fabricPlatformFaces(points: FabricPoint[], pitch: number): FabricPoint[][] {
     const depth = fabricPlatformDepth(points, true, pitch);
-    return [points, ...points.flatMap((a, i) => {
-        const b = points[(i + 1) % points.length];
+    const roof = fabricPlatformOutline(points);
+    return [roof, ...roof.flatMap((a, i) => {
+        const b = roof[(i + 1) % roof.length];
         return depth >= .3 && b.x < a.x ? [[a, b, { x: b.x, y: b.y + depth }, { x: a.x, y: a.y + depth }]] : [];
     })];
+}
+function tracePlatform(ctx: CanvasRenderingContext2D, points: FabricPoint[]) {
+    ctx.beginPath();
+    points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.closePath();
+}
+/** A convex roof has one continuous visible side, including the rounded corners. */
+function drawPlatformSide(ctx: CanvasRenderingContext2D, roof: FabricPoint[], depth: number, dark: boolean, stroke: string) {
+    if (depth < .3) return;
+    const visible = (i: number) => roof[(i + 1) % roof.length].x < roof[i].x;
+    for (let i = 0; i < roof.length; i++) {
+        if (!visible(i) || visible((i + roof.length - 1) % roof.length)) continue;
+        const rim = [roof[i]];
+        for (let k = i, n = 0; n < roof.length && visible(k); n++, k = (k + 1) % roof.length)
+            rim.push(roof[(k + 1) % roof.length]);
+        const lower = rim.slice().reverse().map(p => ({ x: p.x, y: p.y + depth }));
+        tracePlatform(ctx, [...rim, ...lower]);
+        ctx.fillStyle = dark ? '#263c52' : '#b2c4d5';
+        ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = .7; ctx.stroke();
+    }
 }
 /** Compact modules gain depth only when there is enough projected area. */
 export function drawFabricPlatform(ctx: CanvasRenderingContext2D, points: FabricPoint[], options: {
@@ -105,8 +141,13 @@ export function drawFabricPlatform(ctx: CanvasRenderingContext2D, points: Fabric
     const depth = fabricPlatformDepth(points, Boolean(stroke), options.pitch ?? 0);
     ctx.save();
     ctx.globalAlpha = opacity;
-    drawSides(ctx, points, depth, dark, stroke ?? c.edge);
-    roundedPolygon(ctx, points, depth > .3 ? 0 : radius);
+    if (depth >= .3) {
+        const roof = fabricPlatformOutline(points);
+        drawPlatformSide(ctx, roof, depth, dark, stroke ?? c.edge);
+        tracePlatform(ctx, roof);
+    } else {
+        roundedPolygon(ctx, points, radius);
+    }
     ctx.fillStyle = fill;
     ctx.fill();
     if (tint) {
