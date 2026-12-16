@@ -32,6 +32,9 @@ const nodeGlyphs: Readonly<Record<string, string>> = {
     S3_OBJECT: 'M2 3H10 M2 6H10 M2 9H7',
 };
 const fallbackGlyph = 'M4 6H8';
+/** Painted space between a glyph and the name under it. The hit target covers
+ * this seam, otherwise the schema plate underneath takes the pointer. */
+const OBJECT_LABEL_GAP = 7;
 const typeColor = fabricAccent;
 const nightInk: Readonly<Record<string, string>> = {
     '#d9e4ef': '#0b1220', '#e5eef9': '#233e60', '#edf3f9': '#18283e', '#356ca9': '#6ba7ea',
@@ -575,7 +578,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                     const priority = state === 'selected' ? -3 : state === 'hover' ? -2 : hot || linked ? -1 : 5;
                     const typedGroup = !isStandalone && p.region?.type === p.node.asset_type && Boolean(territory);
                     const showType = !typedGroup && (isStandalone || hot || linked || fitOverview && model.points.size <= 24);
-                    label(showType ? `${ruAssetLabel(p.node.asset_type)} · ${name}` : name, { x: v.x, y: Math.max(...geometry.base.map(q => q.y)) + 7 }, priority, 300, a, hot || linked, true, p);
+                    label(showType ? `${ruAssetLabel(p.node.asset_type)} · ${name}` : name, { x: v.x, y: Math.max(...geometry.base.map(q => q.y)) + OBJECT_LABEL_GAP }, priority, 300, a, hot || linked, true, p);
                 }
             };
             const paintPoints = new Set<ObjectPoint>(focusedPoints);
@@ -635,7 +638,13 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 while (name.length > 1 && ctx.measureText(name).width > tw - 6)
                     name = name.slice(0, -2) + '…';
                 ctx.fillText(name, l.p.x, r.t + 12, tw - 6);
-                if (l.target) drawnLabels.push({ ...r, target: l.target });
+                if (l.target) drawnLabels.push({
+                    ...r,
+                    // Overlap the glyph by 2px so the stroke, which sits outside
+                    // the hit polygon, cannot leave a schema-owned sliver.
+                    t: r.t - (l.below && 'node' in l.target ? OBJECT_LABEL_GAP + 2 : 0),
+                    target: l.target,
+                });
                 ctx.globalAlpha = 1;
             }
             hits.current = drawn;
