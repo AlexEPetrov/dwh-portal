@@ -7,6 +7,7 @@ import LineageInspector from '../components/LineageInspector';
 import LineagePanoramaCanvas, { type AtlasOrientation } from '../components/LineagePanoramaCanvas';
 import CatalogViewSwitch, { CatalogViewTitle, atlasHref, explorerHref } from '../components/CatalogViewSwitch';
 import { exportCatalogGraph, scopeCatalogExport } from '../catalogGraphExport';
+import { hasSourceContext, includeExportSources } from '../catalogExportScope';
 import { LineageSnapshotContext } from '../lineageSnapshot';
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
 import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
@@ -37,7 +38,9 @@ const LineagePanoramaPage = () => {
     const schemaGraph = useMemo(() => schema.data && raw.data ? catalogWithSchemas(schema.data.nodes, schema.data.edges, raw.data.nodes) : null, [schema.data, raw.data]);
     const requested = params.get('focus') ?? assetId;
     const original = useMemo(() => resolveAtlasAsset(catalog?.nodes ?? [], requested) ?? resolveAtlasAsset(schemaGraph?.nodes ?? [], requested), [catalog, schemaGraph, requested]);
-    const context: AtlasContext = params.get('from') === 'sources' || assetContext(original) === 'sources' ? 'sources' : 'schema';
+    const hasSources = hasSourceContext(raw.data?.nodes ?? []);
+    const hasSchemas = Boolean(schemaGraph?.nodes.length);
+    const context: AtlasContext = hasSources && (params.get('from') === 'sources' || assetContext(original) === 'sources' || !hasSchemas) ? 'sources' : 'schema';
     const payload = context === 'schema' ? schema.data : raw.data;
     const graph = context === 'schema' ? schemaGraph : catalog;
     const fullModel = useMemo(() => graph ? buildAtlasModel(graph.nodes, graph.edges, context) : null, [graph, context]);
@@ -153,12 +156,13 @@ const LineagePanoramaPage = () => {
     const showInspector=Boolean(active&&inspectorOpen&&model?.points.has(active.id));
     const visiblePage = Math.min(page, Math.max(0, Math.ceil(results.length / 40) - 1));
     const download = async () => {
-        if (!graph || !payload || offline) return;
+        if (!catalog || !raw.data || offline) return;
         setExporting(true); setExportError(null);
         try {
-            const data = { ...graph, unresolved_targets: targets, collector_freshness: payload.collector_freshness };
-            const scoped = projection ? { ...data, ...projection, rootId: selectedId } : scopeCatalogExport(data, active);
-            await exportCatalogGraph(active?.display_name ?? 'Атлас данных', scoped, scoped.rootId);
+            const data = { ...catalog, unresolved_targets: raw.data.unresolved_targets, collector_freshness: raw.data.collector_freshness };
+            const scoped = projection ? includeExportSources(data, projection.nodes) : scopeCatalogExport(data, active);
+            const rootId = resolveAtlasAsset(scoped.nodes, selectedId, active)?.id;
+            await exportCatalogGraph(active?.display_name ?? 'Атлас данных', scoped, rootId);
         } catch (error: unknown) {
             setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
         } finally { setExporting(false); }
@@ -174,7 +178,7 @@ const LineagePanoramaPage = () => {
     {exportError && <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError}/>}
     {raw.isPending || schema.isPending ? <div className="lm-state"><Spin /></div> : raw.isError || schema.isError ? <Alert type="error" showIcon message="Не удалось загрузить атлас" description={raw.error?.message ?? schema.error?.message}/> : !model || !graph ? <Alert type="info" showIcon message="Нет данных каталога"/> : <>
       <div className="lm-toolbar la-toolbar">
-        <div className="lm-switch" role="group" aria-label="Контекст атласа"><button aria-pressed={context === 'schema'} onClick={() => switchContext('schema')}>От схем</button><button aria-pressed={context === 'sources'} onClick={() => switchContext('sources')}>От источников данных</button></div>
+        {hasSources && <div className="lm-switch" role="group" aria-label="Контекст атласа"><button aria-pressed={context === 'schema'} disabled={!hasSchemas} onClick={() => switchContext('schema')}>От схем</button><button aria-pressed={context === 'sources'} onClick={() => switchContext('sources')}>От источников данных</button></div>}
         <div className="la-breadcrumb"><button onClick={reset}>Вся карта</button>{territory && <><span>/</span><button onClick={() => select(territory.assetId, true)}>{territory.label}</button></>}{active && active.id !== territory?.assetId && <><span>/</span><span title={active.qualified_name}>{active.display_name}</span></>}</div>
         <div className="la-search"><div className="la-search-top"><input aria-label="Поиск по каталогу" placeholder="Поиск по Атласу…" value={search} onFocus={()=>setSearchOpen(true)} onChange={e=>{setSearch(e.target.value);setLetter('all');setPage(0);setSearchOpen(true);}} onKeyDown={e=>{if(e.key==='Escape')setSearchOpen(false);if(e.key==='Enter'&&results[visiblePage*40])select(results[visiblePage*40].id,true);}}/><button aria-label="Очистить поиск" onClick={clearSearch}>×</button><button className="lm-button" aria-label="Результаты поиска" aria-expanded={searchOpen} onClick={()=>setSearchOpen(v=>!v)}>▾</button></div>
         {searchOpen&&<div className="la-search-popover"><div className="la-search-filters"><select aria-label="Тип объекта" value={filter} onChange={e=>{setFilter(e.target.value);setLetter('all');setPage(0);}}><option value="all">Все типы · {allNodes.length}</option>{categories.map(([type,count])=><option key={type} value={type}>{ruAssetLabel(type)} · {count}</option>)}</select><select aria-label="Категория" value={kind} onChange={e=>{setKind(e.target.value);setLetter('all');setPage(0);}}><option value="all">Все категории</option>{kinds.map(k=><option key={k} value={k}>{k}</option>)}</select>{(baseResults.length>40||letter!=='all')&&<select aria-label="Первая буква" value={letter} onChange={e=>{setLetter(e.target.value);setPage(0);}}><option value="all">Все буквы</option>{letters.map(([l,count])=><option key={l} value={l}>{l} · {count}</option>)}</select>}</div>

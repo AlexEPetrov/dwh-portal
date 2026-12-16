@@ -1,5 +1,7 @@
 import type { FreshnessItem, LineageEdge, LineageNode, UnresolvedTarget } from '@shared/api/generated';
 import { flowEndpoints } from './components/lineageFlow';
+import { includeExportSources, isSourceContextNode } from './catalogExportScope';
+import { scopePanorama } from './lineagePanoramaModel';
 import { lineagePaths } from './lineagePaths';
 import type { LineageExportPayload } from './lineageSnapshot';
 
@@ -401,6 +403,7 @@ export const schemaSelectionExport = (
   edges: LineageEdge[],
   unresolvedTargets: readonly UnresolvedTarget[],
   schemas: readonly SchemaExportRoot[],
+  sourceIds: readonly string[] = [],
 ): Pick<LineageGraphParts, 'nodes' | 'edges' | 'unresolved_targets'> => {
   const fullKeys = new Set<string>();
   const partialIds = new Set<string>();
@@ -413,22 +416,29 @@ export const schemaSelectionExport = (
     if (fullKeys.has(key)) continue;
     for (const id of schema.onlyIds) partialIds.add(id);
   }
-  const keptNodes = nodes.filter((node) => {
-    if (!RELATION_TYPES.has(node.asset_type)) return true;
+  const selected = nodes.filter((node) => {
+    if (!RELATION_TYPES.has(node.asset_type)) return false;
     const key = schemaKey(node.database ?? '', node.schema_name ?? '');
     return fullKeys.has(key) || partialIds.has(node.id);
   });
-  const ids = new Set(keptNodes.map((node) => node.id));
-  const keptEdges = edges.filter((edge) => ids.has(edge.from_asset_id) && ids.has(edge.to_asset_id));
-  const business = businessLineageExport(keptNodes, keptEdges, unresolvedTargets, []);
-  const present = new Set(business.nodes.map((node) => node.id));
+  // Explicitly selected sources export their actual upstream/downstream context.
+  // A schema/table selection alone still cannot pull in unselected DB relations.
+  const sourceSet = new Set(nodes.filter(node => isSourceContextNode(node) && sourceIds.includes(node.id)).map(node => node.id));
+  const [sourceRoot, ...otherSources] = sourceSet;
+  if (sourceRoot) {
+    const sourceScope = scopePanorama(nodes, edges, sourceRoot, 'both', true, otherSources);
+    selected.push(...sourceScope.nodes.filter(node => RELATION_TYPES.has(node.asset_type) || isSourceContextNode(node)));
+  }
+  const raw = includeExportSources({ nodes, edges, unresolved_targets: [...unresolvedTargets], collector_freshness: [] }, selected);
+  const presented = withSchemaNodes(raw.nodes, raw.edges);
+  const present = new Set(presented.nodes.map(node => node.id));
   const missing = [...new Map(
     schemas
       .map((schema) => emptySchemaNode(schema.database.trim(), schema.schema.trim()))
       .filter((node) => !present.has(node.id))
       .map((node) => [node.id, node] as const),
   ).values()];
-  return { ...business, nodes: [...business.nodes, ...missing] };
+  return { ...presented, unresolved_targets: raw.unresolved_targets, nodes: [...presented.nodes, ...missing] };
 };
 
 /** Fetch the viewer template and save one self-contained HTML file. */

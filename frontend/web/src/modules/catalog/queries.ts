@@ -22,6 +22,7 @@ import type { CancelablePromise } from '@shared/api/generated/core/CancelablePro
 import { useQuery } from '@tanstack/react-query';
 import { useContext, useMemo } from 'react';
 import { businessLineageExport } from './lineageExport';
+import { hasSourceContext } from './catalogExportScope';
 import { LineageSnapshotContext, snapshotGraph } from './lineageSnapshot';
 
 /** Consume Query's signal and cancel the generated transport, not just its observer. */
@@ -171,8 +172,9 @@ export const useCatalogSchemaPanorama = () => {
     const source = query.data;
     const data = useMemo(() => {
         if (!source) return source;
-        if (snapshot && source.nodes.every((node) =>
-            ['SCHEMA', 'TABLE', 'VIEW', 'MATERIALIZED_VIEW'].includes(node.asset_type))) return source;
+        if (snapshot && !hasSourceContext(source.nodes) &&
+            (source.edges.some(edge => edge.relationship_type === 'CONTAINS') ||
+             source.nodes.every(node => node.asset_type === 'SCHEMA' || node.asset_type === 'DATABASE'))) return source;
         const business = businessLineageExport(source.nodes, source.edges, source.unresolved_targets);
         return { ...business, collector_freshness: source.collector_freshness };
     }, [source, snapshot]);

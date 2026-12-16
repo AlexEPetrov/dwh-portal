@@ -1,6 +1,5 @@
-import { getAssetLineage, listAssets, type AssetListItem, type LineageNode } from '@shared/api/generated';
+import { listLineagePanorama, listAssets, type AssetListItem, type LineageNode } from '@shared/api/generated';
 import {
-  mergeLineageGraphs,
   nodeDescription,
   schemaSelectionExport,
   withNodeDescription,
@@ -25,7 +24,6 @@ export type SelectedRelation = {
 };
 
 const PAGE_SIZE = 200;
-const LINEAGE_BATCH = 6;
 const RELATION_TYPES = 'TABLE,VIEW,MATERIALIZED_VIEW';
 
 const listRelations = async (database: string, schema: string) => {
@@ -73,6 +71,7 @@ const requirePlace = (label: string, database: string, schema: string) => {
 export const loadSchemaExportGraph = async (
   schemas: readonly SelectedSchema[],
   relations: readonly SelectedRelation[] = [],
+  sources: readonly LineageNode[] = [],
 ): Promise<LineageGraphParts & { title: string }> => {
   const roots = schemas.map((schema) => {
     const place = requirePlace(schema.display_name, schema.database, schema.schema);
@@ -101,13 +100,9 @@ export const loadSchemaExportGraph = async (
       schema_name: relation.schema,
     }, relation.description));
   }
-  const members = [...new Map(listed.map((node) => [node.id, node])).values()];
-  const graphs = [];
-  for (let index = 0; index < members.length; index += LINEAGE_BATCH) {
-    const batch = members.slice(index, index + LINEAGE_BATCH);
-    graphs.push(...await Promise.all(batch.map((node) => getAssetLineage({ assetId: node.id }))));
-  }
-  const merged = mergeLineageGraphs(graphs);
+  const members = [...new Map([...listed, ...sources].map((node) => [node.id, node])).values()];
+  // Fetch the complete active graph only when exporting, not when browsing the registry.
+  const merged = await listLineagePanorama();
   const nodes = new Map(merged.nodes.map((node) => [node.id, node]));
   for (const member of members) {
     const existing = nodes.get(member.id);
@@ -138,6 +133,7 @@ export const loadSchemaExportGraph = async (
     merged.edges,
     merged.unresolved_targets,
     [...roots, ...partialRoots.values()],
+    sources.map(node => node.id),
   );
   const partialTitles = [...partialRoots.values()].map(
     (root) => `${root.database}.${root.schema} · ${root.names.join(', ')}`,
@@ -145,6 +141,6 @@ export const loadSchemaExportGraph = async (
   return {
     ...graph,
     collector_freshness: merged.collector_freshness,
-    title: [...roots.map((root) => root.display_name), ...partialTitles].join(', '),
+    title: [...roots.map((root) => root.display_name), ...partialTitles, ...sources.map(node => node.display_name)].join(', '),
   };
 };

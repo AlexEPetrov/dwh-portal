@@ -80,7 +80,7 @@ const LineageExplorer = () => {
     setExporting(true);
     setExportError(null);
     try {
-      const scoped = scopeCatalogExport(data, inspected, context === 'schema');
+      const scoped = scopeCatalogExport(data, inspected);
       await exportCatalogGraph(inspected?.display_name || 'Проводник', scoped, scoped.rootId);
     } catch (error: unknown) {
       setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');

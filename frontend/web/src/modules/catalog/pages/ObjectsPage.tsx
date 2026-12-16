@@ -17,6 +17,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import CatalogViewSwitch, { CatalogViewTitle } from '../components/CatalogViewSwitch';
 import { atlasHref, catalogContextFor, explorerHref, registryFocus, rememberRegistryFilters } from '../catalogViewNavigation';
 import { exportCatalogGraph } from '../catalogGraphExport';
+import { isSourceContextNode } from '../catalogExportScope';
 import { readCatalogFilters, updateCatalogFilters, type CatalogFilters } from '../navigation';
 import { useCatalogAsset, useCatalogAssets } from '../queries';
 import { loadSchemaExportGraph, type SelectedRelation, type SelectedSchema } from '../schemaHtmlExport';
@@ -37,7 +38,8 @@ const PAGE_SIZE_OPTIONS = ['10', '25', '50', '100'] as const;
 
 type HtmlPick =
   | ({ kind: 'schema' } & SelectedSchema)
-  | ({ kind: 'relation' } & SelectedRelation);
+  | ({ kind: 'relation' } & SelectedRelation)
+  | { kind: 'source'; node: import('@shared/api/generated').LineageNode };
 
 const htmlPick = (row: AssetListItem): HtmlPick | undefined => {
   if (row.qualified_name.startsWith('unresolved:')) return undefined;
@@ -60,6 +62,10 @@ const htmlPick = (row: AssetListItem): HtmlPick | undefined => {
       description: row.description,
     };
   }
+  if (isSourceContextNode(row)) return { kind: 'source', node: {
+    id: row.id, asset_type: row.asset_type, qualified_name: row.qualified_name,
+    name: row.name, display_name, database: row.database, schema_name: row.schema_name,
+  } };
   return undefined;
 };
 
@@ -69,7 +75,7 @@ const htmlPickLabel = (row: AssetListItem) => {
   if (row.asset_type === 'VIEW' || row.asset_type === 'MATERIALIZED_VIEW') {
     return `Включить представление в HTML: ${row.display_name}`;
   }
-  return undefined;
+  return htmlPick(row) ? `Включить объект в HTML: ${row.display_name}` : undefined;
 };
 
 type ObjectsGridProps = {
@@ -195,10 +201,11 @@ const ObjectsGrid = memo(({ filters, exactItem, exactFreshness, onFreshness }: O
     const picks = [...selected.values()];
     const schemas = picks.filter((pick): pick is { kind: 'schema' } & SelectedSchema => pick.kind === 'schema');
     const relations = picks.filter((pick): pick is { kind: 'relation' } & SelectedRelation => pick.kind === 'relation');
-    if (!schemas.length && !relations.length) return;
+    const sources = picks.flatMap(pick => pick.kind === 'source' ? [pick.node] : []);
+    if (!schemas.length && !relations.length && !sources.length) return;
     setExporting(true);
     setExportError(null);
-    void loadSchemaExportGraph(schemas, relations)
+    void loadSchemaExportGraph(schemas, relations, sources)
       .then((graph) => exportCatalogGraph(graph.title, graph))
       .catch((error: unknown) => {
         setExportError(error instanceof Error ? error.message : 'Не удалось скачать HTML-граф');
@@ -212,7 +219,7 @@ const ObjectsGrid = memo(({ filters, exactItem, exactFreshness, onFreshness }: O
       style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 12 }}
     >
       <Space align="center" style={{ flexShrink: 0 }}>
-        <Tooltip title={selected.size === 0 ? 'Отметьте схемы, таблицы или представления. Включите нужный тип, если их не видно в списке.' : undefined}>
+        <Tooltip title={selected.size === 0 ? 'Отметьте объекты каталога, включая источники данных.' : undefined}>
           <span>
             <Button
               icon={<DownloadOutlined />}
@@ -225,7 +232,7 @@ const ObjectsGrid = memo(({ filters, exactItem, exactFreshness, onFreshness }: O
           </span>
         </Tooltip>
         <Typography.Text type="secondary">
-          Схема входит целиком. Отдельная таблица или представление добавляет свою схему только с отмеченными объектами.
+          Схемы и отмеченные объекты экспортируются вместе с их источниками и обработкой.
         </Typography.Text>
       </Space>
       {exportError ? <Alert type="error" showIcon message="Не удалось скачать HTML-граф" description={exportError} /> : null}
