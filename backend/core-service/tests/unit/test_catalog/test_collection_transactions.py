@@ -31,6 +31,11 @@ def portal_database(tmp_path):
 
     with engine.begin() as connection:
         connection.execute(text("CREATE TABLE snapshot (name TEXT PRIMARY KEY)"))
+        connection.execute(
+            text(
+                "CREATE TABLE portal_asset_snapshots (id TEXT PRIMARY KEY, asset_id TEXT, snapshot_at DATETIME)"
+            )
+        )
         connection.execute(text("INSERT INTO snapshot VALUES ('previous')"))
         connection.execute(text("""
             CREATE TABLE portal_collection_runs (
@@ -42,6 +47,27 @@ def portal_database(tmp_path):
         yield sessionmaker(bind=engine)
     finally:
         engine.dispose()
+
+
+def test_sql_retention_preserves_monthly_keys(portal_database):
+    import uuid
+
+    asset = uuid.uuid4().hex
+    with portal_database.begin() as session:
+        for day in ("2026-11-10", "2026-11-30", "2026-12-01"):
+            session.execute(
+                text("INSERT INTO portal_asset_snapshots VALUES (:id, :asset, :stamp)"),
+                {"id": uuid.uuid4().hex, "asset": asset, "stamp": day + " 00:00:00+03:00"},
+            )
+    store = SqlPortalStore(portal_database)
+    assert store.maintain_snapshots(datetime.date(2026, 12, 10), prune=True).snapshots == 1
+    assert store.maintain_snapshots(datetime.date(2026, 12, 11), prune=True).deleted == 1
+    with portal_database() as session:
+        assert session.execute(
+            text(
+                "SELECT substr(snapshot_at, 1, 10) FROM portal_asset_snapshots ORDER BY snapshot_at"
+            )
+        ).scalars().all() == ["2026-11-30", "2026-12-01"]
 
 
 def _write_snapshot(store, name):

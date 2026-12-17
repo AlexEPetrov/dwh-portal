@@ -33,6 +33,7 @@ from domains.catalog.models import (
     StorageSummary,
 )
 from domains.catalog.search import SEARCH_WHITESPACE, compact_catalog_text
+from domains.catalog.snapshot_retention import Retention, retain_snapshots
 from infrastructure.db.models.portal import (
     PORTAL_SCHEMA,
     PortalAssetColumnDbModel,
@@ -626,6 +627,20 @@ class SqlPortalStore:
                 .order_by(PortalAssetColumnDbModel.ordinal)
             ).all()
             return [self._column_from_row(row) for row in rows]
+
+    def maintain_snapshots(self, today: datetime.date, *, prune: bool) -> Retention:
+        """Stream narrow keys and delete redundant rows in one rollback-safe transaction."""
+        snapshot = PortalAssetSnapshotDbModel
+        keys = (snapshot.asset_id, snapshot.snapshot_at, snapshot.id)
+        stmt = select(*keys).order_by(*keys).execution_options(yield_per=1000)
+        with self._session(commit=prune) as session:
+
+            def remove(ids: list[uuid.UUID]) -> int:
+                command = delete(snapshot.__table__).where(snapshot.id.in_(ids))
+                return session.execute(command).rowcount
+
+            with session.execute(stmt) as rows:
+                return retain_snapshots(rows, today, remove if prune else None)
 
     def add_snapshot(self, snapshot: AssetSnapshot) -> AssetSnapshot:
         with self._session(commit=True) as session:

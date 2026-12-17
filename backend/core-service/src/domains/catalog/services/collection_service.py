@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import datetime
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from domains.catalog.collection.transactions import collect_snapshots
 from domains.catalog.collection.runner import run_daily_collection
+from domains.catalog.collection.transactions import collect_snapshots
 from domains.catalog.db_targets import log_database_targets
 from domains.catalog.models import CollectorStatus
 from domains.catalog.repositories.collection_transactions import TransactionalCollectionStore
 from domains.catalog.repositories.ports import PortalStore
+from domains.catalog.snapshot_retention import MOSCOW
 from settings.portal import DwhCollectorSettings, PortalSettings
 
 AirflowLineageMode = Literal["catalog", "code"]
@@ -112,6 +115,14 @@ class CollectionService:
             for name, run in raw.items()
         }
         failed = any(item.status == CollectorStatus.FAILED.value for item in runs.values())
+        catalog = runs.get("catalog")
+        prune = (
+            not failed and catalog is not None and catalog.status == CollectorStatus.SUCCESS.value
+        )
+        retention = self._store.maintain_snapshots(
+            datetime.datetime.now(MOSCOW).date(), prune=prune
+        )
+        logging.getLogger(__name__).info("%s", retention.message())
         return CollectResult(
             reset=reset,
             airflow_lineage_mode=mode,

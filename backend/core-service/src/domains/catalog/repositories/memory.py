@@ -27,6 +27,7 @@ from domains.catalog.models import (
     StorageSummary,
 )
 from domains.catalog.search import compact_catalog_text
+from domains.catalog.snapshot_retention import Retention, retain_snapshots
 
 _STORAGE_TYPES = {
     AssetType.TABLE,
@@ -292,6 +293,21 @@ class InMemoryPortalStore:
             column.model_copy(deep=True)
             for column in sorted(columns, key=lambda item: item.ordinal)
         ]
+
+    def maintain_snapshots(self, today: datetime.date, *, prune: bool) -> Retention:
+        """Apply the same calendar policy to the in-memory snapshot list."""
+        with self._lock:
+            keys = sorted((s.asset_id, s.snapshot_at, s.id) for s in self.snapshots)
+            removed: set[uuid.UUID] = set()
+
+            def remove(ids: list[uuid.UUID]) -> int:
+                removed.update(ids)
+                return len(ids)
+
+            result = retain_snapshots(keys, today, remove if prune else None)
+            if removed:
+                self.snapshots[:] = [s for s in self.snapshots if s.id not in removed]
+            return result
 
     def add_snapshot(self, snapshot: AssetSnapshot) -> AssetSnapshot:
         with self._lock:

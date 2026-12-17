@@ -20,6 +20,7 @@ from domains.catalog.models import (
     RelationshipType,
     StorageSummary,
 )
+from domains.catalog.snapshot_retention import Retention
 
 
 class PortalStore(Protocol):
@@ -59,6 +60,8 @@ class PortalStore(Protocol):
     def replace_columns(self, asset_id: uuid.UUID, columns: list[AssetColumn]) -> None: ...
 
     def get_columns(self, asset_id: uuid.UUID) -> list[AssetColumn]: ...
+
+    def maintain_snapshots(self, today: datetime.date, *, prune: bool) -> Retention: ...
 
     def add_snapshot(self, snapshot: AssetSnapshot) -> AssetSnapshot: ...
 
