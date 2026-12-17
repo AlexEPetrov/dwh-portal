@@ -110,6 +110,30 @@ class PortalRelationshipDbModel(Base):
     attributes: Mapped[Dict[str, Any]] = mapped_column(type_=JSONB, default=dict)
 
 
+class PortalDbtBinding(Base):
+    """Physical resolution of one dbt resource, independent of catalog attributes."""
+
+    __tablename__ = "portal_dbt_bindings"
+    __table_args__ = (Index("ix_dbt_asset", "asset_id"), {"schema": PORTAL_SCHEMA})
+    project: Mapped[str] = mapped_column(String(64), primary_key=True)
+    environment: Mapped[str] = mapped_column(String(48), primary_key=True)
+    unique_id: Mapped[str] = mapped_column(Text(), primary_key=True)
+    asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{PORTAL_SCHEMA}.portal_assets.id"))
+    attributes: Mapped[dict] = mapped_column(JSONB)
+
+
+class PortalDbtEvidence(Base):
+    """One independent claim per project, environment and canonical edge."""
+
+    __tablename__ = "portal_dbt_evidence"
+    __table_args__ = (Index("ix_dbt_edge", "relationship_id"), {"schema": PORTAL_SCHEMA})
+    project: Mapped[str] = mapped_column(String(64), primary_key=True)
+    environment: Mapped[str] = mapped_column(String(48), primary_key=True)
+    relationship_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{PORTAL_SCHEMA}.portal_relationships.id"), primary_key=True
+    )
+
+
 class PortalChangeEventDbModel(Base):
     __tablename__ = "portal_change_events"
     __table_args__ = (

@@ -75,12 +75,25 @@ class ConfigurationTests(unittest.TestCase):
                 "${APP_LOC_LOGS_PATH_HOST}:/app/logs",
                 "${APP_DWH_AIRFLOW_DAGS_ROOT_HOST}:${APP_DWH_AIRFLOW_DAGS_ROOT}:ro",
                 "${APP_DWH_PYTHON_MODULES_ROOT_HOST}:${APP_DWH_PYTHON_MODULES_ROOT}:ro",
+                "${APP_DWH_DBT_ROOT_HOST:-dbt-empty}:${APP_DWH_DBT_ROOT:-/app/dbt}:ro",
                 "dsh-state:/var/lib/dsh",
             ],
         )
         base = yaml.safe_load((COMPOSE.parent / "docker-compose.yml").read_text())
         base_mounts = base["services"]["core-service"]["volumes"]
-        self.assertEqual(mounts[1:4], [base_mounts[1], *base_mounts[3:5]])
+        self.assertEqual(mounts[1:5], [base_mounts[1], *base_mounts[3:6]])
+        root = "${APP_DWH_DBT_ROOT_HOST:+${APP_DWH_DBT_ROOT:-/app/dbt}}"
+        self.assertEqual(
+            base["services"]["core-service"]["environment"]["APP_DWH_DBT_ROOT"], root
+        )
+        self.assertEqual(
+            compose["services"]["portal-harness"]["environment"].pop(
+                "APP_DWH_DBT_ROOT"
+            ),
+            root,
+        )
+        self.assertEqual(compose["volumes"].pop("dbt-empty"), {})
+        self.assertEqual(base["volumes"]["dbt-empty"], {})
         self.assertNotIn("local_storage", "\n".join(mounts))
         compose["services"]["portal-harness"]["volumes"] = mounts[-1:]
         self.assertEqual(

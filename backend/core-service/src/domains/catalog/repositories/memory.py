@@ -5,6 +5,7 @@ import threading
 import uuid
 from collections import defaultdict
 
+from domains.catalog.dbt import DbtSnapshot
 from domains.catalog.models import (
     Asset,
     AssetColumn,
@@ -46,6 +47,7 @@ class InMemoryPortalStore:
         self.columns: dict[uuid.UUID, list[AssetColumn]] = {}
         self.snapshots: list[AssetSnapshot] = []
         self.relationships: dict[uuid.UUID, Relationship] = {}
+        self.dbt_snapshots: dict[tuple[str, str], DbtSnapshot] = {}
         self.changes: dict[uuid.UUID, ChangeEvent] = {}
         self.diagnostics: list[DiscoveryDiagnostic] = []
         self.runs: list[CollectionRun] = []
@@ -365,6 +367,37 @@ class InMemoryPortalStore:
             for moment, values in sorted(buckets.items(), key=lambda item: item[0])
         ]
 
+    def replace_dbt_snapshot(self, snapshot: DbtSnapshot) -> None:
+        """Retire only edges for which this was the last remaining claim."""
+        with self._lock:
+            previous = self.dbt_snapshots.get(snapshot.scope)
+            kind = RelationshipType.DERIVED_FROM
+            self.dbt_snapshots[snapshot.scope] = snapshot
+            for src, dst in snapshot.edges:
+                key = (src, dst, kind.value)
+                if key not in self._relationship_index:
+                    edge = Relationship(
+                        from_asset_id=src,
+                        to_asset_id=dst,
+                        relationship_type=kind,
+                        source_provider="dbt",
+                    )
+                    self.relationships[edge.id] = edge
+                    self._relationship_index[key] = edge.id
+            if previous:
+                for src, dst in previous.edges - snapshot.edges:
+                    key = (src, dst, kind.value)
+                    edge_id = self._relationship_index.get(key)
+                    if (
+                        edge_id
+                        and self.relationships[edge_id].source_provider == "dbt"
+                        and not any(
+                            (src, dst) in other.edges for other in self.dbt_snapshots.values()
+                        )
+                    ):
+                        del self.relationships[edge_id]
+                        del self._relationship_index[key]
+
     def upsert_relationship(self, relationship: Relationship) -> Relationship:
         with self._lock:
             key = (
@@ -386,6 +419,13 @@ class InMemoryPortalStore:
                 if edge is None or edge.source_provider != source_provider:
                     continue
                 key = (edge.from_asset_id, edge.to_asset_id, str(edge.relationship_type))
+                if edge.relationship_type == RelationshipType.DERIVED_FROM and any(
+                    key[:2] in target.edges for target in self.dbt_snapshots.values()
+                ):
+                    edge.source_provider = "dbt"
+                    edge.attributes = {}
+                    edge.native_id = None
+                    continue
                 self.relationships.pop(edge_id)
                 self._relationship_index.pop(key, None)
 
@@ -489,6 +529,7 @@ class InMemoryPortalStore:
             self.columns.clear()
             self.snapshots.clear()
             self.relationships.clear()
+            self.dbt_snapshots.clear()
             self.changes.clear()
             self.diagnostics.clear()
             self.runs.clear()

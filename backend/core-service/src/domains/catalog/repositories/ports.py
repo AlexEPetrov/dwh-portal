@@ -4,6 +4,7 @@ import datetime
 import uuid
 from typing import Protocol
 
+from domains.catalog.dbt import DbtSnapshot
 from domains.catalog.models import (
     Asset,
     AssetColumn,
@@ -83,6 +84,8 @@ class PortalStore(Protocol):
         since: datetime.datetime | None = None,
         until: datetime.datetime | None = None,
     ) -> list[dict]: ...
+
+    def replace_dbt_snapshot(self, snapshot: DbtSnapshot) -> None: ...
 
     def upsert_relationship(self, relationship: Relationship) -> Relationship: ...
 

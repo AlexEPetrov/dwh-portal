@@ -70,6 +70,31 @@ def test_sql_retention_preserves_monthly_keys(portal_database):
         ).scalars().all() == ["2026-11-30", "2026-12-01"]
 
 
+def test_sql_dbt_shared_edges(portal_database):
+    from uuid import uuid4
+
+    from domains.catalog.dbt import DbtSnapshot
+
+    with portal_database.begin() as session:
+        session.execute(text("""CREATE TABLE portal_relationships (
+            id TEXT PRIMARY KEY, from_asset_id TEXT, to_asset_id TEXT,
+            relationship_type TEXT, source_provider TEXT, native_id TEXT, attributes JSON,
+            UNIQUE (from_asset_id, to_asset_id, relationship_type))"""))
+        session.execute(text("""CREATE TABLE portal_dbt_bindings (
+            project TEXT, environment TEXT, unique_id TEXT, asset_id TEXT, attributes JSON)"""))
+        session.execute(text("""CREATE TABLE portal_dbt_evidence (
+            project TEXT, environment TEXT, relationship_id TEXT)"""))
+    store = SqlPortalStore(portal_database)
+    src, dst = uuid4(), uuid4()
+    for name in ("a", "b", "a"):
+        store.replace_dbt_snapshot(DbtSnapshot(name, "prod", {"model": (src, {})}, {(src, dst)}))
+    (edge,) = store.list_relationships()
+    store.replace_dbt_snapshot(DbtSnapshot("a", "prod"))
+    assert store.list_relationships() == [edge]
+    store.replace_dbt_snapshot(DbtSnapshot("b", "prod"))
+    assert not store.list_relationships()
+
+
 def _write_snapshot(store, name):
     with store._session(commit=True) as session:
         session.execute(text("INSERT INTO snapshot VALUES (:name)"), {"name": name})

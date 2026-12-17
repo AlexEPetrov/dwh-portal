@@ -6,10 +6,25 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from typing import Iterator
 
-from sqlalchemy import and_, any_, bindparam, case, delete, func, or_, select, text
+from sqlalchemy import (
+    and_,
+    any_,
+    bindparam,
+    case,
+    delete,
+    func,
+    literal,
+    or_,
+    select,
+    text,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from domains.catalog.dbt import DbtSnapshot
 from domains.catalog.models import (
     Asset,
     AssetColumn,
@@ -41,6 +56,8 @@ from infrastructure.db.models.portal import (
     PortalAssetSnapshotDbModel,
     PortalChangeEventDbModel,
     PortalCollectionRunDbModel,
+    PortalDbtBinding,
+    PortalDbtEvidence,
     PortalDiscoveryDiagnosticDbModel,
     PortalRelationshipDbModel,
 )
@@ -715,6 +732,71 @@ class SqlPortalStore:
             for row in rows
         ]
 
+    def replace_dbt_snapshot(self, snapshot: DbtSnapshot) -> None:
+        """Publish one complete target atomically, never overwriting another provider."""
+        binding = PortalDbtBinding.__table__
+        evidence = PortalDbtEvidence.__table__
+        edge = PortalRelationshipDbModel.__table__
+        project, environment = snapshot.scope
+        kind = RelationshipType.DERIVED_FROM.value
+        with self._session(commit=True) as session:
+            for table in (binding, evidence):
+                session.execute(
+                    delete(table).where(
+                        table.c.project == project, table.c.environment == environment
+                    )
+                )
+            bindings = list(snapshot.bindings.items())
+            for start in range(0, len(bindings), 500):
+                session.execute(
+                    binding.insert(),
+                    [
+                        dict(
+                            project=project,
+                            environment=environment,
+                            unique_id=uid,
+                            asset_id=asset_id,
+                            attributes=attrs,
+                        )
+                        for uid, (asset_id, attrs) in bindings[start : start + 500]
+                    ],
+                )
+            pairs = sorted(snapshot.edges)
+            endpoints = (edge.c.from_asset_id, edge.c.to_asset_id)
+            for start in range(0, len(pairs), 500):
+                batch = pairs[start : start + 500]
+                insert = pg_insert(edge).on_conflict_do_nothing(
+                    index_elements=[*endpoints, edge.c.relationship_type]
+                )
+                session.execute(
+                    insert,
+                    [
+                        dict(
+                            id=uuid.uuid4(),
+                            from_asset_id=src,
+                            to_asset_id=dst,
+                            relationship_type=kind,
+                            source_provider="dbt",
+                            attributes={},
+                        )
+                        for src, dst in batch
+                    ],
+                )
+                claims = select(literal(project), literal(environment), edge.c.id).where(
+                    edge.c.relationship_type == kind, tuple_(*endpoints).in_(batch)
+                )
+                session.execute(
+                    evidence.insert().from_select(
+                        ["project", "environment", "relationship_id"], claims
+                    )
+                )
+            claimed = (
+                select(evidence.c.relationship_id)
+                .where(evidence.c.relationship_id == edge.c.id)
+                .exists()
+            )
+            session.execute(delete(edge).where(edge.c.source_provider == "dbt", ~claimed))
+
     def upsert_relationship(self, relationship: Relationship) -> Relationship:
         with self._session(commit=True) as session:
             existing = session.scalar(
@@ -751,12 +833,23 @@ class SqlPortalStore:
         ordered = sorted(ids, key=str)
         with self._session(commit=True) as session:
             for start in range(0, len(ordered), 500):
-                session.execute(
-                    delete(PortalRelationshipDbModel).where(
-                        PortalRelationshipDbModel.id.in_(ordered[start : start + 500]),
-                        PortalRelationshipDbModel.source_provider == source_provider,
-                    )
+                edge = PortalRelationshipDbModel.__table__
+                claims = PortalDbtEvidence.__table__
+                selected = (
+                    edge.c.id.in_(ordered[start : start + 500]),
+                    edge.c.source_provider == source_provider,
                 )
+                claimed = (
+                    select(claims.c.relationship_id)
+                    .where(claims.c.relationship_id == edge.c.id)
+                    .exists()
+                )
+                session.execute(
+                    update(edge)
+                    .where(*selected, claimed)
+                    .values(source_provider="dbt", native_id=None, attributes={})
+                )
+                session.execute(delete(edge).where(*selected, ~claimed))
 
     def list_relationships(
         self,

@@ -71,6 +71,7 @@ class EnvironmentExampleTests(unittest.TestCase):
                 "APP_LOC_LOGS_PATH_HOST",
                 "APP_DWH_AIRFLOW_DAGS_ROOT_HOST",
                 "APP_DWH_PYTHON_MODULES_ROOT_HOST",
+                "APP_DWH_DBT_ROOT_HOST",
             },
             expected,
         )
@@ -119,6 +120,7 @@ class EnvironmentExampleTests(unittest.TestCase):
             "APP_LOC_LOGS_PATH_HOST",
             "APP_DWH_AIRFLOW_DAGS_ROOT_HOST",
             "APP_DWH_PYTHON_MODULES_ROOT_HOST",
+            "APP_DWH_DBT_ROOT_HOST",
         ):
             self.assertEqual(values[key], "")
 

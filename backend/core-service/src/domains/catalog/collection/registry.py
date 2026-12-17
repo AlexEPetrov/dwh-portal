@@ -1,4 +1,5 @@
 """Configuration and loading of collection stages; no source-code analysis here."""
+
 from __future__ import annotations
 
 import datetime
@@ -27,12 +28,19 @@ _CONFIG_ALIASES = {
 
 
 def default_collector_specs(settings: DwhCollectorSettings) -> list[str]:
-    return list(BUILTIN_COLLECTORS)
+    specs = list(BUILTIN_COLLECTORS)
+    if settings.dbt_root or settings.dbt_manifests:
+        specs.append("dbt")
+    return specs
 
 
 def parse_collector_specs(settings: DwhCollectorSettings) -> list[str]:
     raw = (settings.lineage_adapters or "").strip()
-    return [part.strip() for part in raw.split(",") if part.strip()] if raw else default_collector_specs(settings)
+    return (
+        [part.strip() for part in raw.split(",") if part.strip()]
+        if raw
+        else default_collector_specs(settings)
+    )
 
 
 def resolve_collector_class(spec: str) -> type:
@@ -56,23 +64,39 @@ class FailedLoadCollector:
         self._error = error
 
     def collect(self, now: datetime.datetime | None = None):
-        return record_run(self._store, name=self.name,
-                          started=now or datetime.datetime.now(datetime.timezone.utc),
-                          status=CollectorStatus.FAILED, message=str(self._error),
-                          details={"error": str(self._error), "code": "ADAPTER_LOAD_FAILED"})
+        return record_run(
+            self._store,
+            name=self.name,
+            started=now or datetime.datetime.now(datetime.timezone.utc),
+            status=CollectorStatus.FAILED,
+            message=str(self._error),
+            details={"error": str(self._error), "code": "ADAPTER_LOAD_FAILED"},
+        )
 
 
-def load_lineage_collectors(store: PortalStore, settings: DwhCollectorSettings | None = None,
-                            *, lineage_provider: Any | None = None,
-                            metadata_provider: Any | None = None) -> list[Collector]:
+def load_lineage_collectors(
+    store: PortalStore,
+    settings: DwhCollectorSettings | None = None,
+    *,
+    lineage_provider: Any | None = None,
+    metadata_provider: Any | None = None,
+) -> list[Collector]:
     settings = settings or DwhCollectorSettings()
     collectors: list[Collector] = []
     kwargs = {"lineage_provider": lineage_provider, "metadata_provider": metadata_provider}
     for spec in parse_collector_specs(settings):
+        if spec == "dbt":
+            from domains.catalog.collection.collectors.dbt import dbt_collectors
+
+            collectors.extend(dbt_collectors(store, settings))
+            continue
         name = _collector_name(spec)
         try:
             cls = resolve_collector_class(spec)
-            if _CONFIG_ALIASES.get(spec, spec) in {"extraction_registry", BUILTIN_COLLECTORS["extraction_registry"]}:
+            if _CONFIG_ALIASES.get(spec, spec) in {
+                "extraction_registry",
+                BUILTIN_COLLECTORS["extraction_registry"],
+            }:
                 instance = cls(store, settings=settings, **kwargs)
             else:
                 instance = cls(store, settings, **kwargs)
