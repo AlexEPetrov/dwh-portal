@@ -126,6 +126,11 @@
 .la-page .lm-toolbar { border:0; padding:4px 0; }
 .la-page .lm-workspace { border-radius:10px; }
 .la-page .la-chain-card,.la-page .lp-legend,.la-page .lp-hover { background:var(--lm-paper); border-color:var(--lm-line); border-radius:8px; }
+/* Only the floating panel surface is translucent; text and buttons stay opaque. */
+.la-page :is(.la-chain-card,.lp-hover),
+.la-page[data-atlas-theme='dark'] :is(.la-chain-card,.lp-hover) {
+  background:color-mix(in srgb, var(--lm-paper) 90%, transparent);
+}
 .la-page .lp-controls button,.la-page .lp-controls span { background:var(--lm-paper); border-color:var(--lm-line); border-radius:5px; }
 .la-page .lp-controls button[aria-pressed='true'] { background:var(--lm-selected); color:var(--lm-accent); }
 .la-page .lp-legend svg { fill:none; stroke-width:1.15; }

@@ -47,6 +47,7 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 const rotate = (p: Point, a: number) => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
 const boundary = (r: Pick<Region, 'x' | 'y' | 'w' | 'h'>, p: Point) => { const dx = p.x - r.x, dy = p.y - r.y; const f = Math.min(dx ? r.w / 2 / Math.abs(dx) : Infinity, dy ? r.h / 2 / Math.abs(dy) : Infinity); return Number.isFinite(f) ? { x: r.x + dx * f, y: r.y + dy * f } : { x: r.x, y: r.y }; };
 export type AtlasOrientation = Pick<Camera, 'angle' | 'pitch'> & { mode: 'pan' | 'rotate' };
+export type AtlasFocus = { id: string; revision: number; recenter?: true };
 // Only the most recent camera for each projection is retained across view switches.
 const savedCameras = new Map<string, {
     selected?: string;
@@ -57,7 +58,7 @@ const savedCameras = new Map<string, {
     worldW: number;
     worldH: number;
 }>();
-const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, cameraKey, highlightedEdges, search, chainMode, dark, fitOverview, resetCameraOnMount, orientationRef, onOpenProperties }: {
+const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, cameraKey, highlightedEdges, search, chainMode, dark, fitOverview, resetCameraOnMount, orientationRef, onRecenter }: {
     model: AtlasModel;
     cameraKey: string;
     highlightedEdges?: ReadonlySet<string>;
@@ -69,12 +70,9 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     orientationRef?: MutableRefObject<AtlasOrientation>;
     onReset: () => void;
     selected?: string;
-    focus: {
-        id: string;
-        revision: number;
-    } | null;
+    focus: AtlasFocus | null;
     onSelect: (id: string) => void;
-    onOpenProperties: (id: string) => void;
+    onRecenter: (id: string) => void;
 }) => {
     const ref = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null);
     // Capture the last committed view before a keyed subgraph remount. Only the
@@ -106,7 +104,6 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     type HitTarget = ObjectPoint | Territory | District;
     const labelHits = useRef<{ target: HitTarget; l: number; r: number; t: number; b: number }[]>([]);
     const clickCandidate = useRef<HitTarget | null>(null);
-    const firstClick = useRef<HitTarget | null>(null);
     const clickValid = useRef(false);
     const fit = useMemo(() => {
         const { angle, pitch } = initialOrientation;
@@ -217,6 +214,18 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             moveCamera({ ...c, scale, x: size.w / 2 - v.x, y: size.h / 2 - v.y });
         }
     };
+    // Recenter one object (or its group platform), without fitting the entire
+    // chain or changing the current zoom / orthographic orientation.
+    const recenter = (id: string) => {
+        const point = model.points.get(id);
+        if (!point) return;
+        const territory = model.territoryByNode.get(id);
+        const anchor = territory && (territory.headerAssetId === id || point.node.asset_type === 'SCHEMA')
+            ? territory : point;
+        const current = liveCamera.current;
+        const offset = project(anchor, { ...current, x: 0, y: 0 });
+        moveCamera({ ...current, x: size.w / 2 - offset.x, y: size.h / 2 - offset.y });
+    };
     useEffect(() => {
         const el = host.current;
         if (!el)
@@ -250,8 +259,18 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         if (old.w >= 100 && old.h >= 100 && initialized.current === model)
             setCamera(c => c ? { ...c, x: c.x + (size.w - old.w) / 2, y: c.y + (size.h - old.h) / 2 } : c);
     }, [size]);
-    useEffect(() => { if (focus && size.w >= 100 && size.h >= 100)
-        center(focus.id); }, [focus, size, chain]);
+    const appliedRecenter = useRef<AtlasFocus | null>(null);
+    useEffect(() => {
+        if (!focus || size.w < 100 || size.h < 100) return;
+        if (!focus.recenter) {
+            center(focus.id);
+            return;
+        }
+        // A discrete gesture must not re-center again on a later resize.
+        if (appliedRecenter.current === focus || !model.points.has(focus.id)) return;
+        appliedRecenter.current = focus;
+        recenter(focus.id);
+    }, [focus, size, chain, model]);
     const wasChain = useRef(false);
     useEffect(() => {
         if (wasChain.current && !chainMode) {
@@ -740,18 +759,14 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         }} onClick={e => {
             if (e.detail > 1) return;
             const target = clickCandidate.current;
-            firstClick.current = target;
             if (!target) return;
             if ('node' in target) onSelect(target.node.id);
             else if ('assetId' in target) onSelect(target.assetId);
             else revealDistrict(target, e);
-        }} onLostPointerCapture={e => { if (drag.current?.id === e.pointerId) drag.current = null; }} onPointerCancel={e => { if (drag.current?.id === e.pointerId) drag.current = null; clickCandidate.current = null; firstClick.current = null; clickValid.current = false; setHover(null); }} onPointerLeave={() => setHover(null)} onDoubleClick={e => {
-            if (e.shiftKey || e.altKey || !clickValid.current) return;
-            // The first click may redraw labels; use the originally clicked object.
-            const target = firstClick.current;
-            firstClick.current = null;
-            if (!target || 'territories' in target) return;
-            onOpenProperties('node' in target ? target.node.id : target.assetId);
+        }} onLostPointerCapture={e => { if (drag.current?.id === e.pointerId) drag.current = null; }} onPointerCancel={e => { if (drag.current?.id === e.pointerId) drag.current = null; clickCandidate.current = null; clickValid.current = false; setHover(null); }} onPointerLeave={() => setHover(null)} onDoubleClick={e => {
+            if (e.shiftKey || e.altKey || !clickValid.current || !selected) return;
+            // Double-clicking the background works too: don't require a hit.
+            onRecenter(selected);
         }}/>
   <details className="lp-legend">
     <summary>Условные обозначения</summary>
@@ -775,7 +790,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             const header = model.points.get(hover.headerAssetId ?? hover.id);
             return header ? ruAssetLabel(header.node.asset_type) : 'Группа объектов';
           })()} · ${hover.count} ${ruCount(hover.count, 'объект', 'объекта', 'объектов')}`}</span>
-      <span>{'territories' in hover ? 'Клик — приблизить область' : 'Клик — связи · двойной клик — свойства'}</span>
+      <span>{'territories' in hover ? 'Клик — приблизить область' : 'Клик — связи · двойной клик — в центр'}</span>
     </div>
   )}
   <div className="lp-controls"><span>{level === 'regions' ? 'Территории' : level === 'objects' ? 'Объекты' : 'Названия и связи'} · {Math.round(cam.scale / fit.scale * 100)}%</span><button aria-pressed={mode === 'pan'} onClick={() => setMode('pan')}>Сдвиг</button><button aria-pressed={mode === 'rotate'} onClick={chooseRotate}>Поворот</button><button aria-label="Отдалить" onClick={() => zoom(1 / 1.25)}>−</button><button aria-label="Приблизить" onClick={() => zoom(1.25)}>+</button>{[['←', 48, 0], ['↑', 0, 48], ['↓', 0, -48], ['→', -48, 0]].map(([label, dx, dy]) => <button key={label} onClick={() => { stopAnimation(); setCamera(old => { const c = old ?? fit; return { ...c, x: c.x + Number(dx), y: c.y + Number(dy) }; }); }}>{label}</button>)}<button onClick={() => { stopAnimation(); setCamera(null); setMode('pan'); onReset(); }}>Вся область</button></div>

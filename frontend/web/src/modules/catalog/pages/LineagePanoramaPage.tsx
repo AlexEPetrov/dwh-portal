@@ -4,7 +4,7 @@ import { Alert, Button, ConfigProvider, Spin } from 'antd';
 import { useContext, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import LineageInspector from '../components/LineageInspector';
-import LineagePanoramaCanvas, { type AtlasOrientation } from '../components/LineagePanoramaCanvas';
+import LineagePanoramaCanvas, { type AtlasFocus, type AtlasOrientation } from '../components/LineagePanoramaCanvas';
 import CatalogViewSwitch, { CatalogViewTitle, atlasHref, explorerHref } from '../components/CatalogViewSwitch';
 import { exportCatalogGraph, scopeCatalogExport } from '../catalogGraphExport';
 import { hasSourceContext, includeExportSources, scopeSourceAtlas } from '../catalogExportScope';
@@ -15,6 +15,7 @@ import { nodeDescription } from '../lineageExport';
 import { scopePanorama } from '../lineagePanoramaModel';
 import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
 import { ruCardType as ruAssetLabel } from '../ruLabels';
+import { atlasCatalogCounters } from '../atlasCatalogCounters';
 const DARK_THEME = createAppTheme('dark');
 const russianPlural = new Intl.PluralRules('ru');
 const metricLabel = (count: number, one: string, few: string, many: string) => {
@@ -48,10 +49,7 @@ const LineagePanoramaPage = () => {
     const graph = context === 'schema' ? schemaGraph : sourceGraph;
     const fullModel = useMemo(() => graph ? buildAtlasModel(graph.nodes, graph.edges, context) : null, [graph, context]);
     const active = useMemo(() => resolveAtlasAsset(graph?.nodes ?? [], requested, original), [graph, requested, original]);
-    const [focus, setFocus] = useState<{
-        id: string;
-        revision: number;
-    } | null>(null);
+    const [focus, setFocus] = useState<AtlasFocus | null>(null);
     const [search, setSearch] = useState('');
     const [searchOpen, setSearchOpen] = useState(false);
     const [filter, setFilter] = useState('all');
@@ -91,13 +89,7 @@ const LineagePanoramaPage = () => {
     }, [graph, fullModel, subgraphRoot]);
     const projection = subgraph ?? compactGraph;
     const model=useMemo(()=>projection?buildAtlasModel(projection.nodes,projection.edges,context):fullModel,[projection,fullModel,context]);
-    const schemaCount = useMemo(() => {
-        let count = 0;
-        for (const point of model?.points.values() ?? []) {
-            if (point.node.asset_type === 'SCHEMA') count++;
-        }
-        return count;
-    }, [model]);
+    const catalogCounters = useMemo(() => atlasCatalogCounters(projection?.nodes ?? graph?.nodes ?? [], context), [projection, graph, context]);
     const objectCount = useMemo(() => model ? atlasObjectCount(model) : 0, [model]);
     const cameraKey = `${context}:${subgraph ? 'subgraph' : compactIds ? 'compact' : 'full'}`;
     const selectedId = active && model?.points.has(active.id) ? active.id : undefined;
@@ -130,10 +122,8 @@ const LineagePanoramaPage = () => {
             setFocus(null);
         setSearchOpen(false);
     };
-    const openProperties = (id: string) => {
-        select(id);
-        setFocus(null);
-        setInspectorOpen(true);
+    const recenter = (id: string) => {
+        setFocus(old => ({ id, revision: (old?.revision ?? 0) + 1, recenter: true }));
     };
     const reset = () => { setSubgraphRoot(null); setFocus(null); clearSearch(); navigate(atlasHref(undefined, context), { replace: true }); };
     const switchContext = (next: AtlasContext) => {
@@ -192,11 +182,7 @@ const LineagePanoramaPage = () => {
       <div className="la-status-strip">
         <div className="la-summary">
           <div className="lm-inline-metrics">
-            {model.districts.length > 0 && <span><b>{model.districts.length}</b> {metricLabel(model.districts.length, 'область', 'области', 'областей')}</span>}
-            {context === 'sources' && <span><b>{model.territories.length}</b> {metricLabel(model.territories.length, 'территория', 'территории', 'территорий')}</span>}
-            {(context === 'schema' || schemaCount > 0) && <span><b>{schemaCount}</b> {metricLabel(schemaCount, 'схема', 'схемы', 'схем')}</span>}
-            <span>Всего <b>{objectCount}</b> {metricLabel(objectCount, 'узел', 'узла', 'узлов')}</span>
-            <span><b>{model.flows.length}</b> {metricLabel(model.flows.length, 'зависимость', 'зависимости', 'зависимостей')}</span>
+            {catalogCounters.map(({ type, count, forms }) => <span key={type}><b>{count}</b> {metricLabel(count, ...forms)}</span>)}
           </div>
           {requested && !active && <span className="la-missing-object" role="status" title="Выбранный объект отсутствует в текущем каталоге">⚠ Объект не найден</span>}
           {searching && <div className="la-search-status" role="status"><span className="la-search-caption">Найдено: <b>{results.length}</b> · на текущей карте: <b>{fullSearch?.matches.size??0}</b>{compactIds?' · компактная карта':''}</span>{compactIds&&<button className="lm-button" onClick={()=>setCompactIds(null)}>Вернуться к карте</button>}<button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Сосредоточиться на найденном</button><button className="lm-button" onClick={clearSearch}>Сбросить поиск</button></div>}
@@ -206,12 +192,12 @@ const LineagePanoramaPage = () => {
           <span>Shift + перетаскивание — поворот</span>
           <span>Правая или средняя кнопка — сдвиг</span>
           <span>Клик по объекту — связи</span>
-          <span>Двойной клик — свойства</span>
+          <span>Двойной клик — в центр выбранного объекта</span>
         </div>
       </div>
       <div className={`lm-workspace la-workspace${showInspector ? ' has-inspector' : ''}`}>
         <section className="lm-map-panel">
-          <LineagePanoramaCanvas key={`${cameraKey}:${overviewRevision}:${subgraph ? subgraphRoot : ''}`} model={model} selected={selectedId} focus={focus} onSelect={select} onOpenProperties={openProperties} onReset={reset} cameraKey={cameraKey} highlightedEdges={chainMode || subgraph ? undefined : highlightedEdges} search={mapSearch} chainMode={chainMode} dark={dark} fitOverview={Boolean(subgraph)} orientationRef={atlasOrientation} resetCameraOnMount={overviewRevision > 0 && context === 'sources' && !selectedId && !compactIds}/>
+          <LineagePanoramaCanvas key={`${cameraKey}:${overviewRevision}:${subgraph ? subgraphRoot : ''}`} model={model} selected={selectedId} focus={focus} onSelect={select} onRecenter={recenter} onReset={reset} cameraKey={cameraKey} highlightedEdges={chainMode || subgraph ? undefined : highlightedEdges} search={mapSearch} chainMode={chainMode} dark={dark} fitOverview={Boolean(subgraph)} orientationRef={atlasOrientation} resetCameraOnMount={overviewRevision > 0 && context === 'sources' && !selectedId && !compactIds}/>
           {active && selectedId && (
             <aside className="la-chain-card" aria-label={chainMode ? 'Объект и связи' : 'Выбранный объект'}>
               <div className="la-chain-actions">
@@ -220,7 +206,7 @@ const LineagePanoramaPage = () => {
                 <Link className="lm-button" to={explorerHref(selectedId, context)}>В Проводник</Link>
                 <button type="button" className="lm-button" disabled={subgraphRoot === selectedId} onClick={() => { clearSearch(); setFocus(null); setSubgraphRoot(selectedId); }}>Подграф</button>
               </div>
-              <strong title={active.qualified_name} onDoubleClick={() => openProperties(selectedId)}>{active.display_name}</strong>
+              <strong title={active.qualified_name} onDoubleClick={() => recenter(selectedId)}>{active.display_name}</strong>
               {subgraph && <span>Подграф: {objectCount} об. · {model.flows.length} связей</span>}
               <span>{ruAssetLabel(active.asset_type)}{territory?.assetId === active.id ? ` · ${territory.count} ${metricLabel(territory.count, 'объект', 'объекта', 'объектов')}${active.asset_type === 'SCHEMA' ? ' внутри' : ''}` : ''}</span>
               {chainMode && active.asset_type === 'SCHEMA' && territory?.assetId === active.id && (
