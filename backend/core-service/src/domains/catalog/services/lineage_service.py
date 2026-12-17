@@ -51,19 +51,14 @@ class LineageService:
 
     def list_panorama(self) -> dict:
         """Complete active catalog snapshot, with one data-flow edge read."""
-        assets = {
-            asset.id: asset
-            for asset_type in AssetType
-            if asset_type != AssetType.DATABASE
-            for asset in self._list_active(asset_type)
-        }
+        nodes = self._store.panorama_assets()
+        assets = {asset.id for asset in nodes}
         edges = [
-            edge for edge in self._store.list_relationships(types=set(LINEAGE_RELATIONSHIP_TYPES))
+            edge
+            for edge in self._store.list_relationships(types=set(LINEAGE_RELATIONSHIP_TYPES))
             if edge.from_asset_id in assets and edge.to_asset_id in assets
         ]
-        nodes = sorted(assets.values(), key=lambda asset: (
-            asset.asset_type.value, asset.qualified_name, str(asset.id)
-        ))
+        nodes.sort(key=lambda asset: (asset.asset_type.value, asset.qualified_name, str(asset.id)))
         return {
             "nodes": nodes,
             "edges": sorted(edges, key=lambda edge: str(edge.id)),
@@ -73,7 +68,8 @@ class LineageService:
                     "qualified_name": asset.qualified_name,
                     "target_ref": asset.attributes.get("target_ref", {}),
                 }
-                for asset in nodes if asset.attributes.get("unresolved")
+                for asset in nodes
+                if asset.attributes.get("unresolved")
             ],
         }
 
@@ -114,11 +110,14 @@ class LineageService:
             return {"asset": None, "nodes": [], "edges": [], "unresolved_targets": []}
 
         edges = self._walk(asset_id)
-        node_ids = {asset_id}
+        node_ids = set()
         for edge in edges:
             node_ids.add(edge.from_asset_id)
             node_ids.add(edge.to_asset_id)
+        node_ids.discard(asset_id)
         assets = {asset.id: asset for asset in self._store.get_assets(node_ids)}
+        assets[asset_id] = origin
+        node_ids.add(asset_id)
 
         nodes: list[Asset] = []
         unresolved_targets = []

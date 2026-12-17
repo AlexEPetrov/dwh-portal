@@ -35,10 +35,11 @@ def settings(monkeypatch):
 @pytest.fixture(autouse=True)
 def portal_rest_auth_bypass():
     """Catalog MCP tests compare against REST; auth is covered separately."""
+    from tests.unit.helpers_auth import bypass_portal_auth
+
     from api.dependencies.security import get_principal
     from api.host import app as host_app
     from api.portal_host import app as portal_host_app
-    from tests.unit.helpers_auth import bypass_portal_auth
 
     bypass_portal_auth(host_app)
     bypass_portal_auth(portal_host_app)
@@ -348,8 +349,11 @@ def test_unicode_search_preserves_multiple_matches_without_auto_selecting():
 
 @pytest.mark.parametrize("method", ["initialize", "tools/list", "tools/call"])
 def test_token_mode_rejects_anonymous_service_keys_and_cookies(monkeypatch, method):
+    from api.dependencies.security import get_principal
     from api.host import app
 
+    # Exercise the real REST session boundary, not the comparison fixture's user.
+    app.dependency_overrides.pop(get_principal, None)
     monkeypatch.setenv("APP_MCP_ALLOW_ANONYMOUS_READ", "false")
     monkeypatch.setenv("APP_MCP_TOKEN", "test-mcp-only-credential")
     with TestClient(app) as client:

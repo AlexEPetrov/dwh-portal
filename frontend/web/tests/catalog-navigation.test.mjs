@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTypeUrl } from '../src/modules/catalog/assetTypes.ts';
 import { revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
-import { LINEAGE_EXPORT_TOKEN, businessLineageExport, connectedLineage, exportEntryPlan, exportObjectKey, exportOpenPath, exportOpenPlan, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
-import { lineagePaths } from '../src/modules/catalog/lineagePaths.ts';
-import { buildOverviewModel, buildSourceOverviewModel, initialOverviewSchema, overviewFreshnessText, schemaDetail } from '../src/modules/catalog/lineageOverviewModel.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
+import { LINEAGE_EXPORT_TOKEN, businessLineageExport, connectedLineage, exportEntryPlan, exportObjectKey, exportOpenPath, exportOpenPlan, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
+import { buildOverviewModel, buildSourceOverviewModel, initialOverviewSchema, overviewFreshnessText, schemaDetail } from '../src/modules/catalog/lineageOverviewModel.ts';
+import { lineagePaths } from '../src/modules/catalog/lineagePaths.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
 import { matchingResultsOption, overviewSearchParams, overviewSearchUrl } from '../src/modules/catalog/search.ts';
 
@@ -112,14 +112,15 @@ test('selected schemas become virtual sources and ignore unrelated relations', (
     const emptySchema = `schema:${JSON.stringify(['dwh', 'empty'])}`;
     assert.deepEqual(
         graph.nodes.map((item) => item.id).sort(),
-        [rawSchema, emptySchema, 'rawTable', 'rawView'].sort(),
+        [rawSchema, emptySchema, 'rawTable', 'rawView', 'src'].sort(),
     );
     const link = (from, to) => graph.edges.find((edge) => edge.from_asset_id === from && edge.to_asset_id === to);
     assert.equal(link(rawSchema, 'rawTable').relationship_type, 'CONTAINS');
     assert.equal(link(rawSchema, 'rawView').relationship_type, 'CONTAINS');
     assert.equal(link('rawView', 'rawTable').relationship_type, 'DERIVED_FROM');
     assert.equal(graph.nodes.find((item) => item.id === emptySchema).table_count, 0);
-    assert.equal(graph.nodes.some((item) => ['otherTable', 'dotted', 'src', 'loader'].includes(item.id)), false);
+    assert.equal(link('src', 'rawTable').relationship_type, 'EXTRACTS_TO');
+    assert.equal(graph.nodes.some((item) => ['otherTable', 'dotted', 'loader'].includes(item.id)), false);
 });
 
 test('a partial schema keeps only the selected tables and views', () => {
@@ -448,8 +449,16 @@ test('every type tile links to active objects with the same exact type and no da
         assert.deepEqual(Object.fromEntries(params), { type: key, status: 'active' });
         assert.equal(readCatalogFilters(params).type, key);
     }
+});
+
+test('Catalog shares one menu entry across the three online views including Registry', async () => {
+    const { catalogViews } = await import('../src/modules/catalog/catalogViewNavigation.ts');
+    assert.deepEqual(catalogViews.map(({ id, label }) => [id, label]), [
+        ['atlas', 'Атлас'], ['explorer', 'Проводник'], ['registry', 'Реестр'],
+    ]);
     const menu = readFileSync(new URL('../src/modules/catalog/menu.tsx', import.meta.url), 'utf8');
-    assert.ok(menu.includes("path: '/objects', label: 'Все объекты'"));
+    assert.match(menu, /path:\s*'\/lineage',\s*label:\s*'Каталог',\s*activePaths:\s*\['\/objects'\]/);
+    assert.doesNotMatch(menu, /path:\s*'\/objects'|Все объекты/);
 });
 
 test('overview replaces storage cards with type links and an independent live-files panel', () => {
@@ -489,12 +498,14 @@ test('object search isolates query notifications and loading in the grid subtree
     const grid = source.slice(source.indexOf('const ObjectsGrid ='), source.indexOf('const ObjectsHeader ='));
     const page = source.slice(source.indexOf('const ObjectsPage ='));
     assert.ok(grid.includes('useCatalogAssets('));
-    assert.ok(grid.includes('loading={assetsQuery.isPending || assetsQuery.isFetching}'));
+    assert.ok(grid.includes('const loading = !exactItem && (assetsQuery.isPending || assetsQuery.isFetching)'));
+    assert.ok(grid.includes('loading={loading}'));
+    assert.ok(grid.includes('aria-busy={loading}'));
     assert.ok(grid.includes('if (freshness) onFreshness(freshness)'));
     assert.ok(!page.includes('useCatalogAssets('));
     assert.ok(!page.includes('assetsQuery'));
-    assert.ok(page.includes('<ObjectsGrid filters={filters} onFreshness={onFreshness} />'));
-    assert.ok(page.includes('<ObjectsHeader freshness={freshness} />'));
+    assert.match(page, /<ObjectsGrid\s[^>]*filters=\{scopedFilters\}[^>]*exactItem=\{exactItem\}[^>]*onFreshness=\{onFreshness\}/);
+    assert.match(page, /<ObjectsHeader\s[^>]*freshness=\{freshness\}/);
 });
 
 test('restores every server-authored search filter without changing identifiers', () => {
@@ -645,7 +656,7 @@ test('lineage routes keep the overview, explorer and panorama apart; the old wor
     assert.equal(lineagePaths.overview, '/lineage');
     assert.equal(lineagePaths.explorer(), '/lineage/explorer');
     assert.equal(lineagePaths.explorer('a/b'), '/lineage/a%2Fb');
-        assert.equal(lineagePaths.panorama('x'), '/lineage/panorama/x');
+    assert.equal(lineagePaths.panorama('x'), '/lineage/panorama/x');
     const routes = readFileSync(new URL('../src/modules/catalog/index.tsx', import.meta.url), 'utf8');
     for (const path of ['/lineage', '/lineage/explorer', '/lineage/panorama/:assetId', '/lineage/:assetId']) {
         assert.ok(routes.includes(`path: '${path}'`), `Missing route: ${path}`);

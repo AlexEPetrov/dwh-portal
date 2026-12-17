@@ -60,11 +60,22 @@ def test_recent_snapshots_reads_newest_first_with_limit():
 
 def test_storage_without_ranking_reads_only_totals_and_schemas():
     session = MagicMock()
-    session.execute.return_value.one.return_value = (None, 0, 0, 0)
-    session.execute.return_value.all.return_value = []
+    session.execute.return_value = [(None, None, 10, 2, 12), ("raw", None, 10, 2, 12)]
     summary = SqlPortalStore(session=session).summarize_storage(largest_limit=0)
     assert summary.largest_objects == []
-    assert session.execute.call_count == 2
+    assert summary.total_bytes == summary.by_schema[0].total_bytes == 12
+    session.execute.assert_called_once()
+    sql = _sql(session.execute.call_args.args[0]).lower()
+    assert "lateral" in sql and "with ties" in sql and "rollup" in sql
+
+
+def test_panorama_assets_do_not_count_or_page():
+    session = MagicMock()
+    SqlPortalStore(session=session).panorama_assets()
+    session.scalars.assert_called_once()
+    sql = _sql(session.scalars.call_args.args[0]).lower()
+    assert "deleted_at is null" in sql and "asset_type !=" in sql
+    assert "count(" not in sql and "limit" not in sql
 
 
 def test_storage_history_is_grouped_in_sql():

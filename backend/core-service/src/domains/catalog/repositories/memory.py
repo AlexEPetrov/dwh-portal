@@ -70,6 +70,14 @@ class InMemoryPortalStore:
             return None
         return asset.model_copy(deep=True)
 
+    def panorama_assets(self) -> list[Asset]:
+        """Return active non-database nodes in one pass."""
+        return [
+            asset.model_copy(deep=True)
+            for asset in self.assets.values()
+            if asset.deleted_at is None and asset.asset_type != AssetType.DATABASE
+        ]
+
     def get_assets(self, asset_ids: set[uuid.UUID]) -> list[Asset]:
         """Return the requested assets, including soft-deleted rows, in one pass."""
         if not asset_ids:

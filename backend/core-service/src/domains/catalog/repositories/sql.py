@@ -167,6 +167,19 @@ class SqlPortalStore:
                 return None
             return self._asset_from_row(row)
 
+    def panorama_assets(self) -> list[Asset]:
+        """Read active non-database nodes without paging or counting."""
+        stmt = (
+            select(PortalAssetDbModel)
+            .where(
+                PortalAssetDbModel.deleted_at.is_(None),
+                PortalAssetDbModel.asset_type != AssetType.DATABASE.value,
+            )
+            .execution_options(yield_per=200)
+        )
+        with self._session() as session:
+            return [self._asset_from_row(row) for row in session.scalars(stmt)]
+
     def get_assets(self, asset_ids: set[uuid.UUID]) -> list[Asset]:
         """Load many assets, including soft-deleted rows, in one query."""
         if not asset_ids:
@@ -250,24 +263,22 @@ class SqlPortalStore:
     def summarize_storage(self, *, largest_limit: int = 20) -> StorageSummary:
         """Aggregate the latest snapshot of each sized active object."""
         with self._session() as session:
-            latest_times = (
-                select(
-                    PortalAssetSnapshotDbModel.asset_id.label("asset_id"),
-                    func.max(PortalAssetSnapshotDbModel.snapshot_at).label("snapshot_at"),
-                )
-                .group_by(PortalAssetSnapshotDbModel.asset_id)
-                .subquery()
-            )
+            # Reverse index lookup per active asset; preserve all timestamp ties.
+            snapshot = PortalAssetSnapshotDbModel
             latest = (
-                select(PortalAssetSnapshotDbModel)
-                .join(
-                    latest_times,
-                    and_(
-                        PortalAssetSnapshotDbModel.asset_id == latest_times.c.asset_id,
-                        PortalAssetSnapshotDbModel.snapshot_at == latest_times.c.snapshot_at,
-                    ),
+                select(
+                    snapshot.asset_id,
+                    snapshot.snapshot_at,
+                    snapshot.table_bytes,
+                    snapshot.index_bytes,
+                    snapshot.total_bytes,
+                    snapshot.row_estimate,
                 )
-                .subquery()
+                .where(snapshot.asset_id == PortalAssetDbModel.id)
+                .order_by(snapshot.snapshot_at.desc())
+                .fetch(1, with_ties=True)
+                .correlate(PortalAssetDbModel)
+                .lateral()
             )
             item_total = func.coalesce(
                 latest.c.total_bytes,
@@ -281,8 +292,9 @@ class SqlPortalStore:
                 PortalAssetDbModel.deleted_at.is_(None),
                 PortalAssetDbModel.asset_type.in_(_STORAGE_TYPE_VALUES),
             )
-            totals = session.execute(
+            grouped = session.execute(
                 select(
+                    schema_name,
                     func.max(latest.c.snapshot_at),
                     func.coalesce(func.sum(latest.c.table_bytes), 0),
                     func.coalesce(func.sum(latest.c.index_bytes), 0),
@@ -291,18 +303,18 @@ class SqlPortalStore:
                 .select_from(PortalAssetDbModel)
                 .join(latest, latest.c.asset_id == PortalAssetDbModel.id)
                 .where(*sized)
-            ).one()
-            schema_rows = [
-                SchemaStorageRow(schema_name=str(name), total_bytes=int(size or 0))
-                for name, size in session.execute(
-                    select(schema_name, func.sum(item_total))
-                    .select_from(PortalAssetDbModel)
-                    .join(latest, latest.c.asset_id == PortalAssetDbModel.id)
-                    .where(*sized)
-                    .group_by(schema_name)
-                    .order_by(func.sum(item_total).desc())
-                ).all()
-            ]
+                .group_by(func.rollup(schema_name))
+                .order_by(func.sum(item_total).desc())
+            )
+            schema_rows = []
+            # schema_name falls back to the non-null asset type; only the rollup is NULL.
+            for name, as_of, table_bytes, index_bytes, size in grouped:
+                if name is None:
+                    totals = (as_of, table_bytes, index_bytes, size)
+                else:
+                    schema_rows.append(
+                        SchemaStorageRow(schema_name=str(name), total_bytes=int(size))
+                    )
             largest_stmt = (
                 select(
                     PortalAssetDbModel,
@@ -765,7 +777,8 @@ class SqlPortalStore:
                 stmt = stmt.where(
                     PortalRelationshipDbModel.relationship_type.in_([item.value for item in types])
                 )
-            return [self._relationship_from_row(row) for row in session.scalars(stmt).all()]
+            rows = session.scalars(stmt.execution_options(yield_per=200))
+            return [self._relationship_from_row(row) for row in rows]
 
     def add_change(self, event: ChangeEvent) -> ChangeEvent:
         with self._session(commit=True) as session:
