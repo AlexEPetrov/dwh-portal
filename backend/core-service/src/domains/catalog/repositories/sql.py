@@ -303,7 +303,7 @@ class SqlPortalStore:
                     .order_by(func.sum(item_total).desc())
                 ).all()
             ]
-            largest_rows = session.execute(
+            largest_stmt = (
                 select(
                     PortalAssetDbModel,
                     latest.c.table_bytes,
@@ -315,7 +315,8 @@ class SqlPortalStore:
                 .where(*sized)
                 .order_by(item_total.desc(), PortalAssetDbModel.qualified_name.asc())
                 .limit(largest_limit)
-            ).all()
+            )
+            largest_rows = session.execute(largest_stmt).all() if largest_limit else []
             largest = []
             for asset_row, table_b, index_b, total_b, row_estimate in largest_rows:
                 item_total_bytes = int(
@@ -723,10 +724,12 @@ class SqlPortalStore:
         ordered = sorted(ids, key=str)
         with self._session(commit=True) as session:
             for start in range(0, len(ordered), 500):
-                session.execute(delete(PortalRelationshipDbModel).where(
-                    PortalRelationshipDbModel.id.in_(ordered[start:start + 500]),
-                    PortalRelationshipDbModel.source_provider == source_provider,
-                ))
+                session.execute(
+                    delete(PortalRelationshipDbModel).where(
+                        PortalRelationshipDbModel.id.in_(ordered[start : start + 500]),
+                        PortalRelationshipDbModel.source_provider == source_provider,
+                    )
+                )
 
     def list_relationships(
         self,

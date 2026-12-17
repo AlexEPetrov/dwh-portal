@@ -158,7 +158,9 @@ class InMemoryPortalStore:
 
             items.sort(key=search_order)
         else:
-            items.sort(key=lambda item: getattr(item, sort_key, item.qualified_name), reverse=reverse)
+            items.sort(
+                key=lambda item: getattr(item, sort_key, item.qualified_name), reverse=reverse
+            )
         total = len(items)
         start = max(query.page - 1, 0) * query.page_size
         page_items = [item.model_copy(deep=True) for item in items[start : start + query.page_size]]
@@ -208,6 +210,8 @@ class InMemoryPortalStore:
             total_bytes += item_total
             schema_name = asset.attributes.get("schema") or asset.asset_type.value
             by_schema[str(schema_name)] += item_total
+            if not largest_limit:
+                continue
             largest.append(
                 StorageObjectRow(
                     asset_id=asset.id,

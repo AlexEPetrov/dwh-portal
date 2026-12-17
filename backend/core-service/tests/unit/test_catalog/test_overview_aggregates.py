@@ -1,5 +1,6 @@
 import datetime
 import uuid
+from unittest.mock import Mock
 
 from domains.catalog.models import (
     Asset,
@@ -88,13 +89,43 @@ def test_overview_change_totals_are_not_capped_by_recent_list(store, now):
             )
         )
 
-    overview = OverviewService(store).get_overview()
+    tracked = Mock(wraps=store)
+    overview = OverviewService(tracked).get_overview()
+    tracked.get_asset.assert_not_called()
+    tracked.get_assets.assert_called_once_with({asset.id})
+    tracked.summarize_storage.assert_called_once_with(largest_limit=0)
+    assert all(obj.id == asset.id for _, obj in overview["recent_changes"]["items"])
 
     assert overview["recent_changes"]["total"] == 25
     assert overview["recent_changes"]["added"] == 13
     assert overview["recent_changes"]["changed"] == 12
     assert overview["recent_changes"]["removed"] == 0
     assert len(overview["recent_changes"]["items"]) == 8
+
+
+def test_changes_batches_only_page_assets(store, now, monkeypatch):
+    from api.portal.changes import list_changes
+
+    asset = _table(store, now, "watched", bytes_=10)
+    missing = uuid.uuid4()
+    events = [
+        ChangeEvent(asset_id=key, detected_at=now, change_type=ChangeType.ADDED)
+        for key in (asset.id, missing, asset.id)
+    ]
+    tracked = Mock(wraps=store)
+    monkeypatch.setattr("api.portal.changes.get_portal_store", lambda: tracked)
+    service, status = Mock(), Mock()
+    status.list_status.return_value = []
+    service.list_changes.return_value = (events, 3)
+    response = list_changes(service, status, page=1, page_size=200)
+    assert [item.asset_id for item in response.items] == [event.asset_id for event in events]
+    tracked.get_assets.assert_called_once_with({asset.id, missing})
+    tracked.get_asset.assert_not_called()
+    tracked.reset_mock()
+    service.list_changes.return_value = ([], 3)
+    assert not list_changes(service, status, page=2, page_size=200).items
+    tracked.get_assets.assert_not_called()
+    tracked.get_asset.assert_not_called()
 
 
 def test_counts_break_down_every_type_and_exclude_deleted_assets(store, now):

@@ -26,7 +26,11 @@ class OverviewService:
         since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=24)
         change_counts = self._store.count_changes(since=since)
         recent, _ = self._store.list_changes(ChangeQuery(since=since, page=1, page_size=8))
-        storage = self._storage.current()
+        asset_ids = {event.asset_id for event in recent}
+        assets = (
+            {asset.id: asset for asset in self._store.get_assets(asset_ids)} if asset_ids else {}
+        )
+        storage = self._storage.current(largest_limit=0)
         descriptions = self._store.schema_descriptions()
         return {
             "asset_counts": {
@@ -45,7 +49,7 @@ class OverviewService:
                 "added": change_counts.added,
                 "changed": change_counts.changed,
                 "removed": change_counts.removed,
-                "items": [(event, self._store.get_asset(event.asset_id)) for event in recent],
+                "items": [(event, assets.get(event.asset_id)) for event in recent],
             },
             "collector_freshness": self._status.list_status(),
             "storage_by_schema": [

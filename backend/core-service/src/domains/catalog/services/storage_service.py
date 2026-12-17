@@ -11,13 +11,13 @@ class StorageService:
     def __init__(self, store: PortalStore):
         self._store = store
 
-    def current(self) -> dict:
+    def current(self, *, largest_limit: int = 20) -> dict:
         """Return storage totals, per-schema bytes, and the largest objects.
 
         Totals cover every active sized object that has a snapshot. They are not
-        limited by the catalog list page size.
+        limited by the catalog list page size. Set largest_limit to zero to skip ranking.
         """
-        summary = self._store.summarize_storage(largest_limit=20)
+        summary = self._store.summarize_storage(largest_limit=largest_limit)
         return {
             "as_of": summary.as_of,
             "table_bytes": summary.table_bytes,

@@ -58,6 +58,15 @@ def test_recent_snapshots_reads_newest_first_with_limit():
     assert "limit" in sql
 
 
+def test_storage_without_ranking_reads_only_totals_and_schemas():
+    session = MagicMock()
+    session.execute.return_value.one.return_value = (None, 0, 0, 0)
+    session.execute.return_value.all.return_value = []
+    summary = SqlPortalStore(session=session).summarize_storage(largest_limit=0)
+    assert summary.largest_objects == []
+    assert session.execute.call_count == 2
+
+
 def test_storage_history_is_grouped_in_sql():
     statement = SqlPortalStore._storage_history_stmt(
         since=datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
@@ -130,7 +139,6 @@ def test_history_treats_zero_total_bytes_as_missing(store, now):
     assert points[0]["index_bytes"] == 7
     assert points[0]["total_bytes"] == 17
     assert points[1]["total_bytes"] == 8
-
 
 
 def test_relationship_frontier_filters_both_endpoints_in_sql():
