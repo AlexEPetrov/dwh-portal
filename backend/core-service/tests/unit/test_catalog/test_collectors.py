@@ -309,8 +309,8 @@ def test_catalog_collector_is_idempotent(store, now):
     assert tables[0].first_seen_at == now
 
 
-def test_python_handler_is_deferred_without_metadata_call(store, now):
-    record = ExtractionSourceRecord(
+def _python_source():
+    return ExtractionSourceRecord(
         id="src-1",
         name="Brent",
         descr="doc",
@@ -336,6 +336,78 @@ def test_python_handler_is_deferred_without_metadata_call(store, now):
         parent_id=None,
         comment=None,
     )
+
+
+def test_registry_removes_handler_edges_without_removing_table(store, now):
+    from domains.catalog.collection.collectors.python_modules import PythonModulesCollector
+    from domains.catalog.collection.evidence import record_relationship
+    from domains.catalog.models import RelationshipType
+
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+    record = _python_source()
+    handlers = record.load_options["handlers"]
+    handlers.append({"handler_type": "Python", "module": "other.loader"})
+    collector = ExtractionRegistryCollector(store, FakeLineageProvider([record], {}))
+    assert collector.collect(now).status == CollectorStatus.SUCCESS
+    python = PythonModulesCollector(store, DwhCollectorSettings())
+    processes = {p.name: p.id for p in python._registry_python_processes()}
+    table = next(a for a in store.assets.values() if a.asset_type == AssetType.TABLE)
+    for pid in processes.values():
+        record_relationship(store, "python_modules", pid, table.id, RelationshipType.WRITES_TO)
+
+    handlers.pop(0)
+    later = now + datetime.timedelta(days=1)
+    assert collector.collect(later).status == CollectorStatus.SUCCESS
+    removed = processes["missing.loader"]
+    assert store.get_asset(removed).deleted_at == later
+    assert not store.list_relationships(asset_id=removed)
+    assert [p.id for p in python._registry_python_processes()] == [processes["other.loader"]]
+    assert any(
+        e.from_asset_id == processes["other.loader"]
+        for e in store.list_relationships(asset_id=table.id)
+    )
+    handlers.clear()
+    assert collector.collect(later).status == CollectorStatus.SUCCESS
+    assert not python._registry_python_processes()
+    assert not store.list_relationships(asset_id=processes["other.loader"])
+    assert store.get_asset(table.id).deleted_at is None
+    assert any(
+        a.asset_type == AssetType.EXTRACTION_SOURCE and not a.deleted_at
+        for a in store.assets.values()
+    )
+
+
+def test_registry_empty_inventory_retires_source_but_failed_read_does_not(store, now):
+    class Registry(FakeLineageProvider):
+        def list_extraction_sources(self):
+            if self._records is None:
+                raise PermissionError("unavailable")
+            return self._records
+
+    registry = Registry([_python_source()], {})
+    collector = ExtractionRegistryCollector(store, registry)
+    assert collector.collect(now).status == CollectorStatus.SUCCESS
+    ids = {
+        a.id
+        for a in store.assets.values()
+        if a.asset_type in {AssetType.EXTRACTION_SOURCE, AssetType.PROCESS}
+    }
+    assert len(ids) == 2
+    registry._records = None
+    assert collector.collect(now).status == CollectorStatus.FAILED
+    assert all(store.get_asset(key).deleted_at is None for key in ids)
+    assert store.list_relationships(asset_ids=ids)
+    registry._records = []
+    assert collector.collect(now).status == CollectorStatus.SUCCESS
+    assert all(store.get_asset(key).deleted_at == now for key in ids)
+    assert not store.list_relationships(asset_ids=ids)
+    registry._records = [_python_source()]
+    assert collector.collect(now).status == CollectorStatus.SUCCESS
+    assert all(store.get_asset(key).deleted_at is None for key in ids)
+
+
+def test_python_handler_is_deferred_without_metadata_call(store, now):
+    record = _python_source()
 
     class AssertNoResolve(FakeLineageProvider):
         def resolve_process_metadata(self, handler):

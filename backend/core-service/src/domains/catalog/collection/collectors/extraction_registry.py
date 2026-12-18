@@ -37,7 +37,7 @@ from domains.catalog.providers.protocols import (
 )
 from domains.catalog.repositories.ports import PortalStore
 from domains.catalog.resolution.storage_targets import upsert_storage
-from domains.catalog.resolution.table_targets import find_relation, unresolved_table
+from domains.catalog.resolution.table_targets import active_assets, find_relation, unresolved_table
 from settings.portal import DwhCollectorSettings
 
 PROVIDER = "extraction_registry"
@@ -88,9 +88,12 @@ class ExtractionRegistryCollector:
         status = CollectorStatus.SUCCESS
         try:
             records = self._provider.list_extraction_sources()
+            seen: set[uuid.UUID] = set()
+            incomplete: set[str] = set()
             for record in records:
-                self._ingest_record(record, started, details)
+                self._ingest_record(record, started, details, seen, incomplete)
                 details["sources"] += 1
+            self._reconcile_registry(seen, started, incomplete)
             if details["diagnostics"] and details["sources"]:
                 status = CollectorStatus.PARTIAL
             message = f"Ingested {details['sources']} extraction sources"
@@ -116,10 +119,37 @@ class ExtractionRegistryCollector:
         )
         return self._store.add_collection_run(run)
 
+    def _reconcile_registry(
+        self, seen: set[uuid.UUID], now: datetime.datetime, incomplete: set[str]
+    ) -> None:
+        # Only a completed inventory proves absence; metadata resolution is independent.
+        kinds = {AssetType.EXTRACTION_SOURCE.value, AssetType.PROCESS.value}
+        if incomplete:
+            seen.update(
+                item.id
+                for item in active_assets(self._store, kinds={AssetType.PROCESS})
+                if item.source_provider == PROVIDER
+                and item.attributes.get("extraction_source_id") in incomplete
+            )
+        removed = self._store.mark_missing_as_deleted(PROVIDER, seen, now, asset_types=kinds)
+        if not removed:
+            return
+        edges = self._store.list_relationships(asset_ids={asset.id for asset in removed})
+        for owner in (PROVIDER, "python_modules"):
+            ids = {edge.id for edge in edges if edge.source_provider == owner}
+            if ids:
+                self._store.delete_relationships(ids, source_provider=owner)
+
     def _ingest_record(
-        self, record: ExtractionSourceRecord, now: datetime.datetime, details: dict
+        self,
+        record: ExtractionSourceRecord,
+        now: datetime.datetime,
+        details: dict,
+        seen: set[uuid.UUID],
+        incomplete: set[str],
     ) -> None:
         extraction = self._upsert_extraction(record, now)
+        seen.add(extraction.id)
         if record.data_source_id:
             source = self._upsert_data_source(record, now)
             self._rel(source.id, extraction.id, RelationshipType.EXTRACTS_TO)
@@ -146,8 +176,14 @@ class ExtractionRegistryCollector:
             self._rel(parent.id, extraction.id, RelationshipType.PARENT_OF)
 
         options = record.load_options or {}
-        handlers = list(options.get("handlers") or [])
-        if not handlers and ("handler" in options or "module" in options):
+        handlers = options.get("handlers")
+        if handlers is None:
+            handlers = []
+        elif not isinstance(handlers, list):
+            incomplete.add(record.id)
+            return
+        if "handlers" not in options and ("handler" in options or "module" in options):
+            incomplete.add(record.id)
             logger.warning(
                 "extraction_registry: source=%s NO_HANDLERS: expected load_options.handlers, "
                 "module=%s entry_point=%s",
@@ -157,6 +193,7 @@ class ExtractionRegistryCollector:
             )
         for index, handler in enumerate(handlers):
             if not isinstance(handler, dict):
+                incomplete.add(record.id)
                 logger.warning(
                     "extraction_registry: source=%s handler[%d] INVALID_HANDLER", record.id, index
                 )
@@ -168,6 +205,7 @@ class ExtractionRegistryCollector:
                     handler["module"] = handler["handler"]
             handler_key = str(handler.get("name") or handler.get("module") or index)
             process = self._upsert_process(record, handler, handler_key, now)
+            seen.add(process.id)
             if storage is not None:
                 self._rel(process.id, storage.id, RelationshipType.READS_FROM)
             handler_type = str(handler.get("handler_type") or "")
