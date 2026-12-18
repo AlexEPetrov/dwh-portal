@@ -163,11 +163,10 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     useEffect(() => () => cancelAnimationFrame(animation.current), []);
     const chooseFlat = () => {
         if (mode === 'pan') return;
-        stopAnimation();
-        setHover(null);
         const current = liveCamera.current;
         const center = { x: size.w / 2, y: size.h / 2 };
-        setCamera(keepAnchor(current, { ...current, angle: 0, pitch: 0 }, center));
+        const target = keepAnchor(current, { ...current, angle: 0, pitch: 0 }, center);
+        moveCamera(target, unproject(center, current));
         setMode('pan');
     };
     const chooseRotate = () => {
