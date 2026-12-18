@@ -129,6 +129,7 @@ export type ChangeSummaryItem = {
 export type ChangeType = 'ADDED' | 'REMOVED' | 'RENAMED' | 'STRUCTURE_CHANGED' | 'DESCRIPTION_CHANGED';
 
 export type CollectRequest = {
+    auto_collect_dependencies?: boolean;
     reset?: boolean;
     airflow_lineage_mode?: 'catalog' | 'code' | null;
     schemas?: Array<(string)> | null;
@@ -508,13 +509,17 @@ export type RunPortalCollectData = {
      * Airflow WRITES_TO matching: catalog (snapshot tables only) or code (DAG AST)
      */
     airflowLineageMode?: 'catalog' | 'code' | null;
+    /**
+     * Follow PostgreSQL view sources recursively
+     */
+    autoCollectDependencies?: boolean;
     requestBody?: CollectRequest | null;
     /**
      * Purge sol_dwh_portal snapshots before collecting
      */
     reset?: boolean;
     /**
-     * PostgreSQL schemas to collect. Omit to scan every user schema. The list is the full active scope: grow it across runs. A schema left out of a later run is soft-deleted.
+     * PostgreSQL schemas to collect. Omit to scan every user schema. Omitted schemas are preserved unless reset is requested.
      */
     schemas?: Array<(string)> | null;
     xApiKey?: string | null;

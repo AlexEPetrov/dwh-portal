@@ -436,7 +436,8 @@ export const getCollectionStatus = (data: GetCollectionStatusData = {}): Cancela
  * @param data The data for the request.
  * @param data.reset Purge sol_dwh_portal snapshots before collecting
  * @param data.airflowLineageMode Airflow WRITES_TO matching: catalog (snapshot tables only) or code (DAG AST)
- * @param data.schemas PostgreSQL schemas to collect. Omit to scan every user schema. The list is the full active scope: grow it across runs. A schema left out of a later run is soft-deleted.
+ * @param data.autoCollectDependencies Follow PostgreSQL view sources recursively
+ * @param data.schemas PostgreSQL schemas to collect. Omit to scan every user schema. Omitted schemas are preserved unless reset is requested.
  * @param data.xApiKey
  * @param data.requestBody
  * @returns CollectResponse Successful Response
@@ -451,6 +452,7 @@ export const runPortalCollect = (data: RunPortalCollectData = {}): CancelablePro
     query: {
         reset: data.reset,
         airflow_lineage_mode: data.airflowLineageMode,
+        auto_collect_dependencies: data.autoCollectDependencies,
         schemas: data.schemas
     },
     body: data.requestBody,

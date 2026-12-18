@@ -24,7 +24,8 @@ class ChangeCollector:
 
     name = "changes"
 
-    def __init__(self, store: PortalStore, page_size: int = _PAGE_SIZE):
+    def __init__(self, store: PortalStore, page_size: int = _PAGE_SIZE, *, scoped_ids=None):
+        self._scoped_ids = scoped_ids
         self._store = store
         self._page_size = page_size
 
@@ -34,6 +35,8 @@ class ChangeCollector:
         created = 0
         for status in (AssetStatus.ACTIVE, AssetStatus.DELETED):
             for asset in self._iter_assets(status):
+                if self._scoped_ids is not None and asset.id not in self._scoped_ids:
+                    continue
                 if asset.asset_type not in TRACKED_TYPES:
                     continue
                 created += self._detect_for_asset(asset, started)
@@ -127,7 +130,11 @@ class ChangeCollector:
             created += 1
         return created
 
-    def _emit(self, asset_id, now: datetime.datetime, change_type: ChangeType, details: dict) -> None:
+    def _emit(
+        self, asset_id, now: datetime.datetime, change_type: ChangeType, details: dict
+    ) -> None:
         self._store.add_change(
-            ChangeEvent(asset_id=asset_id, detected_at=now, change_type=change_type, details=details)
+            ChangeEvent(
+                asset_id=asset_id, detected_at=now, change_type=change_type, details=details
+            )
         )

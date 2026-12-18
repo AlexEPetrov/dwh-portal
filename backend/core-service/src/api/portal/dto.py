@@ -276,6 +276,7 @@ class CollectionStatusResponse(BaseModel):
 
 
 class CollectRequest(BaseModel):
+    auto_collect_dependencies: bool = False
     reset: bool = False
     airflow_lineage_mode: Literal["catalog", "code"] | None = None
     schemas: list[str] | None = None

@@ -21,6 +21,7 @@ from domains.catalog.models import (
 )
 from domains.catalog.providers.protocols import CatalogObject, MetadataProvider
 from domains.catalog.repositories.ports import PortalStore
+from domains.catalog.resolution.table_targets import active_assets, reconcile_targets
 from settings.portal import DwhCollectorSettings
 
 PROVIDER = "postgres"
@@ -41,8 +42,11 @@ class CatalogCollector:
         self._store = store
         self._provider = provider
         self._settings = settings or DwhCollectorSettings()
+        self.changed_ids: set[uuid.UUID] = set()
 
     def collect(self, now: datetime.datetime | None = None) -> CollectionRun:
+        """Publish inventory and restrict removal to completely scanned schemas."""
+        self.changed_ids.clear()
         started = now or datetime.datetime.now(datetime.timezone.utc)
         seen: set[uuid.UUID] = set()
         counts = {"assets": 0, "columns": 0}
@@ -85,15 +89,29 @@ class CatalogCollector:
                             index_bytes=item.index_bytes,
                             total_bytes=item.total_bytes,
                             row_estimate=item.row_estimate,
-                            structure_hash=compute_structure_hash(item.asset_type, columns, item.constraints),
+                            structure_hash=compute_structure_hash(
+                                item.asset_type, columns, item.constraints
+                            ),
                         )
                     )
-            removed = self._store.mark_missing_as_deleted(
-                PROVIDER,
-                seen,
-                started,
-                asset_types={item.value for item in RELATION_TYPES | {AssetType.SCHEMA, AssetType.DATABASE}},
-            )
+            full = {
+                (obj.database, obj.name)
+                for obj in objects
+                if obj.asset_type == AssetType.SCHEMA and not self._partial(obj.name)
+            }
+            connection = self._settings.connection_identity
+            removed = []
+            for old in active_assets(self._store, kinds=RELATION_TYPES):
+                db, schema = old.attributes.get("database"), old.attributes.get("schema")
+                if old.id in seen or (db, schema) not in full or old.source_provider != PROVIDER:
+                    continue
+                if old.identity_key == relation_identity(connection, db, schema, old.name)[1]:
+                    removed.append(old)
+            for old in removed:
+                old.deleted_at = started
+                self._store.upsert_asset(old)
+            reconcile_targets(self._store, started)
+            self.changed_ids.update(seen | {old.id for old in removed})
             status = CollectorStatus.SUCCESS
             message = f"Collected {counts['assets']} assets"
             if removed:
@@ -113,6 +131,9 @@ class CatalogCollector:
         )
         return self._store.add_collection_run(run)
 
+    def _partial(self, schema: str) -> bool:
+        return schema in getattr(self._provider, "partial_schemas", ())
+
     def _upsert(self, item: CatalogObject, now: datetime.datetime) -> Asset:
         connection = self._settings.connection_identity
         if item.asset_type == AssetType.DATABASE:
@@ -121,6 +142,11 @@ class CatalogCollector:
         elif item.asset_type == AssetType.SCHEMA:
             qualified_name, identity_key = schema_identity(connection, item.database, item.name)
             attributes = {"database": item.database, "schema": item.name}
+            if self._partial(item.name):
+                previous = self._store.find_by_identity(PROVIDER, identity_key)
+                if previous and not previous.deleted_at and not previous.attributes.get("partial"):
+                    return previous
+                attributes.update(partial=True, display_name=f"{qualified_name} (частично)")
         else:
             qualified_name, identity_key = relation_identity(
                 connection, item.database, item.schema or "public", item.name

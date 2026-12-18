@@ -3,6 +3,7 @@ import uuid
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.unit.helpers_auth import bypass_portal_auth
 
 from api.portal import portal_router
 from domains.catalog.models import ChangeEvent, ChangeType
@@ -12,7 +13,6 @@ from domains.catalog.runtime import (
     get_overview_service,
     reset_portal_store,
 )
-from tests.unit.helpers_auth import bypass_portal_auth
 from domains.catalog.services.collection_service import (
     CollectOptions,
     CollectResult,
@@ -169,6 +169,17 @@ def test_collect_endpoint_accepts_query_and_body_flags():
     assert replaced.status_code == 200
     assert replaced.json()["schemas"] == ["raw", "core", "mart"]
     assert fake.seen.schemas == ("raw", "core", "mart")
+    assert fake.seen.auto_collect_dependencies is False
+    client.post(
+        "/api/v1/collect", params={"auto_collect_dependencies": True}, json={"schemas": ["mart"]}
+    )
+    assert fake.seen.auto_collect_dependencies is True
+    client.post(
+        "/api/v1/collect",
+        params={"auto_collect_dependencies": True},
+        json={"auto_collect_dependencies": False},
+    )
+    assert fake.seen.auto_collect_dependencies is False
 
 
 def test_collect_endpoint_returns_500_when_a_collector_failed():

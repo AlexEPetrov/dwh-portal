@@ -49,6 +49,79 @@ def portal_database(tmp_path):
         engine.dispose()
 
 
+def test_sql_incremental_reconciliation(portal_database):
+    from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
+    from domains.catalog.models import AssetType, Relationship, RelationshipType
+    from domains.catalog.providers.protocols import CatalogObject
+    from domains.catalog.resolution.table_targets import unresolved_table
+
+    with portal_database.begin() as session:
+        session.execute(text("""CREATE TABLE portal_assets (
+            id TEXT PRIMARY KEY, asset_type TEXT, qualified_name TEXT, name TEXT,
+            description TEXT, source_provider TEXT, native_id TEXT, identity_key TEXT,
+            first_seen_at DATETIME, last_seen_at DATETIME, deleted_at DATETIME, attributes JSON,
+            UNIQUE(source_provider, identity_key))"""))
+        session.execute(text("""CREATE TABLE portal_relationships (
+            id TEXT PRIMARY KEY, from_asset_id TEXT, to_asset_id TEXT, relationship_type TEXT,
+            source_provider TEXT, native_id TEXT, attributes JSON,
+            UNIQUE(from_asset_id, to_asset_id, relationship_type))"""))
+        session.execute(text("CREATE TABLE portal_dbt_evidence (relationship_id TEXT)"))
+        session.execute(
+            text(
+                """CREATE TABLE portal_asset_columns (id TEXT PRIMARY KEY,
+            asset_id TEXT, ordinal INTEGER, name TEXT, data_type TEXT, nullable BOOLEAN, description TEXT)"""
+            )
+        )
+        for column in (
+            "table_bytes",
+            "index_bytes",
+            "total_bytes",
+            "row_estimate",
+            "object_count",
+            "structure_hash",
+        ):
+            session.execute(text(f"ALTER TABLE portal_asset_snapshots ADD COLUMN {column}"))
+
+    store = SqlPortalStore(portal_database)
+    now = datetime.datetime(2026, 1, 1)
+
+    def scan(schema, name, kind):
+        class Provider:
+            def list_assets(self):
+                return [
+                    CatalogObject(
+                        database="dwh", schema=schema, name=schema, asset_type=AssetType.SCHEMA
+                    ),
+                    CatalogObject(database="dwh", schema=schema, name=name, asset_type=kind),
+                ]
+
+        run = CatalogCollector(store, Provider()).collect(now)
+        assert run.status == CollectorStatus.SUCCESS, run.message
+        return store.find_by_qualified_name(f"dwh.{schema}.{name}")
+
+    view = scan("mart", "v", AssetType.VIEW)
+    temporary = unresolved_table(store, "postgres", "dwh", "raw", "mv", now)
+    store.upsert_relationship(
+        Relationship(
+            from_asset_id=view.id,
+            to_asset_id=temporary.id,
+            source_provider="postgres",
+            relationship_type=RelationshipType.DERIVED_FROM,
+        )
+    )
+    temporary.deleted_at = now
+    store.upsert_asset(temporary)
+    now += datetime.timedelta(hours=1)
+    source = scan("raw", "mv", AssetType.MATERIALIZED_VIEW)
+    assert store.get_asset(temporary.id).deleted_at == temporary.deleted_at
+    assert store.get_asset(view.id, include_deleted=False).last_seen_at == view.last_seen_at
+    now += datetime.timedelta(hours=1)
+    assert scan("mart", "v", AssetType.VIEW).id == view.id
+    assert store.get_asset(source.id, include_deleted=False).last_seen_at == source.last_seen_at
+    edges = store.list_relationships(asset_id=view.id, types={RelationshipType.DERIVED_FROM})
+    assert [(e.to_asset_id, e.source_provider) for e in edges] == [(source.id, "postgres")]
+
+
 def test_sql_retention_preserves_monthly_keys(portal_database):
     import uuid
 

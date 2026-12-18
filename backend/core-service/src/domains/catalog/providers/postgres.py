@@ -25,6 +25,9 @@ class DirectPostgresMetadataProvider:
         self._settings = settings or DwhCollectorSettings()
         self._connection = connection
         self._schemas = schemas
+        self.partial_schemas: set[str] = set()
+        self._extra: set[tuple[str, str]] = set()
+        self._dependencies: list[RelationDependency] | None = None
 
     def list_assets(self) -> list[CatalogObject]:
         connection = self._connection or self._connect()
@@ -44,6 +47,8 @@ class DirectPostgresMetadataProvider:
 
     def list_relation_dependencies(self) -> list[RelationDependency]:
         """Return view/matview → relation dependencies from pg_depend/pg_rewrite."""
+        if self._dependencies is not None:
+            return self._dependencies
         connection = self._connection or self._connect()
         should_close = self._connection is None
         try:
@@ -61,13 +66,11 @@ class DirectPostgresMetadataProvider:
         database = self._settings.psg_db or "dwh"
         database_description: str | None = None
         with connection.cursor() as cursor:
-            cursor.execute(
-                """
+            cursor.execute("""
                 SELECT shobj_description(d.oid, 'pg_database')
                 FROM pg_database d
                 WHERE d.datname = current_database()
-                """
-            )
+                """)
             row = cursor.fetchone()
             if row and row[0]:
                 database_description = str(row[0]).strip() or None
@@ -82,8 +85,7 @@ class DirectPostgresMetadataProvider:
             )
         ]
         with connection.cursor() as cursor:
-            cursor.execute(
-                """
+            cursor.execute("""
                 SELECT
                     n.oid,
                     n.nspname,
@@ -92,9 +94,26 @@ class DirectPostgresMetadataProvider:
                 WHERE n.nspname NOT LIKE 'pg_%'
                   AND n.nspname <> 'information_schema'
                 ORDER BY n.nspname
-                """
-            )
-            schemas = self._select_schemas(cursor.fetchall())
+                """)
+            rows = cursor.fetchall()
+            schemas = self._select_schemas(rows)
+            self._extra.clear()
+            self.partial_schemas.clear()
+            self._dependencies = None
+            if self._schemas and self._settings.auto_collect_dependencies:
+                while True:
+                    dependencies = self._read_relation_dependencies(connection)
+                    sources = {
+                        (d.source_schema, d.source_name)
+                        for d in dependencies
+                        if d.source_schema not in self._schemas
+                    }
+                    if sources <= self._extra:
+                        self._dependencies = dependencies
+                        break
+                    self._extra.update(sources)
+                self.partial_schemas.update(schema for schema, _ in self._extra)
+                schemas.extend(row for row in rows if row[1] in self.partial_schemas)
             for oid, name, description in schemas:
                 objects.append(
                     CatalogObject(
@@ -164,7 +183,17 @@ class DirectPostgresMetadataProvider:
                     }
                 )
 
-        for oid, schema, name, relkind, description, table_bytes, index_bytes, total_bytes, reltuples in relations:
+        for (
+            oid,
+            schema,
+            name,
+            relkind,
+            description,
+            table_bytes,
+            index_bytes,
+            total_bytes,
+            reltuples,
+        ) in relations:
             asset_type = RELATION_KIND.get(relkind)
             if asset_type is None:
                 continue
@@ -180,7 +209,9 @@ class DirectPostgresMetadataProvider:
                     table_bytes=int(table_bytes) if table_bytes is not None else None,
                     index_bytes=int(index_bytes) if index_bytes is not None else None,
                     total_bytes=int(total_bytes) if total_bytes is not None else None,
-                    row_estimate=int(reltuples) if reltuples is not None and reltuples >= 0 else None,
+                    row_estimate=(
+                        int(reltuples) if reltuples is not None and reltuples >= 0 else None
+                    ),
                 )
             )
         return objects
@@ -202,6 +233,9 @@ class DirectPostgresMetadataProvider:
                 JOIN pg_namespace dependent_ns ON dependent_ns.oid = dependent_view.relnamespace
                 JOIN pg_namespace source_ns ON source_ns.oid = source_table.relnamespace
                 WHERE source_table.oid <> dependent_view.oid
+                  AND pg_depend.classid = 'pg_rewrite'::regclass
+                  AND pg_depend.refclassid = 'pg_class'::regclass
+                  AND pg_rewrite.rulename = '_RETURN'
                   AND dependent_view.relkind IN ('v', 'm')
                   AND source_table.relkind IN ('r', 'v', 'm')
                   AND dependent_ns.nspname NOT LIKE 'pg_%'
@@ -241,7 +275,7 @@ class DirectPostgresMetadataProvider:
         allowed = set(self._schemas)
         return [row for row in rows if row[1] in allowed]
 
-    def _execute(self, cursor, sql: str, params: tuple[list[str],] | None) -> None:
+    def _execute(self, cursor, sql: str, params: tuple[list[str], ...] | None) -> None:
         if params is None:
             cursor.execute(sql)
             return
@@ -249,11 +283,23 @@ class DirectPostgresMetadataProvider:
 
     def _with_schema_filter(
         self, sql: str, column: str, order_by: str
-    ) -> tuple[str, tuple[list[str],] | None]:
+    ) -> tuple[str, tuple[list[str], ...] | None]:
         if not self._schemas:
             return f"{sql}\n{order_by}", None
         # psycopg2 treats every % as a placeholder once parameters are bound.
         # LIKE 'pg_%' must be sent as 'pg_%%' or execute() raises
         # "tuple index out of range" before the query reaches PostgreSQL.
         escaped = sql.replace("%", "%%")
+        if self._extra:
+            relation = "dependent_view.relname" if column == "dependent_ns.nspname" else "c.relname"
+            schemas, names = zip(*sorted(self._extra))
+            predicate = (
+                f"({column} = ANY(%s) OR ({column}, {relation}) IN "
+                "(SELECT * FROM unnest(%s::text[], %s::text[])))"
+            )
+            return f"{escaped}\n  AND {predicate}\n{order_by}", (
+                list(self._schemas),
+                list(schemas),
+                list(names),
+            )
         return f"{escaped}\n  AND {column} = ANY(%s)\n{order_by}", (list(self._schemas),)

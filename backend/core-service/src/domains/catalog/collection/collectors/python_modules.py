@@ -11,24 +11,34 @@ from typing import Any
 from domains.catalog.analysis.models import TableRef
 from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
 from domains.catalog.analysis.python.modules import PythonModuleRoots
-from domains.catalog.analysis.python.values import AmbiguousModule
 from domains.catalog.analysis.python.storage_paths import storage_paths
-from domains.catalog.collection.runs import record_run, skipped_run
+from domains.catalog.analysis.python.values import AmbiguousModule
 from domains.catalog.collection.evidence import record_diagnostic, record_relationship
-from domains.catalog.resolution.table_targets import TableTargetIndex, active_assets, catalog_write_targets, resolve_targets
-from domains.catalog.resolution.storage_targets import upsert_storage
+from domains.catalog.collection.runs import record_run, skipped_run
 from domains.catalog.models import (
-    Asset, AssetType, CollectionRun, CollectorStatus, LineageStatus,
-    MetadataStatus, RelationshipType,
+    Asset,
+    AssetType,
+    CollectionRun,
+    CollectorStatus,
+    LineageStatus,
+    MetadataStatus,
+    RelationshipType,
 )
 from domains.catalog.repositories.ports import PortalStore
+from domains.catalog.resolution.storage_targets import upsert_storage
+from domains.catalog.resolution.table_targets import (
+    TableTargetIndex,
+    active_assets,
+    catalog_write_targets,
+    resolve_targets,
+)
 from settings.portal import DwhCollectorSettings
 
 logger = logging.getLogger(__name__)
 
 PROVIDER = "python_modules"
 REGISTRY_PROVIDER = "extraction_registry"
-WRITE_TYPES = {AssetType.TABLE, AssetType.MATERIALIZED_VIEW}
+WRITE_TYPES = {AssetType.TABLE, AssetType.VIEW, AssetType.MATERIALIZED_VIEW}
 PYTHON_HANDLERS = frozenset({"Python", "PythonV0"})
 
 
@@ -50,7 +60,8 @@ class PythonModulesCollector:
         started = now or datetime.datetime.now(datetime.timezone.utc)
         sources = PythonModuleRoots.from_setting(self._settings.python_modules_root)
         for label in sources.invalid:
-            record_diagnostic(self._store, 
+            record_diagnostic(
+                self._store,
                 None,
                 started,
                 {
@@ -93,27 +104,46 @@ class PythonModulesCollector:
                 module_name = str(process.attributes.get("module") or "").strip()
                 entry_point = process.attributes.get("entry_point") or "<auto>"
                 tick = time.monotonic()
-                before = {key: details[key] for key in ("writes", "storages", "unresolved", "diagnostics")}
+                before = {
+                    key: details[key] for key in ("writes", "storages", "unresolved", "diagnostics")
+                }
                 logger.info(
                     "python_modules: [%s/%s] анализ модуля %s, entry_point=%s, process=%s",
-                    index, len(processes), module_name, entry_point, process.id,
+                    index,
+                    len(processes),
+                    module_name,
+                    entry_point,
+                    process.id,
                 )
                 try:
-                    outcome = self._ingest_process(process, sources, catalog_tables, started, mode, details)
+                    outcome = self._ingest_process(
+                        process, sources, catalog_tables, started, mode, details
+                    )
                 except Exception:
-                    logger.exception("python_modules: ошибка анализа модуля %s, process=%s", module_name, process.id)
+                    logger.exception(
+                        "python_modules: ошибка анализа модуля %s, process=%s",
+                        module_name,
+                        process.id,
+                    )
                     raise
                 outcomes = details["module_outcomes"]
                 outcomes[outcome] = outcomes.get(outcome, 0) + 1
                 logger.info(
                     "python_modules: [%s/%s] модуль %s завершён, status=%s, "
                     "writes=%s, storages=%s, unresolved=%s, diagnostics=%s, elapsed_ms=%d",
-                    index, len(processes), module_name, outcome,
+                    index,
+                    len(processes),
+                    module_name,
+                    outcome,
                     *(details[key] - before[key] for key in before),
                     (time.monotonic() - tick) * 1000,
                 )
-            logger.info("python_modules: сбор завершён, outcomes=%s, writes=%s, storages=%s",
-                        details["module_outcomes"], details["writes"], details["storages"])
+            logger.info(
+                "python_modules: сбор завершён, outcomes=%s, writes=%s, storages=%s",
+                details["module_outcomes"],
+                details["writes"],
+                details["storages"],
+            )
             message = (
                 f"Scanned {details['processes']} processes, "
                 f"resolved {details['resolved']}, writes {details['writes']}"
@@ -172,7 +202,8 @@ class PythonModulesCollector:
             entry = sources.resolve(module_name)
         except AmbiguousModule:
             details["diagnostics"] += 1
-            record_diagnostic(self._store, 
+            record_diagnostic(
+                self._store,
                 process.id,
                 now,
                 {
@@ -190,7 +221,8 @@ class PythonModulesCollector:
             for root in sources.roots:
                 _log_module_lookup(module_name, root, None, [], [])
             details["diagnostics"] += 1
-            record_diagnostic(self._store, 
+            record_diagnostic(
+                self._store,
                 process.id,
                 now,
                 {
@@ -200,7 +232,9 @@ class PythonModulesCollector:
                 },
             )
             process.attributes = {**process.attributes, "write_evidence": []}
-            self._mark_process(process, MetadataStatus.MISSING, LineageStatus.UNRESOLVED, now, source_files=[])
+            self._mark_process(
+                process, MetadataStatus.MISSING, LineageStatus.UNRESOLVED, now, source_files=[]
+            )
             return "MODULE_FILE_MISSING"
 
         analyzer = PythonLoaderAnalyzer(sources)
@@ -214,8 +248,15 @@ class PythonModulesCollector:
         )
         refs = analysis.refs
         process.attributes = {**process.attributes, "write_evidence": analysis.evidence}
-        resolution = resolve_targets(catalog_tables, refs, store=self._store, provider=PROVIDER,
-            database=self._settings.connection_identity or "dwh", mode=mode, now=now)
+        resolution = resolve_targets(
+            catalog_tables,
+            refs,
+            store=self._store,
+            provider=PROVIDER,
+            database=self._settings.connection_identity or "dwh",
+            mode=mode,
+            now=now,
+        )
         matched = resolution.matched
         path_refs = storage_paths(analyzer, entry) if mode == "code" else []
         analyzer.finish()
@@ -229,12 +270,17 @@ class PythonModulesCollector:
                 f"{d.get('code')}@{d.get('file', '?')}:{d.get('line', '?')}"
                 for d in analysis.diagnostics[:12]
             )
-            logger.info("python_modules: модуль %s, диагностика (%d): %s%s",
-                        module_name, len(analysis.diagnostics), preview,
-                        f"; ещё {len(analysis.diagnostics) - 12}" if len(analysis.diagnostics) > 12 else "")
+            logger.info(
+                "python_modules: модуль %s, диагностика (%d): %s%s",
+                module_name,
+                len(analysis.diagnostics),
+                preview,
+                f"; ещё {len(analysis.diagnostics) - 12}" if len(analysis.diagnostics) > 12 else "",
+            )
         if resolution.unmatched:
             details["diagnostics"] += 1
-            record_diagnostic(self._store, 
+            record_diagnostic(
+                self._store,
                 process.id,
                 now,
                 {
@@ -247,7 +293,8 @@ class PythonModulesCollector:
         if not matched and not path_refs:
             if not refs:
                 details["diagnostics"] += 1
-                record_diagnostic(self._store, 
+                record_diagnostic(
+                    self._store,
                     process.id,
                     now,
                     {
@@ -268,17 +315,31 @@ class PythonModulesCollector:
 
         unresolved = 0
         for table in matched:
-            record_relationship(self._store, PROVIDER, process.id, table.id, RelationshipType.WRITES_TO)
+            record_relationship(
+                self._store, PROVIDER, process.id, table.id, RelationshipType.WRITES_TO
+            )
             details["writes"] += 1
             if table.attributes.get("unresolved"):
                 unresolved += 1
                 details["unresolved"] += 1
         for path_ref in path_refs:
-            storage = upsert_storage(self._store, PROVIDER, path_ref.path, now,
-                {"path": path_ref.path, "origin": "python_modules", "display_name": path_ref.path,
-                 "source_files": [sources.label(Path(path_ref.source_path))],
-                 "discovery_kind": "static_path_candidate"}, reuse_canonical=True)
-            record_relationship(self._store, PROVIDER, process.id, storage.id, RelationshipType.READS_FROM)
+            storage = upsert_storage(
+                self._store,
+                PROVIDER,
+                path_ref.path,
+                now,
+                {
+                    "path": path_ref.path,
+                    "origin": "python_modules",
+                    "display_name": path_ref.path,
+                    "source_files": [sources.label(Path(path_ref.source_path))],
+                    "discovery_kind": "static_path_candidate",
+                },
+                reuse_canonical=True,
+            )
+            record_relationship(
+                self._store, PROVIDER, process.id, storage.id, RelationshipType.READS_FROM
+            )
             details["storages"] += 1
 
         lineage = (
@@ -313,6 +374,7 @@ class PythonModulesCollector:
             attrs["source_files"] = source_files
         process.attributes = attrs
         self._store.upsert_asset(process)
+
 
 def _module_candidate(module_name: str, root: Path) -> Path:
     parts = [part for part in module_name.split(".") if part]

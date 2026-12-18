@@ -1,11 +1,11 @@
 import datetime
 import uuid
 
-from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
 from domains.catalog.collection.collectors.changes import ChangeCollector
 from domains.catalog.collection.collectors.extraction_registry import ExtractionRegistryCollector
-from domains.catalog.collection.runner import run_daily_collection
+from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
 from domains.catalog.collection.collectors.storage import StorageCollector
+from domains.catalog.collection.runner import run_daily_collection
 from domains.catalog.identity import compute_structure_hash
 from domains.catalog.models import (
     AssetColumn,
@@ -14,13 +14,13 @@ from domains.catalog.models import (
     AssetType,
     CollectorStatus,
 )
+from domains.catalog.providers.loader_metadata import parse_loader_metadata
 from domains.catalog.providers.protocols import (
+    CatalogObject,
     ExtractionSourceRecord,
     LoaderMetadata,
     LoaderTarget,
 )
-from domains.catalog.providers.protocols import CatalogObject
-from domains.catalog.providers.loader_metadata import parse_loader_metadata
 from domains.catalog.providers.rest_metadata import metadata_url
 from settings.portal import DwhCollectorSettings, PortalSettings
 
@@ -102,7 +102,7 @@ def _named_table(schema: str, name: str) -> CatalogObject:
     )
 
 
-def test_catalog_scope_follows_the_full_schema_list(store, now):
+def test_catalog_preserves_unchecked_schemas(store, now):
     database = CatalogObject(asset_type=AssetType.DATABASE, database="dwh", schema=None, name="dwh")
     raw_only = [database, _schema("raw"), _named_table("raw", "ice_brent")]
     raw_and_core = raw_only + [_schema("core"), _named_table("core", "prices")]
@@ -116,13 +116,131 @@ def test_catalog_scope_follows_the_full_schema_list(store, now):
     active_tables = {item.name for item in active if item.asset_type == AssetType.TABLE}
     assert active_tables == {"ice_brent", "prices"}
 
-    CatalogCollector(store, FakeMetadataProvider(core_only)).collect(now + datetime.timedelta(hours=2))
+    CatalogCollector(store, FakeMetadataProvider(core_only)).collect(
+        now + datetime.timedelta(hours=2)
+    )
     active, _ = store.list_assets(AssetQuery(status=AssetStatus.ACTIVE, page_size=100))
     active_tables = {item.name for item in active if item.asset_type == AssetType.TABLE}
     deleted, _ = store.list_assets(AssetQuery(status=AssetStatus.DELETED, page_size=100))
     deleted_tables = {item.name for item in deleted if item.asset_type == AssetType.TABLE}
-    assert active_tables == {"prices"}
-    assert "ice_brent" in deleted_tables
+    assert active_tables == {"prices", "ice_brent"}
+    assert not deleted_tables
+    assert store.find_by_qualified_name(
+        "dwh.raw.ice_brent"
+    ).last_seen_at == now + datetime.timedelta(hours=1)
+
+
+def test_mart_raw_mart_resolves_retained_edges(store, now):
+    from domains.catalog.collection.collectors.postgres_lineage import PostgresLineageCollector
+    from domains.catalog.models import Relationship, RelationshipType
+    from domains.catalog.providers.protocols import RelationDependency
+    from domains.catalog.resolution.table_targets import unresolved_table
+
+    class Mart(FakeMetadataProvider):
+        def list_relation_dependencies(self):
+            return [
+                RelationDependency(
+                    database="dwh",
+                    dependent_schema="mart",
+                    dependent_name="v",
+                    source_schema="raw",
+                    source_name="t",
+                )
+            ]
+
+    mart = Mart(
+        [
+            _schema("mart"),
+            CatalogObject(asset_type=AssetType.VIEW, database="dwh", schema="mart", name="v"),
+        ]
+    )
+    settings = DwhCollectorSettings(connection_identity="warehouse")
+    lineage = PostgresLineageCollector(store, settings, metadata_provider=mart)
+    CatalogCollector(store, mart, settings).collect(now)
+    lineage.collect(now)
+    view = store.find_by_qualified_name("dwh.mart.v")
+    dag = unresolved_table(store, "airflow_dags", "warehouse", "raw", "t", now)
+    store.upsert_relationship(
+        Relationship(
+            from_asset_id=view.id,
+            to_asset_id=dag.id,
+            relationship_type=RelationshipType.READS_FROM,
+            source_provider="airflow_dags",
+        )
+    )
+    raw = FakeMetadataProvider([_schema("raw"), _named_table("raw", "t")])
+    later = now + datetime.timedelta(hours=1)
+    assert CatalogCollector(store, raw, settings).collect(later).status == CollectorStatus.SUCCESS
+    assert store.get_asset(view.id).last_seen_at == now
+    table = store.find_by_qualified_name("dwh.raw.t")
+    assert store.get_asset(dag.id).deleted_at == later
+    assert len(store.list_relationships(asset_id=table.id)) == 3
+    last = later + datetime.timedelta(hours=1)
+    CatalogCollector(store, mart, settings).collect(last)
+    lineage.collect(last)
+    assert store.get_asset(table.id, include_deleted=False).last_seen_at == later
+    assert len(store.list_relationships(asset_id=table.id)) == 3
+    CatalogCollector(store, FakeMetadataProvider([_schema("raw")]), settings).collect(last)
+    assert store.get_asset(table.id).deleted_at == last
+
+
+def test_skipped_schema_does_not_replay_structure_changes(store, now):
+    raw = FakeMetadataProvider([_schema("raw"), _table()])
+    mart = FakeMetadataProvider([_schema("mart"), _named_table("mart", "v")])
+    changed = _table()
+    changed.columns[0]["data_type"] = "timestamp"
+    for provider, count in [
+        (raw, 1),
+        (FakeMetadataProvider([_schema("raw"), changed]), 1),
+        (mart, 1),
+        (mart, 0),
+    ]:
+        runs = run_daily_collection(store, metadata_provider=provider, lineage_adapters=[])
+        assert runs["catalog"].status == CollectorStatus.SUCCESS
+        assert runs["changes"].details["events"] == count
+
+
+def test_ambiguous_or_unqualified_python_target_is_not_merged(store, now):
+    from domains.catalog.models import Relationship, RelationshipType
+    from domains.catalog.resolution.table_targets import reconcile_targets, unresolved_table
+
+    for connection in ("one", "two"):
+        CatalogCollector(
+            store,
+            FakeMetadataProvider(_catalog_objects()),
+            DwhCollectorSettings(connection_identity=connection),
+        ).collect(now)
+    for schema in ("raw", "_"):
+        target = unresolved_table(store, "python_modules", "one", schema, "ice_brent", now)
+        edge = store.upsert_relationship(
+            Relationship(
+                from_asset_id=uuid.uuid4(),
+                to_asset_id=target.id,
+                relationship_type=RelationshipType.WRITES_TO,
+                source_provider="python_modules",
+            )
+        )
+        reconcile_targets(store, now)
+        assert store.get_asset(target.id).deleted_at is None
+        assert store.list_relationships(asset_id=target.id) == [edge]
+
+
+def test_partial_schema_upgrade_and_cli(store, now):
+    from api.portal.dto import display_name_for
+    from domains.catalog.collect import parse_args
+
+    assert not parse_args([]).auto_collect_dependencies
+    assert parse_args(["--auto-collect-dependencies"]).auto_collect_dependencies
+    partial = FakeMetadataProvider([_schema("raw"), _named_table("raw", "a")])
+    partial.partial_schemas = {"raw"}
+    CatalogCollector(store, partial).collect(now)
+    schema = store.find_by_qualified_name("dwh.raw")
+    assert "частично" in display_name_for(schema)
+    full = FakeMetadataProvider(partial.list_assets() + [_named_table("raw", "b")])
+    CatalogCollector(store, full).collect(now + datetime.timedelta(hours=1))
+    CatalogCollector(store, partial).collect(now + datetime.timedelta(hours=2))
+    assert "частично" not in display_name_for(store.get_asset(schema.id))
+    assert store.find_by_qualified_name("dwh.raw.b").deleted_at is None
 
 
 def test_catalog_failure_does_not_soft_delete_existing_scope(store, now):
@@ -416,11 +534,16 @@ def test_change_detector_visits_every_asset_page(store, now):
 
 
 def test_declarative_and_rest_discovery_helpers():
-    resolved = parse_loader_metadata({
-        "schema_version": "1.0",
-        "name": "ice_brent_loader",
-        "writes_to": [{"type": "table", "database": "dwh", "schema": "raw", "name": "ice_brent"}],
-    }, default_name="ice")
+    resolved = parse_loader_metadata(
+        {
+            "schema_version": "1.0",
+            "name": "ice_brent_loader",
+            "writes_to": [
+                {"type": "table", "database": "dwh", "schema": "raw", "name": "ice_brent"}
+            ],
+        },
+        default_name="ice",
+    )
     assert resolved.writes_to[0].name == "ice_brent"
     assert metadata_url("https://loader.internal/api/v1/ice/brent") == (
         "https://loader.internal/api/v1/ice/brent/metadata"

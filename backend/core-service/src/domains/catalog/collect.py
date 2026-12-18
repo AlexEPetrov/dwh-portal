@@ -13,8 +13,7 @@ Airflow lineage matching:
     python -m domains.catalog.collect --airflow-lineage-mode catalog
     python -m domains.catalog.collect --airflow-lineage-mode code
 
-Limit the catalog scan to a growing schema list. The list is the full
-active scope: a schema omitted from a later run is soft-deleted.
+Limit the catalog scan without removing previously collected schemas.
 
     python -m domains.catalog.collect --schemas raw
     python -m domains.catalog.collect --schemas raw,core
@@ -59,15 +58,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "Comma-separated PostgreSQL schemas. Omit to collect every user schema. "
-            "Grow the list across runs; a schema left out later is soft-deleted."
+            "Omitted schemas are preserved without reset."
         ),
+    )
+    parser.add_argument(
+        "--auto-collect-dependencies",
+        action="store_true",
+        help="Recursively include PostgreSQL view sources",
     )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s"
+    )
     settings = get_portal_settings()
     store = create_portal_store(settings)
     mode: Literal["catalog", "code"] | None = args.airflow_lineage_mode
@@ -81,7 +87,12 @@ def main(argv: list[str] | None = None) -> int:
         file=sys.stderr,
     )
     result = CollectionService(store, settings).run(
-        CollectOptions(reset=args.reset, airflow_lineage_mode=mode, schemas=schemas)
+        CollectOptions(
+            reset=args.reset,
+            airflow_lineage_mode=mode,
+            schemas=schemas,
+            auto_collect_dependencies=args.auto_collect_dependencies,
+        )
     )
     if result.reset:
         print("purged previous portal snapshots", file=sys.stderr)

@@ -45,6 +45,7 @@ class CollectOptions:
     reset: bool = False
     airflow_lineage_mode: AirflowLineageMode | None = None
     schemas: tuple[str, ...] | None = None
+    auto_collect_dependencies: bool = False
 
 
 @dataclass
@@ -93,7 +94,9 @@ class CollectionService:
         options = options or CollectOptions()
         reset = bool(options.reset or self._portal.reset_on_collect)
         schemas = normalize_schema_names(list(options.schemas) if options.schemas else None)
-        dwh_settings = DwhCollectorSettings()
+        dwh_settings = DwhCollectorSettings(
+            auto_collect_dependencies=options.auto_collect_dependencies
+        )
         mode = options.airflow_lineage_mode or dwh_settings.airflow_lineage_mode
         if options.airflow_lineage_mode is not None:
             dwh_settings = dwh_settings.model_copy(

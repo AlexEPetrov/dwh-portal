@@ -575,6 +575,11 @@ export const $ChangeType = {
 
 export const $CollectRequest = {
     properties: {
+        auto_collect_dependencies: {
+            type: 'boolean',
+            title: 'Auto Collect Dependencies',
+            default: false
+        },
         reset: {
             type: 'boolean',
             title: 'Reset',

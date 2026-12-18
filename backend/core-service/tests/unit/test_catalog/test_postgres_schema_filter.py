@@ -1,6 +1,31 @@
 import pytest
 
 from domains.catalog.providers.postgres import DirectPostgresMetadataProvider
+from settings.portal import DwhCollectorSettings
+
+
+def test_recursive_sources_are_exact_and_cycle_safe():
+    class Graph(_Connection):
+        def rows_for(self, sql):
+            if "pg_depend" not in sql:
+                return super().rows_for(sql)
+            rows = [("mart", "v", "core", "mv")]
+            if "unnest" in sql:
+                rows += [("core", "mv", "raw", "t"), ("core", "mv", "mart", "v")]
+            return rows
+
+    connection = Graph([(1, "mart", None), (2, "raw", None), (3, "core", None)])
+    provider = DirectPostgresMetadataProvider(
+        DwhCollectorSettings(auto_collect_dependencies=True),
+        connection=connection,
+        schemas=("mart",),
+    )
+    provider.list_assets()
+    assert provider.partial_schemas == {"core", "raw"}
+    assert len(provider.list_relation_dependencies()) == 3
+    for sql, params in connection.statements[-2:]:
+        assert "unnest" in sql
+        assert params == (["mart"], ["core", "raw"], ["mv", "t"])
 
 
 class _Cursor:

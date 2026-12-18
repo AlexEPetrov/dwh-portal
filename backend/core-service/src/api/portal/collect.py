@@ -29,13 +29,15 @@ def run_portal_collect(
         None,
         description="Airflow WRITES_TO matching: catalog (snapshot tables only) or code (DAG AST)",
     ),
+    auto_collect_dependencies: Annotated[
+        bool, Query(description="Follow PostgreSQL view sources recursively")
+    ] = False,
     schemas: Annotated[
         list[str] | None,
         Query(
             description=(
                 "PostgreSQL schemas to collect. Omit to scan every user schema. "
-                "The list is the full active scope: grow it across runs. "
-                "A schema left out of a later run is soft-deleted."
+                "Omitted schemas are preserved unless reset is requested."
             )
         ),
     ] = None,
@@ -43,7 +45,10 @@ def run_portal_collect(
 ) -> CollectResponse | JSONResponse:
     """Trigger snapshot collection. Intended for Airflow DAGs, not UI page loads."""
     if payload is not None:
-        reset = payload.reset
+        if "reset" in payload.model_fields_set:
+            reset = payload.reset
+        if "auto_collect_dependencies" in payload.model_fields_set:
+            auto_collect_dependencies = payload.auto_collect_dependencies
         if payload.airflow_lineage_mode is not None:
             airflow_lineage_mode = payload.airflow_lineage_mode
         if payload.schemas is not None:
@@ -53,6 +58,7 @@ def run_portal_collect(
             reset=reset,
             airflow_lineage_mode=airflow_lineage_mode,
             schemas=normalize_schema_names(schemas),
+            auto_collect_dependencies=auto_collect_dependencies,
         )
     )
     response = CollectResponse(

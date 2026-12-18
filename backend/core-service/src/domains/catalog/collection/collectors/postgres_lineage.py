@@ -3,7 +3,6 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
-from domains.catalog.resolution.table_targets import find_relation, unresolved_table
 from domains.catalog.collection.evidence import record_diagnostic
 from domains.catalog.collection.runs import record_run, skipped_run
 from domains.catalog.models import (
@@ -15,6 +14,7 @@ from domains.catalog.models import (
 )
 from domains.catalog.providers.protocols import RelationDependency
 from domains.catalog.repositories.ports import PortalStore
+from domains.catalog.resolution.table_targets import find_relation, unresolved_table
 from settings.portal import DwhCollectorSettings
 
 PROVIDER = "postgres"
@@ -77,12 +77,12 @@ class PostgresLineageCollector:
             details=details,
         )
 
-    def _ingest(
-        self, item: RelationDependency, now: datetime.datetime, details: dict
-    ) -> None:
+    def _ingest(self, item: RelationDependency, now: datetime.datetime, details: dict) -> None:
         connection = self._settings.connection_identity
         database = item.database
-        view = find_relation(self._store, connection, database, item.dependent_schema, item.dependent_name)
+        view = find_relation(
+            self._store, connection, database, item.dependent_schema, item.dependent_name
+        )
         if view is None:
             details["diagnostics"] += 1
             self._diagnostic(
@@ -97,11 +97,11 @@ class PostgresLineageCollector:
                 },
             )
             return
-        source = find_relation(self._store, connection, database, item.source_schema, item.source_name)
+        source = find_relation(
+            self._store, connection, database, item.source_schema, item.source_name
+        )
         if source is None:
-            source = self._unresolved(
-                database, item.source_schema, item.source_name, now
-            )
+            source = self._unresolved(database, item.source_schema, item.source_name, now)
             details["unresolved"] += 1
             details["diagnostics"] += 1
             self._diagnostic(
@@ -110,8 +110,7 @@ class PostgresLineageCollector:
                 {
                     "code": "SOURCE_UNRESOLVED",
                     "message": (
-                        f"{database}.{item.source_schema}.{item.source_name} "
-                        "was not found"
+                        f"{database}.{item.source_schema}.{item.source_name} " "was not found"
                     ),
                     "target_ref": {
                         "database": database,
@@ -130,10 +129,16 @@ class PostgresLineageCollector:
         )
         details["edges"] += 1
 
-    def _unresolved(
-        self, database: str, schema: str, name: str, now: datetime.datetime
-    ) -> Asset:
-        return unresolved_table(self._store, PROVIDER, database, schema, name, now)
+    def _unresolved(self, database: str, schema: str, name: str, now: datetime.datetime) -> Asset:
+        return unresolved_table(
+            self._store,
+            PROVIDER,
+            database,
+            schema,
+            name,
+            now,
+            connection=self._settings.connection_identity,
+        )
 
     def _diagnostic(self, asset_id, now: datetime.datetime, payload: dict) -> None:
         record_diagnostic(self._store, asset_id, now, payload)

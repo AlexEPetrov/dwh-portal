@@ -32,6 +32,7 @@ class DwhCollectorSettings(BaseSettings):
     psg_pass: str | None = None
     psg_db: str | None = None
     connection_identity: str = "dwh"
+    auto_collect_dependencies: bool = False
     rest_metadata_timeout_seconds: float = 3.0
     rest_metadata_retries: int = 1
     # Comma-separated built-in names and/or module:Class plugin paths.

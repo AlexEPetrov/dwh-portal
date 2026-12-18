@@ -1322,6 +1322,18 @@
             "description": "Airflow WRITES_TO matching: catalog (snapshot tables only) or code (DAG AST)"
           },
           {
+            "name": "auto_collect_dependencies",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Follow PostgreSQL view sources recursively",
+              "default": false,
+              "title": "Auto Collect Dependencies"
+            },
+            "description": "Follow PostgreSQL view sources recursively"
+          },
+          {
             "name": "schemas",
             "in": "query",
             "required": false,
@@ -1337,10 +1349,10 @@
                   "type": "null"
                 }
               ],
-              "description": "PostgreSQL schemas to collect. Omit to scan every user schema. The list is the full active scope: grow it across runs. A schema left out of a later run is soft-deleted.",
+              "description": "PostgreSQL schemas to collect. Omit to scan every user schema. Omitted schemas are preserved unless reset is requested.",
               "title": "Schemas"
             },
-            "description": "PostgreSQL schemas to collect. Omit to scan every user schema. The list is the full active scope: grow it across runs. A schema left out of a later run is soft-deleted."
+            "description": "PostgreSQL schemas to collect. Omit to scan every user schema. Omitted schemas are preserved unless reset is requested."
           },
           {
             "name": "x-api-key",
@@ -2046,6 +2058,11 @@
       },
       "CollectRequest": {
         "properties": {
+          "auto_collect_dependencies": {
+            "type": "boolean",
+            "title": "Auto Collect Dependencies",
+            "default": false
+          },
           "reset": {
             "type": "boolean",
             "title": "Reset",

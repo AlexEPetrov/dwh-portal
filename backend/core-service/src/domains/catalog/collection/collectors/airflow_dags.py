@@ -6,21 +6,31 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
-from domains.catalog.identity import airflow_process_identity
 from domains.catalog.analysis.airflow.analyzer import AirflowAnalyzer, AirflowRoots
 from domains.catalog.analysis.airflow.dag_metadata import DagMeta, inspect_dag
-from domains.catalog.resolution.airflow_io import publish_airflow_io
 from domains.catalog.analysis.source_policy import MAX_FILE_BYTES, SKIP_DIRS, parse_source
+from domains.catalog.collection.evidence import log_analysis, record_diagnostic, record_relationship
 from domains.catalog.collection.runs import record_run, skipped_run
-from domains.catalog.collection.evidence import record_diagnostic, record_relationship, log_analysis
-from domains.catalog.resolution.table_targets import TableTargetIndex, catalog_write_targets, resolve_targets
-from domains.catalog.models import Asset, AssetType, CollectionRun, CollectorStatus, RelationshipType
+from domains.catalog.identity import airflow_process_identity
+from domains.catalog.models import (
+    Asset,
+    AssetType,
+    CollectionRun,
+    CollectorStatus,
+    RelationshipType,
+)
 from domains.catalog.repositories.ports import PortalStore
+from domains.catalog.resolution.airflow_io import publish_airflow_io
+from domains.catalog.resolution.table_targets import (
+    TableTargetIndex,
+    catalog_write_targets,
+    resolve_targets,
+)
 from settings.portal import DwhCollectorSettings
 
 logger = logging.getLogger(__name__)
 PROVIDER = "airflow_dags"
-WRITE_TYPES = {AssetType.TABLE, AssetType.MATERIALIZED_VIEW}
+WRITE_TYPES = {AssetType.TABLE, AssetType.VIEW, AssetType.MATERIALIZED_VIEW}
 
 
 class AirflowDagsCollector:
@@ -94,51 +104,100 @@ class AirflowDagsCollector:
                 analyzer = AirflowAnalyzer(sources)
                 analysis = analyzer.analyze_dag(dag_path)
                 refs = analysis.refs
-                resolution = resolve_targets(catalog_tables, refs, store=self._store,
-                    provider=PROVIDER, database=self._settings.connection_identity or "dwh",
-                    mode=mode, now=started,
-                    attach=lambda asset, ref: self._attach_source_files(asset,
-                        _relative_sources([ref.source_path], resolved_root)))
+                resolution = resolve_targets(
+                    catalog_tables,
+                    refs,
+                    store=self._store,
+                    provider=PROVIDER,
+                    database=self._settings.connection_identity or "dwh",
+                    mode=mode,
+                    now=started,
+                    attach=lambda asset, ref: self._attach_source_files(
+                        asset, _relative_sources([ref.source_path], resolved_root)
+                    ),
+                )
                 matched = resolution.matched
                 io_facts = analyzer.io_trace.facts
                 if resolution.unmatched:
-                    analysis.diagnostics.append({"code": "TABLE_TARGET_UNMATCHED",
-                        "message": "One or more proven targets have no unique catalog match",
-                        "file": sources.label(dag_path)})
+                    analysis.diagnostics.append(
+                        {
+                            "code": "TABLE_TARGET_UNMATCHED",
+                            "message": "One or more proven targets have no unique catalog match",
+                            "file": sources.label(dag_path),
+                        }
+                    )
                 if not refs:
-                    analysis.diagnostics.append({"code": "NO_WRITE_TARGETS",
-                        "message": "No reachable database write in discovered DAG tasks",
-                        "file": sources.label(dag_path)})
+                    analysis.diagnostics.append(
+                        {
+                            "code": "NO_WRITE_TARGETS",
+                            "message": "No reachable database write in discovered DAG tasks",
+                            "file": sources.label(dag_path),
+                        }
+                    )
                 details["diagnostics"] += len(analysis.diagnostics)
-                outcome = ("RESOLVED" if matched and not analysis.diagnostics and
-                           not any(item.attributes.get("unresolved") for item in matched) else
-                           "PARTIAL" if matched else "IO_ONLY" if io_facts else
-                           "TABLE_TARGET_UNMATCHED" if refs else "NO_WRITE_TARGETS")
+                outcome = (
+                    "RESOLVED"
+                    if matched
+                    and not analysis.diagnostics
+                    and not any(item.attributes.get("unresolved") for item in matched)
+                    else (
+                        "PARTIAL"
+                        if matched
+                        else (
+                            "IO_ONLY"
+                            if io_facts
+                            else "TABLE_TARGET_UNMATCHED" if refs else "NO_WRITE_TARGETS"
+                        )
+                    )
+                )
                 outcomes = details["module_outcomes"]
                 outcomes[outcome] = outcomes.get(outcome, 0) + 1
-                log_analysis(PROVIDER, module_name, refs=refs, matched=matched,
-                             diagnostics=analysis.diagnostics, elapsed_ms=(time.monotonic()-tick)*1000)
-                previous = self._store.find_by_identity(PROVIDER, airflow_process_identity(module_name)[1])
+                log_analysis(
+                    PROVIDER,
+                    module_name,
+                    refs=refs,
+                    matched=matched,
+                    diagnostics=analysis.diagnostics,
+                    elapsed_ms=(time.monotonic() - tick) * 1000,
+                )
+                previous = self._store.find_by_identity(
+                    PROVIDER, airflow_process_identity(module_name)[1]
+                )
                 if not matched and not io_facts and previous is None:
                     for diagnostic in analysis.diagnostics:
                         record_diagnostic(self._store, None, started, diagnostic)
                     continue
                 dag_files = _relative_sources([str(dag_path)], resolved_root)
                 process = self._upsert_process(module_name, dag_path, meta, started, dag_files)
-                process.attributes = {**process.attributes, "write_evidence": analysis.evidence,
+                process.attributes = {
+                    **process.attributes,
+                    "write_evidence": analysis.evidence,
                     "analysis_source_files": analysis.source_files,
-                    "lineage_status": "RESOLVED" if outcome == "RESOLVED" else "PARTIAL" if matched else "UNRESOLVED"}
+                    "lineage_status": (
+                        "RESOLVED"
+                        if outcome == "RESOLVED"
+                        else "PARTIAL" if matched else "UNRESOLVED"
+                    ),
+                }
                 process = self._store.upsert_asset(process)
                 for diagnostic in analysis.diagnostics:
                     record_diagnostic(self._store, process.id, started, diagnostic)
-                sites, storages = publish_airflow_io(self._store, process,
-                    meta.dag_id or module_name, io_facts, started)
+                sites, storages = publish_airflow_io(
+                    self._store, process, meta.dag_id or module_name, io_facts, started
+                )
                 details["data_sources"] += sites
                 details["storages"] += storages
-                logger.info("airflow_dags: module=%s sources=%d storages=%d tables=%d",
-                            module_name, sites, storages, len(matched))
+                logger.info(
+                    "airflow_dags: module=%s sources=%d storages=%d tables=%d",
+                    module_name,
+                    sites,
+                    storages,
+                    len(matched),
+                )
                 for table in matched:
-                    record_relationship(self._store, PROVIDER, process.id, table.id, RelationshipType.WRITES_TO)
+                    record_relationship(
+                        self._store, PROVIDER, process.id, table.id, RelationshipType.WRITES_TO
+                    )
                     details["writes"] += 1
                     if table.attributes.get("unresolved"):
                         details["unresolved"] += 1
