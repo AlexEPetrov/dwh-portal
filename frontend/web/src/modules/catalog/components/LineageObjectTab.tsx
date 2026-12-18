@@ -4,9 +4,9 @@ import { lineagePaths } from '../lineagePaths';
 import { useCatalogLineage } from '../queries';
 import LineageFrame from './LineageFrame';
 import SteelLineageGraph from './SteelLineageGraph';
-import './lineageViews.css';
 import './lineageExplorer.css';
 import './lineageSteel.css';
+import './lineageViews.css';
 
 /** Dependencies of one object inside its card; the explorer opens the full picture. */
 const LineageObjectTab = ({ assetId, title }: { assetId: string; title: string }) => {
@@ -19,7 +19,7 @@ const LineageObjectTab = ({ assetId, title }: { assetId: string; title: string }
   if (!lineage) return <Spin style={{ display: 'block', margin: '48px auto' }} />;
   return (
     <div style={{ height: 560 }}>
-      <LineageFrame>
+      <LineageFrame followTheme>
         <div className="lineage-export-graph">
           <div className="modern-graph-head">
             <div>
