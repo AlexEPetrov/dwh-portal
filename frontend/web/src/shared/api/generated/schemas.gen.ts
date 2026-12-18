@@ -844,6 +844,18 @@ export const $LineageEdge = {
 
 export const $LineageNode = {
     properties: {
+        code_schema_name: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Code Schema Name',
+            description: 'Unconfirmed Python/Airflow schema hint, not physical membership'
+        },
         id: {
             type: 'string',
             format: 'uuid',

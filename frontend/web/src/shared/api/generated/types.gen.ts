@@ -189,6 +189,10 @@ export type LineageEdge = {
 };
 
 export type LineageNode = {
+    /**
+     * Unconfirmed Python/Airflow schema hint, not physical membership
+     */
+    code_schema_name?: string | null;
     id: string;
     asset_type: string;
     qualified_name: string;

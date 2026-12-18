@@ -2,6 +2,11 @@ import type { LineageEdge, LineageNode } from '@shared/api/generated';
 import { flowEndpoints } from './components/lineageFlow';
 import { relationSchemaId } from './lineageExport';
 import { buildPanoramaModel, flowRanks, PITCH, type PanoramaModel, type Point, type Region } from './lineagePanoramaModel';
+export const codeSchemaBreadcrumb = (node?: LineageNode | null) => {
+    const hint = node?.code_schema_name?.trim();
+    return node?.unresolved && !node.schema_name && hint ? `${hint} (из кода)` : null;
+};
+
 export type Territory = Point & {
     id: string;
     label: string;

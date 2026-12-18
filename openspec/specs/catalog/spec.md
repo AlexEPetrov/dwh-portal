@@ -12,6 +12,19 @@ metadata-сканирование DWH при открытии страницы. 
 
 ## Requirements
 
+### Requirement: Code schema hint in Atlas navigation
+For unresolved Python/Airflow table references, lineage nodes SHALL expose
+an optional nullable `code_schema_name` from the structured target schema only.
+Blank, missing and placeholder (`_`) values SHALL NOT supply a hint. Atlas
+schema navigation SHALL show this as non-interactive text with ` (из кода)`
+without changing unresolved status, physical membership or graph grouping.
+
+#### Scenario: A code reference acquires physical membership
+- **GIVEN** an unresolved structured reference to `entsog.operational_data`
+- **WHEN** a collection uniquely resolves the physical relation
+- **THEN** its physical schema replaces `entsog (из кода)` in navigation
+- **AND** no synthetic physical schema is created for the hint
+
 ### Requirement: Частичный охват схемы в Атласе
 Атлас MUST обозначать схемы, собранные только по зависимостям, как частичные.
 

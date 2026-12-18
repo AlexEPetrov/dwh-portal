@@ -172,6 +172,9 @@ class RecentLoadFileListResponse(BaseModel):
 
 
 class LineageNode(BaseModel):
+    code_schema_name: str | None = Field(
+        default=None, description="Unconfirmed Python/Airflow schema hint, not physical membership"
+    )
     id: uuid.UUID
     asset_type: str
     qualified_name: str
@@ -391,6 +394,15 @@ def lineage_node(
     kind = raw_kind.strip() if isinstance(raw_kind, str) and raw_kind.strip() else None
     # Membership is snapshot evidence, never inferred from a dotted display name.
     membership: dict[str, str | None] = {"database": None, "schema_name": None}
+    if (
+        asset.attributes.get("unresolved")
+        and asset.asset_type.value == "TABLE"
+        and asset.source_provider in {"airflow_dags", "python_modules"}
+    ):
+        ref = asset.attributes.get("target_ref")
+        schema = ref.get("schema") if isinstance(ref, dict) else None
+        if isinstance(schema, str) and schema.strip() not in {"", "_"}:
+            membership["code_schema_name"] = schema.strip()
     if not asset.attributes.get("unresolved") and asset.asset_type.value in {
         "SCHEMA",
         "TABLE",

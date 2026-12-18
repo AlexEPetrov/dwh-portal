@@ -3,19 +3,19 @@ import { createAppTheme } from '@asset-management/ui-kit/theme';
 import { Alert, Button, ConfigProvider, Spin } from 'antd';
 import { useContext, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { atlasCatalogCounters } from '../atlasCatalogCounters';
+import { hasSourceContext, includeExportSources, scopeSourceAtlas } from '../catalogExportScope';
+import { exportCatalogGraph, scopeCatalogExport } from '../catalogGraphExport';
+import CatalogViewSwitch, { CatalogViewTitle, atlasHref, explorerHref } from '../components/CatalogViewSwitch';
 import LineageInspector from '../components/LineageInspector';
 import LineagePanoramaCanvas, { type AtlasFocus, type AtlasOrientation } from '../components/LineagePanoramaCanvas';
-import CatalogViewSwitch, { CatalogViewTitle, atlasHref, explorerHref } from '../components/CatalogViewSwitch';
-import { exportCatalogGraph, scopeCatalogExport } from '../catalogGraphExport';
-import { hasSourceContext, includeExportSources, scopeSourceAtlas } from '../catalogExportScope';
-import { LineageSnapshotContext } from '../lineageSnapshot';
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
-import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
+import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, codeSchemaBreadcrumb, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
 import { nodeDescription } from '../lineageExport';
 import { scopePanorama } from '../lineagePanoramaModel';
+import { LineageSnapshotContext } from '../lineageSnapshot';
 import { useCatalogPanorama, useCatalogSchemaPanorama } from '../queries';
 import { ruCardType as ruAssetLabel } from '../ruLabels';
-import { atlasCatalogCounters } from '../atlasCatalogCounters';
 const DARK_THEME = createAppTheme('dark');
 const russianPlural = new Intl.PluralRules('ru');
 const metricLabel = (count: number, one: string, few: string, many: string) => {
@@ -144,6 +144,7 @@ const LineagePanoramaPage = () => {
     };
     const selectedEdges = useMemo(() => fullModel && active ? (fullModel.incident.get(active.id) ?? []).map(f => f.edge) : [], [fullModel, active]);
     const territory = active && fullModel?.territoryByNode.get(active.id);
+    const codeSchema = context === 'schema' ? codeSchemaBreadcrumb(active) : null;
     const highlightedEdges = useMemo(() => graph && active && ['DATA_SOURCE', 'EXTRACTION_SOURCE'].includes(active.asset_type) ? new Set(scopePanorama(graph.nodes, graph.edges, active.id, 'downstream', true).edges.map(e => e.id)) : undefined, [graph, active]);
     const territoryLinks = territory && active?.id === territory.assetId ? fullModel?.territoryFlows.filter(f => f.from === territory || f.to === territory) ?? [] : [];
     const targets = (payload?.unresolved_targets ?? []).filter(target => model?.points.has(target.asset_id));
@@ -174,7 +175,12 @@ const LineagePanoramaPage = () => {
     {raw.isPending || schema.isPending ? <div className="lm-state"><Spin /></div> : raw.isError || schema.isError ? <Alert type="error" showIcon message="Не удалось загрузить атлас" description={raw.error?.message ?? schema.error?.message}/> : !model || !graph ? <Alert type="info" showIcon message="Нет данных каталога"/> : <>
       <div className="lm-toolbar la-toolbar">
         {hasSources && <div className="lm-switch" role="group" aria-label="Контекст атласа"><button aria-pressed={context === 'schema'} disabled={!hasSchemas} onClick={() => switchContext('schema')}>От схем</button><button aria-pressed={context === 'sources'} onClick={() => switchContext('sources')}>От источников данных</button></div>}
-        <div className="la-breadcrumb"><button onClick={reset}>Вся карта</button>{territory && <><span>/</span><button onClick={() => select(territory.assetId, true)}>{territory.label}</button></>}{active && active.id !== territory?.assetId && <><span>/</span><span title={active.qualified_name}>{active.display_name}</span></>}</div>
+        <div className="la-breadcrumb">
+          <button onClick={reset}>Вся карта</button>
+          {codeSchema ? <><span>/</span><span title="Схема не подтверждена в PostgreSQL">{codeSchema}</span></>
+            : territory && <><span>/</span><button onClick={() => select(territory.assetId, true)}>{territory.label}</button></>}
+          {active && (codeSchema || active.id !== territory?.assetId) && <><span>/</span><span title={active.qualified_name}>{active.display_name}</span></>}
+        </div>
         <div className="la-search"><div className="la-search-top"><input aria-label="Поиск по каталогу" placeholder="Поиск по Атласу…" value={search} onFocus={()=>setSearchOpen(true)} onChange={e=>{setSearch(e.target.value);setLetter('all');setPage(0);setSearchOpen(true);}} onKeyDown={e=>{if(e.key==='Escape')setSearchOpen(false);if(e.key==='Enter'&&results[visiblePage*40])select(results[visiblePage*40].id,true);}}/><button aria-label="Очистить поиск" onClick={clearSearch}>×</button><button className="lm-button" aria-label="Результаты поиска" aria-expanded={searchOpen} onClick={()=>setSearchOpen(v=>!v)}>▾</button></div>
         {searchOpen&&<div className="la-search-popover"><div className="la-search-filters"><select aria-label="Тип объекта" value={filter} onChange={e=>{setFilter(e.target.value);setLetter('all');setPage(0);}}><option value="all">Все типы · {allNodes.length}</option>{categories.map(([type,count])=><option key={type} value={type}>{ruAssetLabel(type)} · {count}</option>)}</select><select aria-label="Категория" value={kind} onChange={e=>{setKind(e.target.value);setLetter('all');setPage(0);}}><option value="all">Все категории</option>{kinds.map(k=><option key={k} value={k}>{k}</option>)}</select>{(baseResults.length>40||letter!=='all')&&<select aria-label="Первая буква" value={letter} onChange={e=>{setLetter(e.target.value);setPage(0);}}><option value="all">Все буквы</option>{letters.map(([l,count])=><option key={l} value={l}>{l} · {count}</option>)}</select>}</div>
         <button className="lm-button" disabled={!fullSearch?.matches.size} onClick={focusMatches}>Показать найденное на отдельной карте</button><div className="lm-object-results">{results.slice(visiblePage*40,(visiblePage+1)*40).map(n=><button key={n.id} onClick={()=>select(n.id,true)}><b>{n.display_name}</b><small>{ruAssetLabel(n.asset_type)} · {n.qualified_name}</small></button>)}{!results.length&&<p>Ничего не найдено</p>}</div><div className="lm-pagination"><button disabled={!visiblePage} onClick={()=>setPage(visiblePage-1)}>←</button><span>{results.length} найдено · {visiblePage+1}/{Math.max(1,Math.ceil(results.length/40))}</span><button disabled={(visiblePage+1)*40>=results.length} onClick={()=>setPage(visiblePage+1)}>→</button></div></div>}</div>

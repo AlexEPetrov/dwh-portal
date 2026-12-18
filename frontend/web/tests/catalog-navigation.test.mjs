@@ -5,11 +5,20 @@ import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTy
 import { revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
+import { codeSchemaBreadcrumb } from '../src/modules/catalog/lineageAtlasModel.ts';
 import { LINEAGE_EXPORT_TOKEN, businessLineageExport, connectedLineage, exportEntryPlan, exportObjectKey, exportOpenPath, exportOpenPlan, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
 import { buildOverviewModel, buildSourceOverviewModel, initialOverviewSchema, overviewFreshnessText, schemaDetail } from '../src/modules/catalog/lineageOverviewModel.ts';
 import { lineagePaths } from '../src/modules/catalog/lineagePaths.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
 import { matchingResultsOption, overviewSearchParams, overviewSearchUrl } from '../src/modules/catalog/search.ts';
+
+test('Atlas code schema hint is separate from physical membership', () => {
+    const node = { unresolved: true, display_name: 'entsog.operational_data' };
+    assert.equal(codeSchemaBreadcrumb(node), null);
+    const hinted = { ...node, code_schema_name: 'entsog' };
+    assert.equal(codeSchemaBreadcrumb(hinted), 'entsog (из кода)');
+    assert.equal(codeSchemaBreadcrumb({ ...hinted, unresolved: false, schema_name: 'entsog' }), null);
+});
 
 test('lineage html export writes the snapshot into one self-contained file', () => {
     const template = `<script>window.__LINEAGE_EXPORT__ = "${LINEAGE_EXPORT_TOKEN}";</script>`;
