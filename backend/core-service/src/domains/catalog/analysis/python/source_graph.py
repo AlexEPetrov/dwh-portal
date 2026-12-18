@@ -5,15 +5,15 @@ from pathlib import Path
 
 from domains.catalog.analysis.python import limits
 from domains.catalog.analysis.python.values import (
-    UNKNOWN,
     _BLOCKED_IMPORT,
-    _Symbol,
-    _Imported,
-    _External,
-    _Namespace,
-    _Module,
-    _Limit,
+    UNKNOWN,
     AmbiguousModule,
+    _External,
+    _Imported,
+    _Limit,
+    _Module,
+    _Namespace,
+    _Symbol,
 )
 from domains.catalog.analysis.source_policy import parse_source
 
@@ -60,7 +60,19 @@ class SourceGraph:
                             bindings[root.id] = UNKNOWN
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
                 bindings = self._imports_for(node, path, module)
-            elif isinstance(node, (ast.If, ast.Try, ast.For, ast.While, ast.With, ast.AugAssign, ast.Delete, ast.Match)):
+            elif isinstance(
+                node,
+                (
+                    ast.If,
+                    ast.Try,
+                    ast.For,
+                    ast.While,
+                    ast.With,
+                    ast.AugAssign,
+                    ast.Delete,
+                    ast.Match,
+                ),
+            ):
                 # Conditional or unsupported module-level definitions cannot be assumed to run.
                 for child in ast.walk(node):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
@@ -86,13 +98,28 @@ class SourceGraph:
         for node in statements:
             if isinstance(node, ast.If):
                 test = node.test
-                if isinstance(test, ast.Constant) and type(test.value) in (bool, int, str, type(None)):
-                    yield from SourceGraph._module_statements(node.body if test.value else node.orelse)
+                if isinstance(test, ast.Constant) and type(test.value) in (
+                    bool,
+                    int,
+                    str,
+                    type(None),
+                ):
+                    yield from SourceGraph._module_statements(
+                        node.body if test.value else node.orelse
+                    )
                     continue
-                if isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], (ast.Eq, ast.NotEq)):
+                if (
+                    isinstance(test, ast.Compare)
+                    and len(test.ops) == 1
+                    and isinstance(test.ops[0], (ast.Eq, ast.NotEq))
+                ):
                     pair = (test.left, test.comparators[0])
-                    if any(isinstance(x, ast.Name) and x.id == "__name__" for x in pair) and any(isinstance(x, ast.Constant) and x.value == "__main__" for x in pair):
-                        yield from SourceGraph._module_statements(node.orelse if isinstance(test.ops[0], ast.Eq) else node.body)
+                    if any(isinstance(x, ast.Name) and x.id == "__name__" for x in pair) and any(
+                        isinstance(x, ast.Constant) and x.value == "__main__" for x in pair
+                    ):
+                        yield from SourceGraph._module_statements(
+                            node.orelse if isinstance(test.ops[0], ast.Eq) else node.body
+                        )
                         continue
             yield node
 
@@ -106,20 +133,55 @@ class SourceGraph:
         elif isinstance(target, ast.Starred):
             yield from SourceGraph._target_names(target.value)
 
+    def _star_exports(self, dep):
+        """Resolve local package re-exports without executing package code."""
+        if not isinstance(dep, Path):
+            return None
+        source = self._module(dep)
+        if source is None:
+            return None
+        if "__all__" in source.bindings:
+            declaration = source.symbols.get("__all__")
+            if not isinstance(declaration, (ast.Assign, ast.AnnAssign)):
+                return None
+            value = declaration.value
+            if not isinstance(value, (ast.List, ast.Tuple)):
+                return None
+            if not all(
+                isinstance(item, ast.Constant)
+                and isinstance(item.value, str)
+                and item.value in source.bindings
+                for item in value.elts
+            ):
+                return None
+            names = [item.value for item in value.elts]
+        else:
+            names = [name for name in source.bindings if not name.startswith("_")]
+        return names if len(names) <= limits.MAX_ITERATIONS else None
+
     def _imports_for(self, node, path, module):
         bindings = {}
         if isinstance(node, ast.Import):
             for alias in node.names:
                 spec = alias.name if alias.asname else alias.name.split(".")[0]
                 full = self._resolve_import(alias.name, path, node)
-                dep = self._resolve_import(spec, path, node) if full is not _BLOCKED_IMPORT else full
+                dep = (
+                    self._resolve_import(spec, path, node) if full is not _BLOCKED_IMPORT else full
+                )
                 if isinstance(full, Path):
                     module.dependencies.add(full)
                 bindings[alias.asname or spec] = (
-                    _BLOCKED_IMPORT if dep is _BLOCKED_IMPORT else
-                    _Symbol(dep, absolute=spec) if dep else
-                    _Namespace(spec, path) if isinstance(full, Path) or self.sources.namespace(spec)
-                    else _External(spec)
+                    _BLOCKED_IMPORT
+                    if dep is _BLOCKED_IMPORT
+                    else (
+                        _Symbol(dep, absolute=spec)
+                        if dep
+                        else (
+                            _Namespace(spec, path)
+                            if isinstance(full, Path) or self.sources.namespace(spec)
+                            else _External(spec)
+                        )
+                    )
                 )
         else:
             dep = self._resolve_import(node.module or "", path, node, node.level)
@@ -127,7 +189,15 @@ class SourceGraph:
                 module.dependencies.add(dep)
             for alias in node.names:
                 if alias.name == "*":
-                    self._diagnostic("IMPORT_UNRESOLVED", path, node)
+                    names = self._star_exports(dep)
+                    if names is None:
+                        self._diagnostic("IMPORT_UNRESOLVED", path, node)
+                    else:
+                        for name in names:
+                            self._tick()
+                            bindings[name] = _Imported(
+                                dep, name, absolute=(node.module or "") if not node.level else ""
+                            )
                     continue
                 spec = ".".join(filter(None, [node.module, alias.name]))
                 nested = self._resolve_import(spec, path, node, node.level)
@@ -137,7 +207,9 @@ class SourceGraph:
                     value = _BLOCKED_IMPORT
                 elif isinstance(dep, Path):
                     # A package's explicit exported attribute wins over a sibling module.
-                    value = _Imported(dep, alias.name, absolute=(node.module or "") if not node.level else "")
+                    value = _Imported(
+                        dep, alias.name, absolute=(node.module or "") if not node.level else ""
+                    )
                 elif isinstance(nested, Path):
                     value = _Symbol(nested, absolute=spec if not node.level else "")
                 elif node.level:
@@ -163,15 +235,22 @@ class SourceGraph:
         if not parts[0]:
             return None
         if symbol.definition:
-            node = next((binding for line, binding in module.bindings.get(parts[0], ())
-                         if line == symbol.definition and isinstance(binding, ast.AST)), None)
+            node = next(
+                (
+                    binding
+                    for line, binding in module.bindings.get(parts[0], ())
+                    if line == symbol.definition and isinstance(binding, ast.AST)
+                ),
+                None,
+            )
         else:
             node = module.symbols.get(parts[0])
         for part in parts[1:] + ([symbol.name] if symbol.owner else []):
             if not isinstance(node, ast.ClassDef):
                 return None
-            node = next((item for item in reversed(node.body)
-                         if getattr(item, "name", None) == part), None)
+            node = next(
+                (item for item in reversed(node.body) if getattr(item, "name", None) == part), None
+            )
         return node
 
     def _value(self, symbol):
@@ -186,10 +265,19 @@ class SourceGraph:
         if (symbol.path, symbol.name) in self.invalidated_globals:
             return UNKNOWN
         if symbol.owner or symbol.definition:
-            return symbol if isinstance(self._node(symbol), (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) else UNKNOWN
+            return (
+                symbol
+                if isinstance(
+                    self._node(symbol), (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+                )
+                else UNKNOWN
+            )
         cutoff = self.cutoffs.get(symbol.path, float("inf"))
         history = module.bindings.get(symbol.name, ())
-        if any(line == cutoff for line, _ in history) and sum(line == cutoff for line, _ in history) > 1:
+        if (
+            any(line == cutoff for line, _ in history)
+            and sum(line == cutoff for line, _ in history) > 1
+        ):
             return UNKNOWN
         binding = next(((line, value) for line, value in reversed(history) if line < cutoff), None)
         if binding is None:
