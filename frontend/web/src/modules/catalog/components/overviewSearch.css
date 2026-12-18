@@ -54,10 +54,6 @@
   border-radius: 12px;
 }
 
-.overview-search__select.ant-select-single.ant-select-lg .ant-select-selection-search {
-  inset-inline-start: 54px;
-}
-
 .overview-search__footer {
   display: flex;
   flex-wrap: wrap;
