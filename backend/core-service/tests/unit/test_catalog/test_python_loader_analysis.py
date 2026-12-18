@@ -8,7 +8,9 @@ from domains.catalog.analysis.python import limits as analysis_module
 from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
 from domains.catalog.analysis.python.modules import PythonModuleRoots
 from domains.catalog.analysis.python.values import AmbiguousModule
-from domains.catalog.collection.collectors.python_modules import PythonModulesCollector as PythonModulesLineageAdapter
+from domains.catalog.collection.collectors.python_modules import (
+    PythonModulesCollector as PythonModulesLineageAdapter,
+)
 from domains.catalog.models import Asset, AssetType, RelationshipType
 from settings.portal import DwhCollectorSettings
 

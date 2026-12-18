@@ -182,8 +182,11 @@ class PythonModulesCollector:
                 continue
             handler = str(item.attributes.get("handler_type") or "")
             if handler not in PYTHON_HANDLERS:
+                if item.attributes.get("module"):
+                    logger.warning("python_modules: process=%s SKIP_HANDLER_TYPE", item.id)
                 continue
             if not item.attributes.get("module"):
+                logger.warning("python_modules: process=%s SKIP_MISSING_MODULE", item.id)
                 continue
             result.append(item)
         return result

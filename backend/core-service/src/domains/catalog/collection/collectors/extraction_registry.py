@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import datetime
+import logging
 import uuid
 
+from domains.catalog.collection.evidence import record_diagnostic, record_relationship
+from domains.catalog.collection.runs import skipped_run
 from domains.catalog.identity import (
     data_source_identity,
     extraction_source_identity,
@@ -10,10 +13,6 @@ from domains.catalog.identity import (
     strip_secrets,
     unresolved_target_identity,
 )
-from domains.catalog.collection.runs import skipped_run
-from domains.catalog.collection.evidence import record_diagnostic, record_relationship
-from domains.catalog.resolution.table_targets import find_relation, unresolved_table
-from domains.catalog.resolution.storage_targets import upsert_storage
 from domains.catalog.models import (
     Asset,
     AssetType,
@@ -23,7 +22,10 @@ from domains.catalog.models import (
     MetadataStatus,
     RelationshipType,
 )
-from domains.catalog.providers.extraction_registry import ExtractionRegistryMissing, ExtractionRegistryProvider
+from domains.catalog.providers.extraction_registry import (
+    ExtractionRegistryMissing,
+    ExtractionRegistryProvider,
+)
 from domains.catalog.providers.protocols import (
     STORAGE_TARGET_TYPES,
     VIEW_TARGET_TYPES,
@@ -34,9 +36,22 @@ from domains.catalog.providers.protocols import (
     LoaderTarget,
 )
 from domains.catalog.repositories.ports import PortalStore
+from domains.catalog.resolution.storage_targets import upsert_storage
+from domains.catalog.resolution.table_targets import find_relation, unresolved_table
 from settings.portal import DwhCollectorSettings
 
 PROVIDER = "extraction_registry"
+logger = logging.getLogger(__name__)
+
+
+def _is_dotted_identifier(value: object) -> bool:
+    return isinstance(value, str) and all(part.isidentifier() for part in value.split("."))
+
+
+def _log_identifier(value: object) -> str:
+    if isinstance(value, str) and len(value) <= 256 and _is_dotted_identifier(value):
+        return value
+    return "<missing>" if value is None else "<invalid>"
 
 
 def _is_derived_view_target(target: LoaderTarget) -> bool:
@@ -59,7 +74,9 @@ class ExtractionRegistryCollector:
         store: PortalStore,
         provider: LineageProvider | None = None,
         settings: DwhCollectorSettings | None = None,
-        *, lineage_provider: LineageProvider | None = None, **_kwargs,
+        *,
+        lineage_provider: LineageProvider | None = None,
+        **_kwargs,
     ):
         self._store = store
         self._settings = settings or DwhCollectorSettings()
@@ -128,15 +145,46 @@ class ExtractionRegistryCollector:
                 )
             self._rel(parent.id, extraction.id, RelationshipType.PARENT_OF)
 
-        handlers = list((record.load_options or {}).get("handlers") or [])
+        options = record.load_options or {}
+        handlers = list(options.get("handlers") or [])
+        if not handlers and ("handler" in options or "module" in options):
+            logger.warning(
+                "extraction_registry: source=%s NO_HANDLERS: expected load_options.handlers, "
+                "module=%s entry_point=%s",
+                record.id,
+                _log_identifier(options.get("module") or options.get("handler")),
+                _log_identifier(options.get("entry_point")),
+            )
         for index, handler in enumerate(handlers):
             if not isinstance(handler, dict):
+                logger.warning(
+                    "extraction_registry: source=%s handler[%d] INVALID_HANDLER", record.id, index
+                )
                 continue
+            # Legacy registry entries default to Python; entry point inference stays in the analyzer.
+            if handler.get("handler_type") in (None, ""):
+                handler = {**handler, "handler_type": "Python"}
+                if "module" not in handler and _is_dotted_identifier(handler.get("handler")):
+                    handler["module"] = handler["handler"]
             handler_key = str(handler.get("name") or handler.get("module") or index)
             process = self._upsert_process(record, handler, handler_key, now)
             if storage is not None:
                 self._rel(process.id, storage.id, RelationshipType.READS_FROM)
             handler_type = str(handler.get("handler_type") or "")
+            if (
+                handler_type in {"Python", "PythonV0"}
+                or "module" in handler
+                or "handler" in handler
+            ):
+                logger.info(
+                    "extraction_registry: source=%s handler[%d] process=%s type=%s module=%s entry_point=%s",
+                    record.id,
+                    index,
+                    process.id,
+                    _log_identifier(handler_type),
+                    _log_identifier(handler.get("module")),
+                    _log_identifier(handler.get("entry_point")),
+                )
             if handler_type in {"Python", "PythonV0"}:
                 # Write targets come from python_modules AST — never import loaders here.
                 self._defer_python_process(process)
@@ -246,8 +294,9 @@ class ExtractionRegistryCollector:
                 },
             )
             return self._unresolved_storage_target(target.type, now)
-        return upsert_storage(self._store, PROVIDER, path, now,
-                              {"path": path, "storage_kind": target.type})
+        return upsert_storage(
+            self._store, PROVIDER, path, now, {"path": path, "storage_kind": target.type}
+        )
 
     def _resolve_relation_write_target(
         self,
@@ -434,7 +483,9 @@ class ExtractionRegistryCollector:
     def _unresolved_target(
         self, database: str, schema: str, name: str, now: datetime.datetime
     ) -> Asset:
-        return unresolved_table(self._store, PROVIDER, database, schema, name, now, include_type=True)
+        return unresolved_table(
+            self._store, PROVIDER, database, schema, name, now, include_type=True
+        )
 
     def _rel(self, from_id: uuid.UUID, to_id: uuid.UUID, rel_type: RelationshipType) -> None:
         record_relationship(self._store, PROVIDER, from_id, to_id, rel_type)

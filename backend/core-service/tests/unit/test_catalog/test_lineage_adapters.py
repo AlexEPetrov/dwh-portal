@@ -1,21 +1,31 @@
 import logging
 import warnings
 
-from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
+from domains.catalog.analysis.airflow.dag_metadata import parse_dag_meta
+from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
+from domains.catalog.analysis.source_policy import parse_source
+from domains.catalog.collection.collectors.airflow_dags import (
+    AirflowDagsCollector as AirflowDagsLineageAdapter,
+)
 from domains.catalog.collection.collectors.extraction_registry import ExtractionRegistryCollector
+from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
+from domains.catalog.collection.collectors.postgres_lineage import (
+    PostgresLineageCollector as PostgresSqlLineageAdapter,
+)
+from domains.catalog.collection.collectors.python_modules import (
+    PythonModulesCollector as PythonModulesLineageAdapter,
+)
+from domains.catalog.collection.registry import default_collector_specs as default_adapter_specs
+from domains.catalog.collection.registry import load_lineage_collectors as load_lineage_adapters
 from domains.catalog.collection.runner import run_daily_collection
 from domains.catalog.identity import airflow_extraction_identity, airflow_process_identity
-from domains.catalog.collection.collectors.airflow_dags import AirflowDagsCollector as AirflowDagsLineageAdapter
-from domains.catalog.analysis.airflow.dag_metadata import parse_dag_meta
-from domains.catalog.analysis.source_policy import parse_source
-from domains.catalog.analysis.python.analyzer import PythonLoaderAnalyzer
-from domains.catalog.collection.collectors.postgres_lineage import PostgresLineageCollector as PostgresSqlLineageAdapter
-from domains.catalog.collection.collectors.python_modules import PythonModulesCollector as PythonModulesLineageAdapter
-from domains.catalog.collection.registry import default_collector_specs as default_adapter_specs, load_lineage_collectors as load_lineage_adapters
 from domains.catalog.models import AssetType, CollectorStatus, RelationshipType
 from domains.catalog.providers.extraction_registry import ExtractionRegistryMissing
-from domains.catalog.providers.protocols import ExtractionSourceRecord
-from domains.catalog.providers.protocols import CatalogObject, RelationDependency
+from domains.catalog.providers.protocols import (
+    CatalogObject,
+    ExtractionSourceRecord,
+    RelationDependency,
+)
 from domains.catalog.services.lineage_service import LineageService
 from settings.portal import DwhCollectorSettings
 
@@ -402,6 +412,32 @@ def _python_source_record(module: str = "loaders.ice_brent", source_id: str = "s
         parent_id=None,
         comment=None,
     )
+
+
+def test_untyped_python_handlers_reach_module_analysis(store, now, tmp_path):
+    CatalogCollector(store, FakeMetadataProvider(_catalog_objects())).collect(now)
+    records = []
+    for field in ("module", "handler"):
+        record = _python_source_record(source_id=f"src-{field}")
+        handler = {field: "weather"}
+        if field == "handler":
+            handler["entry_point"] = "Loader"
+        record.load_options["handlers"] = [handler]
+        records.append(record)
+    (tmp_path / "weather.py").write_text(
+        "class Loader:\n"
+        "    @classmethod\n"
+        "    def load_file(cls, df): df.to_sql('ice_brent', schema='raw')\n",
+        encoding="utf-8",
+    )
+    registry = ExtractionRegistryCollector(store, _NoResolveRegistry(records)).collect(now)
+    assert registry.status == CollectorStatus.SUCCESS
+    assert all("handler_type" not in r.load_options["handlers"][0] for r in records)
+    run = PythonModulesLineageAdapter(
+        store, DwhCollectorSettings(python_modules_root=str(tmp_path))
+    ).collect(now)
+    assert run.details["processes"] == 2
+    assert run.details["writes"] == 2
 
 
 def test_python_modules_logs_module_lookup(store, now, tmp_path, caplog):
@@ -864,9 +900,10 @@ task = PythonOperator(task_id="load", python_callable=load_data, dag=dag)
     assert process is not None
     assert store.find_by_qualified_name("storage:/data/landing/platts/egd") is None
     assert not store.list_relationships(asset_id=process.id, types={RelationshipType.READS_FROM})
-    assert store.find_by_identity(
-        "airflow_dags", airflow_extraction_identity("load_platts_egd")[1]
-    ) is None
+    assert (
+        store.find_by_identity("airflow_dags", airflow_extraction_identity("load_platts_egd")[1])
+        is None
+    )
 
 
 def test_airflow_code_mode_ignores_unimported_paths_file(store, now, tmp_path):
