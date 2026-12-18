@@ -5,6 +5,7 @@ import { useCatalogLineage } from '../queries';
 import LineageFrame from './LineageFrame';
 import SteelLineageGraph from './SteelLineageGraph';
 import './lineageExplorer.css';
+import './lineageNight.css';
 import './lineageSteel.css';
 import './lineageViews.css';
 
@@ -20,7 +21,7 @@ const LineageObjectTab = ({ assetId, title }: { assetId: string; title: string }
   return (
     <div style={{ height: 560 }}>
       <LineageFrame followTheme>
-        <div className="lineage-export-graph">
+        <div className="lineage-export-graph" style={{ height: '100%' }}>
           <div className="modern-graph-head">
             <div>
               <div className="modern-eyebrow">Связи данных</div>
