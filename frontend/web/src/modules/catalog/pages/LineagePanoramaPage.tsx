@@ -85,7 +85,14 @@ const LineagePanoramaPage = () => {
         if (!graph || !subgraphRoot || !fullModel?.points.has(subgraphRoot)) return null;
         const schema = fullModel.points.get(subgraphRoot)?.node.asset_type === 'SCHEMA';
         const members = schema ? fullModel.territoryByNode.get(subgraphRoot)?.regions.flatMap(region => region.nodes.map(node => node.id)) : undefined;
-        return scopePanorama(graph.nodes, graph.edges, subgraphRoot, 'both', false, members, false);
+        const scoped = scopePanorama(graph.nodes, graph.edges, subgraphRoot, 'both', false, members, false);
+        if (scoped.nodes.length !== 1 || scoped.nodes[0].asset_type !== 'TABLE') return scoped;
+        // Keep the isolated table's physical schema as a frame, not a traversal seed.
+        const ownerId = fullModel.territoryByNode.get(subgraphRoot)?.assetId;
+        const owner = ownerId && fullModel.points.get(ownerId)?.node;
+        return owner && owner.asset_type === 'SCHEMA'
+            ? { ...scoped, nodes: [owner, ...scoped.nodes] }
+            : scoped;
     }, [graph, fullModel, subgraphRoot]);
     const projection = subgraph ?? compactGraph;
     const model=useMemo(()=>projection?buildAtlasModel(projection.nodes,projection.edges,context):fullModel,[projection,fullModel,context]);
@@ -207,10 +214,12 @@ const LineagePanoramaPage = () => {
           {active && selectedId && (
             <aside className="la-chain-card" aria-label={chainMode ? 'Объект и связи' : 'Выбранный объект'}>
               <div className="la-chain-actions">
-                {subgraph || chainMode ? <button type="button" className="lm-button" onClick={reset}>Вся карта</button> : null}
+                <div className="lm-switch" role="group" aria-label="Режим карты">
+                  <button type="button" className="lm-button" aria-pressed={chainMode} disabled={chainMode} onClick={() => { clearSearch(); setSubgraphRoot(null); recenter(selectedId); }}>Вся карта</button>
+                  <button type="button" className="lm-button" aria-pressed={Boolean(subgraph)} disabled={subgraphRoot === selectedId} onClick={() => { clearSearch(); setFocus(null); setSubgraphRoot(selectedId); }}>Подграф</button>
+                </div>
                 <button type="button" className="lm-button" onClick={() => setInspectorOpen(open => !open)} aria-expanded={showInspector}>Свойства</button>
                 <Link className="lm-button" to={explorerHref(selectedId, context)}>В Проводник</Link>
-                <button type="button" className="lm-button" disabled={subgraphRoot === selectedId} onClick={() => { clearSearch(); setFocus(null); setSubgraphRoot(selectedId); }}>Подграф</button>
               </div>
               <strong title={active.qualified_name} onDoubleClick={() => recenter(selectedId)}>{active.display_name}</strong>
               {subgraph && <span>Подграф: {objectCount} об. · {model.flows.length} связей</span>}

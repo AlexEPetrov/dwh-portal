@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefO
 import { atlasChainContext, atlasFocusBounds, atlasLevel, atlasPointLabel, type AtlasModel, type AtlasSearch, type District, type Territory } from '../lineageAtlasModel';
 import { PITCH, type ObjectPoint, type Point, type Region } from '../lineagePanoramaModel';
 import { ruCardType as ruAssetLabel, ruCount, ruCountedType } from '../ruLabels';
-import { drawFabricNode, drawFabricPlatform, fabricAccent, fabricColors, fabricMarkerRadius, fabricObjectLabelsVisible, fabricNodeGeometry, fabricContains, fabricPlatformFaces, type FabricState } from './atlasFabric';
-import { lineageEdgeKind, lineageEdgeStyle, lineageBundleKey, lineageParallelOffsets, type LineageEdgeKind } from './lineageVisualSemantics';
 import LineageEdgeLegend from './LineageEdgeLegend';
+import { drawFabricNode, drawFabricPlatform, fabricAccent, fabricColors, fabricContains, fabricMarkerRadius, fabricNodeGeometry, fabricObjectLabelsVisible, fabricPlatformFaces, type FabricState } from './atlasFabric';
 import { orbitDragAzimuth, orbitDragSide, type OrbitDragSide } from './atlasOrbit';
+import { lineageBundleKey, lineageEdgeKind, lineageEdgeStyle, lineageParallelOffsets, type LineageEdgeKind } from './lineageVisualSemantics';
 type Camera = {
     x: number;
     y: number;
@@ -714,6 +714,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         const offset = project(p, { ...cam, scale, x: 0, y: 0 });
         moveCamera({ ...cam, scale, x: size.w / 2 - offset.x, y: size.h / 2 - offset.y });
     };
+    const tip = selected && hoveredPoint && hoveredPoint.node.id !== selected ? project(hoveredPoint) : null;
     return <div className="lp-canvas-shell" ref={host}>
   <canvas ref={ref} aria-label="Атлас объектов и направленных зависимостей" data-level={level} data-actionable={hover ? 'true' : undefined} onContextMenu={e => e.preventDefault()} onPointerDown={e => {
             if (e.button < 0 || e.button > 2 || drag.current)
@@ -780,8 +781,17 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
     </ul>
     <LineageEdgeLegend dark={Boolean(dark)} kinds={[...new Set(model.flows.map(flow => lineageEdgeKind(flow.edge.relationship_type)))]}/>
   </details>
+  {tip && hoveredPoint && (
+    <div className="lp-hover lp-object-tip" role="tooltip" style={{
+      left: Math.max(0, Math.min(tip.x - 160, size.w - 320)),
+      ...(tip.y < size.h / 2 ? { top: tip.y + 22 } : { bottom: size.h - tip.y + 22 }),
+    }}>
+      <b>{hoveredPoint.node.qualified_name || hoveredPoint.node.display_name}</b>
+      <span>{ruAssetLabel(hoveredPoint.node.asset_type)}</span>
+    </div>
+  )}
   <div className="lp-bottom-dock">
-  {hover && (
+  {hover && !tip && (
     <div className="lp-hover">
       <b>{'node' in hover ? hover.node.qualified_name || hover.node.display_name : hover.label}</b>
       <span>{'node' in hover
