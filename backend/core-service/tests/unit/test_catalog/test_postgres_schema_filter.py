@@ -1,6 +1,8 @@
-import pytest
-
+from domains.catalog.collection.collectors.changes import ChangeCollector
+from domains.catalog.collection.collectors.postgres_catalog import CatalogCollector
+from domains.catalog.models import AssetType, CollectorStatus
 from domains.catalog.providers.postgres import DirectPostgresMetadataProvider
+from domains.catalog.providers.protocols import CatalogObject
 from settings.portal import DwhCollectorSettings
 
 
@@ -91,12 +93,65 @@ def test_schema_allow_list_limits_size_and_column_queries():
         assert "%" not in sql.replace("%%", "").replace("%s", "")
 
 
-def test_missing_schema_fails_before_relation_size_query():
+def test_missing_schema_does_not_widen_or_abort_query():
     connection = _Connection([(1, "raw", None)])
     provider = DirectPostgresMetadataProvider(connection=connection, schemas=("raw", "missing"))
-    with pytest.raises(ValueError, match="schemas not found: missing"):
-        provider.list_assets()
-    assert not any("pg_relation_size" in sql for sql, _params in connection.statements)
+    objects = provider.list_assets()
+    assert provider.missing_requested_schemas == {"missing"}
+    assert [item.name for item in objects if item.asset_type == AssetType.SCHEMA] == ["raw"]
+    assert any(
+        "pg_relation_size" in sql and params == (["raw", "missing"],)
+        for sql, params in connection.statements
+    )
+
+
+def test_selected_rename_with_typo_and_read_failure(store, now, caplog):
+    settings = DwhCollectorSettings(psg_db="dwh")
+
+    class Initial:
+        def list_assets(self):
+            return [
+                CatalogObject(database="dwh", schema=name, name=obj, asset_type=kind)
+                for name in ("A", "D")
+                for kind, obj in ((AssetType.SCHEMA, name), (AssetType.TABLE, "t"))
+            ]
+
+    assert (
+        CatalogCollector(store, Initial(), settings).collect(now).status == CollectorStatus.SUCCESS
+    )
+    previous = {a.id for a in store.panorama_assets() if a.attributes["schema"] == "D"}
+    assert len(previous) == 2
+
+    class Connection(_Connection):
+        fail = True
+
+        def rows_for(self, sql):
+            if self.fail and "pg_attribute" in sql:
+                raise PermissionError("read failed after namespace query")
+            return super().rows_for(sql)
+
+    connection = Connection([(1, "C", None), (2, "E", None)])
+    provider = DirectPostgresMetadataProvider(
+        settings, connection=connection, schemas=("C", "D", "E", "X")
+    )
+    collector = CatalogCollector(store, provider, settings)
+    assert collector.collect(now).status == CollectorStatus.FAILED
+    assert len(store.panorama_assets()) == 4
+    connection.fail = False
+    run = collector.collect(now)
+    assert run.status == CollectorStatus.SUCCESS
+    assert run.details["unknown_schemas"] == ["dwh.X"]
+    assert "possible typo" in caplog.text
+    assert {a.qualified_name for a in store.panorama_assets()} == {
+        "dwh.A",
+        "dwh.A.t",
+        "dwh.C",
+        "dwh.E",
+    }
+    assert previous <= collector.changed_ids
+    assert ChangeCollector(store, scoped_ids=previous).collect(now).details["events"] == 2
+    assert collector.collect(now).details["unknown_schemas"] == ["dwh.X"]
+    assert not previous.intersection(collector.changed_ids)
 
 
 def test_dependency_query_filters_dependent_schema():

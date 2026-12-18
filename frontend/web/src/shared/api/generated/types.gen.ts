@@ -190,6 +190,10 @@ export type LineageEdge = {
 
 export type LineageNode = {
     /**
+     * Atlas display only, not access control
+     */
+    atlas_visible?: boolean;
+    /**
      * Unconfirmed Python/Airflow schema hint, not physical membership
      */
     code_schema_name?: string | null;

@@ -10,7 +10,7 @@ import CatalogViewSwitch, { CatalogViewTitle, atlasHref, explorerHref } from '..
 import LineageInspector from '../components/LineageInspector';
 import LineagePanoramaCanvas, { type AtlasFocus, type AtlasOrientation } from '../components/LineagePanoramaCanvas';
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
-import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, catalogWithSchemas, codeSchemaBreadcrumb, resolveAtlasAsset, type AtlasContext } from '../lineageAtlasModel';
+import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, codeSchemaBreadcrumb, resolveAtlasAsset, visibleAtlasGraphs, type AtlasContext } from '../lineageAtlasModel';
 import { nodeDescription } from '../lineageExport';
 import { scopePanorama } from '../lineagePanoramaModel';
 import { LineageSnapshotContext } from '../lineageSnapshot';
@@ -35,12 +35,13 @@ const LineagePanoramaPage = () => {
     const navigate = useNavigate();
     const raw = useCatalogPanorama();
     const schema = useCatalogSchemaPanorama();
-    const catalog = useMemo(() => raw.data && schema.data ? catalogWithSchemas(raw.data.nodes, raw.data.edges, schema.data.nodes) : null, [raw.data, schema.data]);
-    const schemaGraph = useMemo(() => schema.data && raw.data ? catalogWithSchemas(schema.data.nodes, schema.data.edges, raw.data.nodes) : null, [schema.data, raw.data]);
+    const { catalog, schemaGraph } = useMemo(() => raw.data && schema.data
+        ? visibleAtlasGraphs(raw.data, schema.data)
+        : { catalog: null, schemaGraph: null }, [raw.data, schema.data]);
     const sourceGraph = useMemo(() => catalog ? scopeSourceAtlas(catalog) : null, [catalog]);
     const requested = params.get('focus') ?? assetId;
     const original = useMemo(() => resolveAtlasAsset(catalog?.nodes ?? [], requested) ?? resolveAtlasAsset(schemaGraph?.nodes ?? [], requested), [catalog, schemaGraph, requested]);
-    const hasSources = hasSourceContext(raw.data?.nodes ?? []);
+    const hasSources = hasSourceContext(catalog?.nodes ?? []);
     const hasSchemas = Boolean(schemaGraph?.nodes.length);
     const sourceOriginal = resolveAtlasAsset(sourceGraph?.nodes ?? [], requested, original);
     const wantsSources = params.get('from') === 'sources' || assetContext(original) === 'sources' || !hasSchemas;
@@ -239,7 +240,7 @@ const LineagePanoramaPage = () => {
             <LineageInspector
               nodes={graph.nodes} edges={selectedEdges} assetId={active.id} focused embedded
               description={nodeDescription(active)} showCard={false} showAtlas={false}
-              catalogNodes={raw.data?.nodes}
+              catalogNodes={catalog?.nodes}
               showConnections={active.asset_type !== 'SCHEMA'} onFocusNode={id => select(id, true)}
             />
             {territory && active.id === territory.assetId && <p>{territory.count} объектов · {territory.internal} внутренних зависимостей</p>}

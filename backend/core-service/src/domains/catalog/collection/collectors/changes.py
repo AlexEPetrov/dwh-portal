@@ -37,7 +37,12 @@ class ChangeCollector:
             for asset in self._iter_assets(status):
                 if self._scoped_ids is not None and asset.id not in self._scoped_ids:
                     continue
-                if asset.asset_type not in TRACKED_TYPES:
+                removed_schema = (
+                    asset.asset_type == AssetType.SCHEMA
+                    and asset.source_provider == "postgres"
+                    and asset.deleted_at is not None
+                )
+                if asset.asset_type not in TRACKED_TYPES and not removed_schema:
                     continue
                 created += self._detect_for_asset(asset, started)
         run = CollectionRun(
@@ -63,6 +68,28 @@ class ChangeCollector:
             page += 1
 
     def _detect_for_asset(self, asset: Asset, now: datetime.datetime) -> int:
+        # Schemas have no structure snapshots. Removal follows inventory, not hashes.
+        if asset.deleted_at is not None:
+            existing, _ = self._store.list_changes(
+                ChangeQuery(asset_id=asset.id, page=1, page_size=50)
+            )
+            if any(
+                event.change_type == ChangeType.REMOVED and event.detected_at >= asset.deleted_at
+                for event in existing
+            ):
+                return 0
+            self._emit(
+                asset.id,
+                now,
+                ChangeType.REMOVED,
+                {
+                    "summary": f"Removed {asset.asset_type.value.lower()}: {asset.name}",
+                    "name": asset.name,
+                    "qualified_name": asset.qualified_name,
+                    "asset_type": asset.asset_type.value,
+                },
+            )
+            return 1
         snapshots = self._store.recent_snapshots(asset.id, limit=2)
         if not snapshots:
             return 0
@@ -70,7 +97,7 @@ class ChangeCollector:
         previous = snapshots[1] if len(snapshots) > 1 else None
         existing, _ = self._store.list_changes(ChangeQuery(asset_id=asset.id, page=1, page_size=50))
         created = 0
-        if previous is None and asset.deleted_at is None:
+        if previous is None:
             if not any(event.change_type == ChangeType.ADDED for event in existing):
                 self._emit(
                     asset.id,
@@ -84,21 +111,6 @@ class ChangeCollector:
                     },
                 )
                 created += 1
-        if asset.deleted_at is not None:
-            if not any(event.change_type == ChangeType.REMOVED for event in existing):
-                self._emit(
-                    asset.id,
-                    now,
-                    ChangeType.REMOVED,
-                    {
-                        "summary": f"Removed {asset.asset_type.value.lower()}: {asset.name}",
-                        "name": asset.name,
-                        "qualified_name": asset.qualified_name,
-                        "asset_type": asset.asset_type.value,
-                    },
-                )
-                created += 1
-            return created
         if previous and latest.structure_hash and previous.structure_hash != latest.structure_hash:
             self._emit(
                 asset.id,

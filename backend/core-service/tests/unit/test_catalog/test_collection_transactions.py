@@ -58,6 +58,7 @@ def test_sql_incremental_reconciliation(portal_database):
     with portal_database.begin() as session:
         session.execute(text("""CREATE TABLE portal_assets (
             id TEXT PRIMARY KEY, asset_type TEXT, qualified_name TEXT, name TEXT,
+            atlas_visible BOOLEAN NOT NULL DEFAULT TRUE,
             description TEXT, source_provider TEXT, native_id TEXT, identity_key TEXT,
             first_seen_at DATETIME, last_seen_at DATETIME, deleted_at DATETIME, attributes JSON,
             UNIQUE(source_provider, identity_key))"""))
@@ -100,6 +101,14 @@ def test_sql_incremental_reconciliation(portal_database):
         return store.find_by_qualified_name(f"dwh.{schema}.{name}")
 
     view = scan("mart", "v", AssetType.VIEW)
+    from api.portal.dto import lineage_node
+
+    assert lineage_node(view).atlas_visible is True
+    with portal_database.begin() as session:
+        session.execute(text("UPDATE portal_assets SET atlas_visible = FALSE WHERE name = 'v'"))
+    view = scan("mart", "v", AssetType.VIEW)
+    assert lineage_node(view).atlas_visible is False
+    assert lineage_node(view, counts={}).atlas_visible is False
     temporary = unresolved_table(store, "postgres", "dwh", "raw", "mv", now)
     store.upsert_relationship(
         Relationship(

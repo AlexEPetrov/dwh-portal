@@ -25,11 +25,18 @@ class DirectPostgresMetadataProvider:
         self._settings = settings or DwhCollectorSettings()
         self._connection = connection
         self._schemas = schemas
+        self.missing_requested_schemas: set[str] = set()
         self.partial_schemas: set[str] = set()
         self._extra: set[tuple[str, str]] = set()
         self._dependencies: list[RelationDependency] | None = None
 
+    @property
+    def complete_schema_inventory(self) -> bool:
+        """Only unfiltered reads establish absence across the database."""
+        return not self._schemas and not self.partial_schemas
+
     def list_assets(self) -> list[CatalogObject]:
+        self.missing_requested_schemas.clear()
         connection = self._connection or self._connect()
         should_close = self._connection is None
         try:
@@ -261,18 +268,11 @@ class DirectPostgresMetadataProvider:
         ]
 
     def _select_schemas(self, rows: list[tuple]) -> list[tuple]:
-        """Keep requested schemas, or every user schema when the allow-list is unset.
-
-        A requested name that is not a user schema fails the read before
-        relation-size queries run, so a typo cannot soft-delete the previous scope.
-        """
+        """Report absent requested names separately; never widen the SQL scope."""
         if not self._schemas:
             return rows
-        found = {row[1] for row in rows}
-        missing = [name for name in self._schemas if name not in found]
-        if missing:
-            raise ValueError(f"schemas not found: {', '.join(missing)}")
         allowed = set(self._schemas)
+        self.missing_requested_schemas = allowed.difference(row[1] for row in rows)
         return [row for row in rows if row[1] in allowed]
 
     def _execute(self, cursor, sql: str, params: tuple[list[str], ...] | None) -> None:

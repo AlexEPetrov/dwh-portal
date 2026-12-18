@@ -172,6 +172,7 @@ class RecentLoadFileListResponse(BaseModel):
 
 
 class LineageNode(BaseModel):
+    atlas_visible: bool = Field(default=True, description="Atlas display only, not access control")
     code_schema_name: str | None = Field(
         default=None, description="Unconfirmed Python/Airflow schema hint, not physical membership"
     )
@@ -416,6 +417,7 @@ def lineage_node(
     if counts is None:
         return LineageNode(
             id=asset.id,
+            atlas_visible=asset.atlas_visible,
             asset_type=asset.asset_type.value,
             qualified_name=asset.qualified_name,
             name=asset.name,
@@ -426,6 +428,7 @@ def lineage_node(
         )
     return LineageNode(
         id=asset.id,
+        atlas_visible=asset.atlas_visible,
         asset_type=asset.asset_type.value,
         qualified_name=asset.qualified_name,
         name=asset.name,

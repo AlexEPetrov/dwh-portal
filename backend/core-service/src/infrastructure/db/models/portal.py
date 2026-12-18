@@ -27,6 +27,7 @@ class PortalAssetDbModel(Base):
         UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
     )
     asset_type: Mapped[str] = mapped_column(String(64))
+    atlas_visible: Mapped[bool] = mapped_column(server_default=text("true"))
     qualified_name: Mapped[str] = mapped_column(String(512))
     name: Mapped[str] = mapped_column(String(256))
     description: Mapped[Optional[str]] = mapped_column(Text())

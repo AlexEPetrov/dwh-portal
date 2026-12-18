@@ -1004,6 +1004,7 @@ class SqlPortalStore:
     def _asset_from_row(row: PortalAssetDbModel) -> Asset:
         return Asset(
             id=row.id,
+            atlas_visible=row.atlas_visible,
             asset_type=AssetType(row.asset_type),
             qualified_name=row.qualified_name,
             name=row.name,

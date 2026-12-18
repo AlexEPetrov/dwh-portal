@@ -61,6 +61,7 @@ class InMemoryPortalStore:
                 existing = self.assets[existing_id]
                 asset.id = existing.id
                 asset.first_seen_at = existing.first_seen_at
+                asset.atlas_visible = existing.atlas_visible
             self.assets[asset.id] = asset
             self._identity_index[(asset.source_provider, asset.identity_key)] = asset.id
             return asset.model_copy(deep=True)

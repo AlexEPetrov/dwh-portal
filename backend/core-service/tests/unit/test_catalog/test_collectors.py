@@ -102,6 +102,49 @@ def _named_table(schema: str, name: str) -> CatalogObject:
     )
 
 
+def test_schema_reconciliation_requires_full_inventory(store, now):
+    from domains.catalog.providers.postgres import DirectPostgresMetadataProvider
+
+    class Inventory(DirectPostgresMetadataProvider):
+        def _read_catalog(self, connection):
+            if self.rows is None:
+                raise PermissionError("catalog unavailable")
+            return self.rows
+
+    settings = DwhCollectorSettings()
+    full = Inventory(settings, connection=object())
+    scoped = Inventory(settings, connection=object(), schemas=("mart",))
+    database = _catalog_objects()[0]
+    full.rows = _catalog_objects()
+    collector = CatalogCollector(store, full, settings)
+    assert collector.collect(now).status == CollectorStatus.SUCCESS
+    original = {item.id for item in store.panorama_assets()}
+    assert len(original) == 2
+
+    scoped.rows = [database, _schema("mart"), _named_table("mart", "ice_brent")]
+    assert CatalogCollector(store, scoped, settings).collect(now).status == CollectorStatus.SUCCESS
+    full.rows = None
+    assert collector.collect(now).status == CollectorStatus.FAILED
+    assert len(store.panorama_assets()) == 4
+
+    full.rows = scoped.rows
+    later = now + datetime.timedelta(hours=1)
+    assert collector.collect(later).status == CollectorStatus.SUCCESS
+    assert {a.qualified_name for a in store.panorama_assets()} == {"dwh.mart", "dwh.mart.ice_brent"}
+    assert all(store.get_asset(key).deleted_at == later for key in original)
+    assert original <= collector.changed_ids
+    changes = ChangeCollector(store, scoped_ids=original)
+    assert changes.collect(later).details["events"] == 2
+    assert changes.collect(later).details["events"] == 0
+
+    full.rows = [database]
+    assert collector.collect(later).status == CollectorStatus.SUCCESS
+    assert not store.panorama_assets()
+    full.rows = _catalog_objects()
+    assert collector.collect(later).status == CollectorStatus.SUCCESS
+    assert {item.id for item in store.panorama_assets()} == original
+
+
 def test_catalog_preserves_unchecked_schemas(store, now):
     database = CatalogObject(asset_type=AssetType.DATABASE, database="dwh", schema=None, name="dwh")
     raw_only = [database, _schema("raw"), _named_table("raw", "ice_brent")]

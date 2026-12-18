@@ -844,6 +844,12 @@ export const $LineageEdge = {
 
 export const $LineageNode = {
     properties: {
+        atlas_visible: {
+            type: 'boolean',
+            title: 'Atlas Visible',
+            description: 'Atlas display only, not access control',
+            default: true
+        },
         code_schema_name: {
             anyOf: [
                 {

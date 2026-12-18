@@ -75,6 +75,7 @@ class AssetStatus(StrEnum):
 
 
 class Asset(BaseModel):
+    atlas_visible: bool = True
     id: uuid.UUID = Field(default_factory=uuid.uuid4)
     asset_type: AssetType
     qualified_name: str

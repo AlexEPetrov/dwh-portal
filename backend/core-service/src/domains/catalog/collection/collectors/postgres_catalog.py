@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import logging
 import uuid
 
 from domains.catalog.identity import (
@@ -45,7 +46,7 @@ class CatalogCollector:
         self.changed_ids: set[uuid.UUID] = set()
 
     def collect(self, now: datetime.datetime | None = None) -> CollectionRun:
-        """Publish inventory and restrict removal to completely scanned schemas."""
+        """Reconcile only namespaces covered by a successful inventory read."""
         self.changed_ids.clear()
         started = now or datetime.datetime.now(datetime.timezone.utc)
         seen: set[uuid.UUID] = set()
@@ -101,6 +102,29 @@ class CatalogCollector:
             }
             connection = self._settings.connection_identity
             removed = []
+            databases = {obj.database for obj in objects if obj.asset_type == AssetType.DATABASE}
+            unknown = []
+            if getattr(self._provider, "complete_schema_inventory", False) is True:
+                for old in active_assets(self._store, kinds={AssetType.SCHEMA}):
+                    db = old.attributes.get("database")
+                    if old.id in seen or db not in databases or old.source_provider != PROVIDER:
+                        continue
+                    if old.identity_key != schema_identity(connection, db, old.name)[1]:
+                        continue
+                    removed.append(old)
+                    full.add((db, old.name))
+            else:
+                # Only explicit negative evidence, never an omitted or partial schema.
+                missing = getattr(self._provider, "missing_requested_schemas", ())
+                for db in sorted(databases):
+                    for name in sorted(missing):
+                        qualified, key = schema_identity(connection, db, name)
+                        old = self._store.find_by_identity(PROVIDER, key)
+                        if old is None:
+                            unknown.append(qualified)
+                        elif old.deleted_at is None and old.id not in seen:
+                            removed.append(old)
+                            full.add((db, name))
             for old in active_assets(self._store, kinds=RELATION_TYPES):
                 db, schema = old.attributes.get("database"), old.attributes.get("schema")
                 if old.id in seen or (db, schema) not in full or old.source_provider != PROVIDER:
@@ -116,6 +140,11 @@ class CatalogCollector:
             message = f"Collected {counts['assets']} assets"
             if removed:
                 message = f"{message}, soft-deleted {len(removed)}"
+            if unknown:
+                warning = f"Unknown requested schemas (possible typo): {', '.join(unknown)}"
+                logging.getLogger(__name__).warning("%s", warning)
+                message = f"{message}. Warning: {warning}"
+                counts["unknown_schemas"] = unknown
         except Exception as exc:
             status = CollectorStatus.FAILED
             message = str(exc)

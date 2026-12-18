@@ -5,12 +5,29 @@ import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTy
 import { revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
-import { codeSchemaBreadcrumb } from '../src/modules/catalog/lineageAtlasModel.ts';
+import { codeSchemaBreadcrumb, visibleAtlasGraphs } from '../src/modules/catalog/lineageAtlasModel.ts';
 import { LINEAGE_EXPORT_TOKEN, businessLineageExport, connectedLineage, exportEntryPlan, exportObjectKey, exportOpenPath, exportOpenPlan, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
 import { buildOverviewModel, buildSourceOverviewModel, initialOverviewSchema, overviewFreshnessText, schemaDetail } from '../src/modules/catalog/lineageOverviewModel.ts';
 import { lineagePaths } from '../src/modules/catalog/lineagePaths.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
 import { matchingResultsOption, overviewSearchParams, overviewSearchUrl } from '../src/modules/catalog/search.ts';
+
+test('Atlas hides schema aliases, members and incident edges without modifying Explorer data', () => {
+    const schema = { id: 's', database: 'a', schema_name: 'mart', asset_type: 'SCHEMA', atlas_visible: false };
+    const table = { ...schema, id: 't', asset_type: 'TABLE', atlas_visible: true };
+    const other = { id: 'other', database: 'b', schema_name: 'mart', asset_type: 'VIEW' };
+    const edges = [{ from_asset_id: 't', to_asset_id: 'other' }];
+    const raw = { nodes: [schema, table, other, { ...other, id: 'hidden', atlas_visible: false }], edges };
+    const projected = { nodes: [{ ...schema, id: 'alias', atlas_visible: true }, table, other], edges };
+    const { catalog, schemaGraph } = visibleAtlasGraphs(raw, projected);
+    for (const graph of [catalog, schemaGraph]) {
+        assert.deepEqual(graph.nodes, [other]);
+        assert.deepEqual(graph.edges, []);
+    }
+    assert.equal(raw.nodes.length, 4);
+    assert.equal(raw.edges.length, 1);
+    assert.equal(table.atlas_visible, true);
+});
 
 test('Atlas code schema hint is separate from physical membership', () => {
     const node = { unresolved: true, display_name: 'entsog.operational_data' };

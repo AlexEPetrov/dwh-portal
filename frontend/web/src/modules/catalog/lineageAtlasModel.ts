@@ -77,6 +77,41 @@ export const resolveAtlasAsset = (nodes: readonly LineageNode[], id?: string | n
         return undefined;
     return nodes.find(n => n.id === id) ?? nodes.find(n => n.asset_type === 'SCHEMA' && relationSchemaId(n) === (original?.asset_type === 'SCHEMA' ? relationSchemaId(original) : id));
 };
+/** Apply visibility across native and projected schema ids without changing shared query data. */
+export const visibleAtlasGraphs = (
+    raw: { nodes: LineageNode[]; edges: LineageEdge[] },
+    schema: { nodes: LineageNode[]; edges: LineageEdge[] },
+) => {
+    const hidden = new Set<string>();
+    const hiddenSchemas = new Set<string>();
+    const hasPlace = (n: LineageNode) => n.database?.trim() && n.schema_name?.trim();
+    for (const graph of [raw, schema]) {
+        for (const node of graph.nodes) {
+            if (node.atlas_visible !== false) continue;
+            hidden.add(node.id);
+            if (node.asset_type === 'SCHEMA' && hasPlace(node)) hiddenSchemas.add(relationSchemaId(node));
+        }
+    }
+    if (hiddenSchemas.size) {
+        for (const graph of [raw, schema]) {
+            for (const node of graph.nodes) {
+                if ((node.asset_type === 'SCHEMA' || relation.has(node.asset_type)) &&
+                    hasPlace(node) && hiddenSchemas.has(relationSchemaId(node))) hidden.add(node.id);
+            }
+        }
+    }
+    const filter = (graph: typeof raw) => !hidden.size ? graph : {
+        nodes: graph.nodes.filter(node => !hidden.has(node.id)),
+        edges: graph.edges.filter(edge => !hidden.has(edge.from_asset_id) && !hidden.has(edge.to_asset_id)),
+    };
+    const native = filter(raw);
+    const projected = filter(schema);
+    return {
+        catalog: catalogWithSchemas(native.nodes, native.edges, projected.nodes),
+        schemaGraph: catalogWithSchemas(projected.nodes, projected.edges, native.nodes),
+    };
+};
+
 /** Add missing schema navigation nodes, not projected dependency edges, to the raw catalog. */
 export const catalogWithSchemas = (nodes: LineageNode[], edges: LineageEdge[], schemas: readonly LineageNode[]) => {
     const existing = new Map(nodes.filter(n => n.asset_type === 'SCHEMA').map(n => [relationSchemaId(n), n]));
