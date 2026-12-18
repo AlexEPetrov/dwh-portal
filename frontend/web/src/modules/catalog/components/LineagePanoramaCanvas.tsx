@@ -161,10 +161,19 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         animation.current = requestAnimationFrame(frame);
     };
     useEffect(() => () => cancelAnimationFrame(animation.current), []);
+    const chooseFlat = () => {
+        if (mode === 'pan') return;
+        stopAnimation();
+        setHover(null);
+        const current = liveCamera.current;
+        const center = { x: size.w / 2, y: size.h / 2 };
+        setCamera(keepAnchor(current, { ...current, angle: 0, pitch: 0 }, center));
+        setMode('pan');
+    };
     const chooseRotate = () => {
+        if (mode === 'rotate') return;
         setMode('rotate');
         const current = liveCamera.current;
-        if (mode === 'rotate' && current.pitch > .001) return;
         const screenCenter = { x: size.w / 2, y: size.h / 2 };
         const point = selected ? model.points.get(selected) : undefined;
         const territory = selected ? model.territoryByNode.get(selected) : undefined;
@@ -742,6 +751,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             d.x = e.clientX;
             d.y = e.clientY;
             setHover(null);
+            if (d.tool === 'rotate' && mode !== 'rotate') setMode('rotate');
             setCamera(old => {
                 const c = old ?? fit;
                 if (d.tool === 'pan') return { ...c, x: c.x + dx, y: c.y + dy };
@@ -803,7 +813,17 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
       <span>{'territories' in hover ? 'Клик — приблизить область' : 'Клик — связи · двойной клик — в центр'}</span>
     </div>
   )}
-  <div className="lp-controls"><span>{level === 'regions' ? 'Территории' : level === 'objects' ? 'Объекты' : 'Названия и связи'} · {Math.round(cam.scale / fit.scale * 100)}%</span><button aria-pressed={mode === 'pan'} onClick={() => setMode('pan')}>Сдвиг</button><button aria-pressed={mode === 'rotate'} onClick={chooseRotate}>Поворот</button><button aria-label="Отдалить" onClick={() => zoom(1 / 1.25)}>−</button><button aria-label="Приблизить" onClick={() => zoom(1.25)}>+</button>{[['←', 48, 0], ['↑', 0, 48], ['↓', 0, -48], ['→', -48, 0]].map(([label, dx, dy]) => <button key={label} onClick={() => { stopAnimation(); setCamera(old => { const c = old ?? fit; return { ...c, x: c.x + Number(dx), y: c.y + Number(dy) }; }); }}>{label}</button>)}<button onClick={() => { stopAnimation(); setCamera(null); setMode('pan'); onReset(); }}>Вся область</button></div>
+  <div className="lp-controls">
+    <span>{level === 'regions' ? 'Территории' : level === 'objects' ? 'Объекты' : 'Названия и связи'} · {Math.round(cam.scale / fit.scale * 100)}%</span>
+    <div className="lm-switch" role="group" aria-label="Вид Атласа">
+      <button type="button" aria-pressed={mode === 'pan'} onClick={chooseFlat}>Плоский вид</button>
+      <button type="button" aria-pressed={mode === 'rotate'} onClick={chooseRotate}>3D</button>
+    </div>
+    <button aria-label="Отдалить" onClick={() => zoom(1 / 1.25)}>−</button>
+    <button aria-label="Приблизить" onClick={() => zoom(1.25)}>+</button>
+    {[['←', 48, 0], ['↑', 0, 48], ['↓', 0, -48], ['→', -48, 0]].map(([label, dx, dy]) => <button key={label} onClick={() => { stopAnimation(); setCamera(old => { const c = old ?? fit; return { ...c, x: c.x + Number(dx), y: c.y + Number(dy) }; }); }}>{label}</button>)}
+    <button onClick={() => { stopAnimation(); setCamera(null); setMode(initialOrientation.mode); onReset(); }}>Вся область</button>
+  </div>
   </div>
  </div>;
 };
