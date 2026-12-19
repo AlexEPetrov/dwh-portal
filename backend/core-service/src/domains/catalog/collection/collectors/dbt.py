@@ -11,6 +11,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from domains.catalog.collection.collectors.dbt_history import (
+    DbtHistoryCollector,
+    discover_bundles,
+)
 from domains.catalog.collection.runs import record_run, skipped_run
 from domains.catalog.dbt import DbtSnapshot
 from domains.catalog.identity import relation_identity
@@ -84,18 +88,39 @@ def dbt_collectors(store, settings):
         return result
 
     errors = 0
+    history = []
+    candidates = {}
     try:
         if settings.dbt_root:
             if settings.dbt_manifests:
                 raise ValueError("configure directory or explicit targets, not both")
-            targets, errors = _discover(Path(settings.dbt_root))
+            root = Path(settings.dbt_root)
+            targets, errors = _discover(root)
+            if (root / "runs").exists() or (root / "runs").is_symlink():
+                bundles, rejected = discover_bundles(root)
+                history.append(DbtHistoryCollector(store, bundles, rejected))
+                for bundle in sorted(
+                    bundles, key=lambda b: (b.publication.finished_at, str(b.publication.run_id))
+                ):
+                    if bundle.publication.lineage_candidate:
+                        candidates[bundle.publication.project] = bundle
+                # A completed production build supersedes the legacy flat manifest.
+                targets = [t for t in targets if t.project not in candidates]
+                targets.extend(
+                    Manifest(project=project, environment="prod", path=bundle.path / "manifest.json")
+                    for project, bundle in candidates.items()
+                )
         else:
             targets = TypeAdapter(list[Manifest]).validate_json(settings.dbt_manifests or "[]")
         if len({(t.project, t.environment) for t in targets}) != len(targets):
             raise ValueError("duplicate target")
     except (ValueError, OSError):
         return [DbtCollector(store, None, index, invalid=True)]
-    collectors = [DbtCollector(store, t, index) for t in targets]
+    collectors = history + [
+        DbtCollector(store, t, index, bundle=candidates.get(t.project),
+                     automatic=bool(settings.dbt_root))
+        for t in targets
+    ]
     if errors:
         collectors.append(DbtCollector(store, None, index, rejected=errors))
     return collectors or [DbtCollector(store, None, index)]
@@ -166,10 +191,11 @@ def _parse(target, index):
 class DbtCollector:
     """Publish only a completely parsed scope, preserving other projects on failure."""
 
-    def __init__(self, store, target, index, invalid=False, rejected=0):
+    def __init__(self, store, target, index, invalid=False, rejected=0, bundle=None, automatic=False):
         self.store, self.target, self.index = store, target, index
         self.rejected = rejected
         self.invalid = invalid
+        self.bundle, self.automatic = bundle, automatic
         self.name = f"dbt:{target.project}:{target.environment}" if target else "dbt"
         if len(self.name) > 64:
             suffix = hashlib.sha256(self.name.encode()).hexdigest()[:16]
@@ -198,6 +224,22 @@ class DbtCollector:
             code = "DBT_MANIFEST_INVALID"
             if self.target.path.is_symlink() or not self.target.path.is_file():
                 raise ValueError(code)
+            if self.automatic:
+                latest = self.store.latest_dbt_lineage_run(self.target.project)
+                if self.bundle:
+                    # The history stage must validate the matching invocation before
+                    # its manifest is eligible for the current catalog.
+                    key = self.bundle.publication.run_id
+                    if latest != key:
+                        raise ValueError("Unimported or stale dbt publication")
+                    expected = self.store.dbt_run_manifest_hash(key)
+                    with self.target.path.open("rb") as stream:
+                        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                            raise ValueError("Changed immutable artifact")
+                elif latest:
+                    # Do not resurrect an older flat manifest after retention cleanup.
+                    return skipped_run(self.store, **args, reason="DBT_HISTORY_AUTHORITATIVE",
+                                       message="Current dbt run history is authoritative")
             snapshot, missing = _parse(self.target, self.index())
             code = "DBT_PUBLICATION_FAILED"
             self.store.replace_dbt_snapshot(snapshot)

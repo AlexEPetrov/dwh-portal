@@ -11,20 +11,28 @@ from sqlalchemy import (
     any_,
     bindparam,
     case,
+    column,
     delete,
     func,
     literal,
     or_,
     select,
     text,
+    Text,
     tuple_,
+    true,
     update,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from domains.catalog.dbt import DbtSnapshot
+from domains.catalog.dbt_history import (
+    DbtManifestSnapshot, DbtModelPerformance, DbtNodeResult, DbtPublication,
+    DbtResourceDefinition, DbtRunCounts, DbtRunDetail, DbtRunHistory, DbtRunPage,
+    DbtRunSummary, DbtScopeSummary,
+)
 from domains.catalog.models import (
     Asset,
     AssetColumn,
@@ -58,6 +66,9 @@ from infrastructure.db.models.portal import (
     PortalCollectionRunDbModel,
     PortalDbtBinding,
     PortalDbtEvidence,
+    PortalDbtManifestSnapshot,
+    PortalDbtNodeResult,
+    PortalDbtRun,
     PortalDiscoveryDiagnosticDbModel,
     PortalRelationshipDbModel,
 )
@@ -732,6 +743,215 @@ class SqlPortalStore:
             for row in rows
         ]
 
+    def known_dbt_run_ids(self, candidates: set[uuid.UUID] | None = None) -> set[uuid.UUID]:
+        """Probe only retained publication IDs, never read historical artifact contents."""
+        if candidates is not None and not candidates:
+            return set()
+        stmt = select(PortalDbtRun.run_id)
+        with self._session() as session:
+            if candidates is None:
+                return set(session.scalars(stmt))
+            ids = list(candidates)
+            known = set()
+            for start in range(0, len(ids), 1000):
+                known.update(session.scalars(stmt.where(PortalDbtRun.run_id.in_(ids[start:start + 1000]))))
+            return known
+
+    def add_dbt_run(self, run: DbtRunHistory) -> bool:
+        """Atomically insert header and result rows; concurrent imports cannot duplicate them."""
+        p = run.publication
+        header = p.model_dump(exclude={"version"})
+        header.update(lineage_candidate=p.lineage_candidate, invocation_id=run.invocation_id,
+                      graph_hash=run.graph_hash, graph_complete=run.graph_complete,
+                      counts=run.counts.model_dump(),
+                      dbt_version=run.dbt_version, manifest_sha256=run.manifest_sha256,
+                      elapsed_time=run.elapsed_time, imported_at=run.imported_at)
+        with self._session(commit=True) as session:
+            if run.snapshot is not None:
+                session.execute(
+                    pg_insert(PortalDbtManifestSnapshot.__table__)
+                    .values(**run.snapshot.model_dump(mode="json"))
+                    .on_conflict_do_nothing(index_elements=["graph_hash"])
+                )
+            stmt = (pg_insert(PortalDbtRun.__table__).values(**header)
+                    .on_conflict_do_nothing(index_elements=["run_id"])
+                    .returning(PortalDbtRun.run_id))
+            if session.scalar(stmt) is None:
+                return False
+            for start in range(0, len(run.results), 500):
+                session.execute(PortalDbtNodeResult.__table__.insert(), [
+                    {"run_id": p.run_id, **r.model_dump(exclude={"timing"}),
+                     "timing": [t.model_dump(mode="json") for t in r.timing]}
+                    for r in run.results[start:start + 500]
+                ])
+            return True
+
+    @staticmethod
+    def _dbt_run_from_row(row, results=(), snapshot=None):
+        publication = DbtPublication(
+            version=1, run_id=row.run_id, project=row.project, environment=row.environment,
+            command=row.command, started_at=row.started_at, finished_at=row.finished_at,
+            exit_code=row.exit_code, git_commit=row.git_commit, artifacts=row.artifacts,
+            artifact_error=row.artifact_error,
+        )
+        return DbtRunHistory(
+            publication=publication, invocation_id=row.invocation_id, dbt_version=row.dbt_version,
+            manifest_sha256=row.manifest_sha256, graph_hash=row.graph_hash,
+            graph_complete=row.graph_complete, snapshot=snapshot,
+            counts=DbtRunCounts.model_validate(row.counts), elapsed_time=row.elapsed_time,
+            imported_at=row.imported_at, results=[
+                DbtNodeResult.model_validate(r, from_attributes=True) for r in results
+            ],
+        )
+
+    def get_dbt_run(self, run_id: uuid.UUID) -> DbtRunHistory | None:
+        """Return one invocation with its result rows."""
+        with self._session() as session:
+            row = session.get(PortalDbtRun, run_id)
+            if row is None:
+                return None
+            results = session.scalars(select(PortalDbtNodeResult)
+                                      .where(PortalDbtNodeResult.run_id == run_id)
+                                      .order_by(PortalDbtNodeResult.unique_id))
+            graph = session.get(PortalDbtManifestSnapshot, row.graph_hash) if row.graph_hash else None
+            snapshot = DbtManifestSnapshot.model_validate(graph, from_attributes=True) if graph else None
+            return self._dbt_run_from_row(row, results, snapshot)
+
+    def list_dbt_runs(
+        self, *, project: str | None = None, environment: str | None = None,
+        limit: int = 50, offset: int = 0
+    ) -> list[DbtRunHistory]:
+        """Page run headers without fetching large result sets."""
+        stmt = select(PortalDbtRun)
+        if project is not None:
+            stmt = stmt.where(PortalDbtRun.project == project)
+        if environment is not None:
+            stmt = stmt.where(PortalDbtRun.environment == environment)
+        stmt = (stmt.order_by(PortalDbtRun.finished_at.desc(), PortalDbtRun.run_id.desc())
+                .offset(max(0, offset)).limit(min(200, max(1, limit))))
+        with self._session() as session:
+            return [self._dbt_run_from_row(row) for row in session.scalars(stmt)]
+
+    def dbt_monitoring_overview(self, since: datetime.datetime) -> list[DbtScopeSummary]:
+        """Read latest header by scope and aggregate only period headers, not result rows."""
+        run = PortalDbtRun
+        latest = (
+            select(run).distinct(run.project, run.environment)
+            .order_by(run.project, run.environment, run.finished_at.desc(), run.run_id.desc())
+        )
+        count_columns = ["model_errors", "test_failed", "test_errors", "test_warned"]
+        period = (
+            select(
+                run.project, run.environment, func.count().label("runs"),
+                func.count().filter(run.exit_code == 0).label("successful_runs"),
+                func.count().filter(run.artifact_error.is_not(None)).label("incomplete_runs"),
+                *(func.sum(run.counts[name].as_integer()).label(name) for name in count_columns),
+            ).where(run.finished_at >= since).group_by(run.project, run.environment)
+        )
+        with self._session() as session:
+            sums = {(r.project, r.environment): r._mapping for r in session.execute(period)}
+            out = []
+            for row in session.scalars(latest):
+                stats = dict(sums.get((row.project, row.environment), {}))
+                stats.pop("project", None)
+                stats.pop("environment", None)
+                out.append(DbtScopeSummary(
+                    project=row.project, environment=row.environment,
+                    latest=DbtRunSummary.from_run(self._dbt_run_from_row(row)),
+                    **{k: int(v or 0) for k, v in stats.items()},
+                ))
+            return out
+
+    def dbt_run_page(self, *, project, environment, since, limit, offset) -> DbtRunPage:
+        run = PortalDbtRun
+        predicates = [run.finished_at >= since]
+        if project is not None:
+            predicates.append(run.project == project)
+        if environment is not None:
+            predicates.append(run.environment == environment)
+        stmt = (select(run).where(*predicates)
+                .order_by(run.finished_at.desc(), run.run_id.desc()).offset(offset).limit(limit))
+        with self._session() as session:
+            total = session.scalar(select(func.count()).select_from(run).where(*predicates))
+            items = [DbtRunSummary.from_run(self._dbt_run_from_row(row)) for row in session.scalars(stmt)]
+        return DbtRunPage(items=items, total=total or 0, limit=limit, offset=offset)
+
+    def dbt_run_detail(self, run_id, *, limit, offset) -> DbtRunDetail | None:
+        """Read only a bounded result page and its graph definitions."""
+        node = PortalDbtNodeResult
+        with self._session() as session:
+            row = session.get(PortalDbtRun, run_id)
+            if row is None:
+                return None
+            stmt = (select(node).where(node.run_id == run_id)
+                    .order_by(node.started_at.asc().nulls_last(), node.unique_id)
+                    .offset(offset).limit(limit))
+            results = [DbtNodeResult.model_validate(r, from_attributes=True)
+                       for r in session.scalars(stmt)]
+            resources = {}
+            if row.graph_hash and results:
+                graph = PortalDbtManifestSnapshot
+                entries = func.jsonb_each(graph.nodes).table_valued(
+                    column("key", Text), column("value", JSONB)
+                ).lateral()
+                graph_stmt = (select(entries.c.key, entries.c.value).select_from(graph)
+                              .join(entries, true()).where(
+                                  graph.graph_hash == row.graph_hash,
+                                  entries.c.key.in_([r.unique_id for r in results]),
+                              ))
+                resources = {key: DbtResourceDefinition.model_validate(value)
+                             for key, value in session.execute(graph_stmt)}
+            return DbtRunDetail(
+                run=DbtRunSummary.from_run(self._dbt_run_from_row(row)),
+                results=results, resources=resources, total=int(row.counts["results"]),
+                limit=limit, offset=offset,
+            )
+
+    def dbt_model_performance(self, *, project, environment, since, limit):
+        """Exact period aggregates of successful executions, excluding skipped/failed rows."""
+        run, result = PortalDbtRun, PortalDbtNodeResult
+        samples = (
+            select(
+                result.unique_id, result.execution_time, run.finished_at,
+                func.row_number().over(
+                    partition_by=result.unique_id,
+                    order_by=(run.finished_at.desc(), run.run_id.desc()),
+                ).label("rank"),
+            ).join(run, result.run_id == run.run_id).where(
+                run.project == project, run.environment == environment, run.finished_at >= since,
+                result.resource_type == "model", result.status == "success",
+                result.execution_time.is_not(None),
+            ).subquery()
+        )
+        seconds = samples.c.execution_time
+        stmt = (select(
+            samples.c.unique_id, func.count().label("executions"),
+            func.avg(seconds).label("mean_seconds"),
+            func.percentile_cont(0.95).within_group(seconds).label("p95_seconds"),
+            func.max(seconds).label("max_seconds"),
+            func.max(seconds).filter(samples.c.rank == 1).label("latest_seconds"),
+            func.max(samples.c.finished_at).label("latest_at"),
+        ).group_by(samples.c.unique_id)
+         .order_by(text("p95_seconds DESC"), samples.c.unique_id).limit(limit))
+        with self._session() as session:
+            return [DbtModelPerformance.model_validate(r._mapping) for r in session.execute(stmt)]
+
+    def dbt_run_manifest_hash(self, run_id: uuid.UUID) -> str | None:
+        """Read the archived digest without materializing the node result list."""
+        with self._session() as session:
+            return session.scalar(select(PortalDbtRun.manifest_sha256)
+                                  .where(PortalDbtRun.run_id == run_id))
+
+    def latest_dbt_lineage_run(self, project: str) -> uuid.UUID | None:
+        """Prevent archived or out-of-order bundles from replacing a newer snapshot."""
+        with self._session() as session:
+            return session.scalar(select(PortalDbtRun.run_id)
+                                  .where(PortalDbtRun.project == project,
+                                         PortalDbtRun.environment == "prod",
+                                         PortalDbtRun.lineage_candidate.is_(True))
+                                  .order_by(PortalDbtRun.finished_at.desc(),
+                                            PortalDbtRun.run_id.desc()).limit(1))
+
     def replace_dbt_snapshot(self, snapshot: DbtSnapshot) -> None:
         """Publish one complete target atomically, never overwriting another provider."""
         binding = PortalDbtBinding.__table__
@@ -960,7 +1180,7 @@ class SqlPortalStore:
             return [self._run_from_row(row) for row in rows]
 
     def purge(self) -> None:
-        """Delete all portal snapshot rows. Does not touch DWH or other app schemas."""
+        """Reset current catalog snapshots without deleting independent dbt history."""
         tables = (
             "portal_asset_columns",
             "portal_asset_snapshots",

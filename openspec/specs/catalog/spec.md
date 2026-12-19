@@ -652,3 +652,27 @@ authorization, OAuth discovery, shared browser login or execution isolation.
 - **THEN** disabled MCP returns 404 without starting the SDK
 - **AND** enabled protected MCP without a credential refuses startup
 - **AND** no default development credential or fallback enables anonymous reads
+
+### Requirement: Read-only мониторинг dbt
+
+Авторизованная панель «Мониторинг → dbt» MUST читать нормализованную историю
+PortalStore, без доступа к исходным артефактам, DWH или запуску dbt из API.
+GET /api/v1/dbt/monitoring/overview MUST возвращать последний статус импорта,
+последний запуск и агрегаты периода по project/environment; при выборе обеих
+частей scope — длительность успешных выполнений моделей (count, mean, p95,
+max, latest). Интервал 1–90 дней; performance ограничена 100 строками.
+
+GET /api/v1/dbt/monitoring/runs MUST возвращать пагинированные заголовки и total,
+GET /api/v1/dbt/monitoring/runs/{run_id} — заголовок, страницу результатов и
+соответствующие им определения ресурсов; limit MUST быть не более 200.
+Неизвестный run_id MUST возвращать 404. Успех CLI и отсутствие достоверной
+телеметрии MUST отображаться раздельно. Неизвестные интервалы выполнения
+MUST NOT подменяться вычисленными или вымышленными интервалами.
+
+#### Scenario: Анализ исполнения
+
+- GIVEN импортированы успешный и неуспешный build, один неполный marker
+- WHEN пользователь открывает dbt monitoring
+- THEN видны все три запуска, отдельно успех CLI и наличие отчёта
+- AND drill-down показывает результаты тестов, длительности и известные фазы
+- AND запрос детализации не возвращает полный манифест и не выполняет dbt.

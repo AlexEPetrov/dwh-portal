@@ -5,6 +5,9 @@ import uuid
 from typing import Protocol
 
 from domains.catalog.dbt import DbtSnapshot
+from domains.catalog.dbt_history import (
+    DbtModelPerformance, DbtRunDetail, DbtRunHistory, DbtRunPage, DbtScopeSummary,
+)
 from domains.catalog.models import (
     Asset,
     AssetColumn,
@@ -84,6 +87,38 @@ class PortalStore(Protocol):
         since: datetime.datetime | None = None,
         until: datetime.datetime | None = None,
     ) -> list[dict]: ...
+
+    def known_dbt_run_ids(self, candidates: set[uuid.UUID] | None = None) -> set[uuid.UUID]: ...
+
+    def add_dbt_run(self, run: DbtRunHistory) -> bool:
+        """Insert one immutable run with its results; false for an existing run ID."""
+        ...
+
+    def get_dbt_run(self, run_id: uuid.UUID) -> DbtRunHistory | None: ...
+
+    def list_dbt_runs(
+        self, *, project: str | None = None, environment: str | None = None,
+        limit: int = 50, offset: int = 0
+    ) -> list[DbtRunHistory]: ...
+
+    def dbt_monitoring_overview(self, since: datetime.datetime) -> list[DbtScopeSummary]: ...
+
+    def dbt_run_page(
+        self, *, project: str | None, environment: str | None,
+        since: datetime.datetime, limit: int, offset: int
+    ) -> DbtRunPage: ...
+
+    def dbt_run_detail(
+        self, run_id: uuid.UUID, *, limit: int, offset: int
+    ) -> DbtRunDetail | None: ...
+
+    def dbt_model_performance(
+        self, *, project: str, environment: str, since: datetime.datetime, limit: int
+    ) -> list[DbtModelPerformance]: ...
+
+    def dbt_run_manifest_hash(self, run_id: uuid.UUID) -> str | None: ...
+
+    def latest_dbt_lineage_run(self, project: str) -> uuid.UUID | None: ...
 
     def replace_dbt_snapshot(self, snapshot: DbtSnapshot) -> None: ...
 

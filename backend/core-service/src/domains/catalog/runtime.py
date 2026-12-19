@@ -8,6 +8,7 @@ from domains.catalog.repositories.sql import SqlPortalStore
 from domains.catalog.demo.seed import seed_demo_catalog
 from domains.catalog.services.asset_service import AssetService
 from domains.catalog.services.change_service import ChangeService
+from domains.catalog.services.dbt_monitoring_service import DbtMonitoringService
 from domains.catalog.services.collection_service import CollectionService
 from domains.catalog.services.collection_status_service import CollectionStatusService
 from domains.catalog.services.extraction_load_service import ExtractionLoadService
@@ -81,3 +82,7 @@ def get_collection_status_service() -> CollectionStatusService:
 
 def get_collection_service() -> CollectionService:
     return CollectionService(get_portal_store(), get_portal_settings())
+
+
+def get_dbt_monitoring_service() -> DbtMonitoringService:
+    return DbtMonitoringService(get_portal_store())

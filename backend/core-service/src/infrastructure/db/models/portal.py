@@ -4,7 +4,7 @@ import datetime
 import uuid
 from typing import Any, Dict, Optional
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -109,6 +109,71 @@ class PortalRelationshipDbModel(Base):
     source_provider: Mapped[str] = mapped_column(String(64))
     native_id: Mapped[Optional[str]] = mapped_column(String(256))
     attributes: Mapped[Dict[str, Any]] = mapped_column(type_=JSONB, default=dict)
+
+
+class PortalDbtManifestSnapshot(Base):
+    """Content-addressed graph projection, independent of Git and physical catalog."""
+
+    __tablename__ = "portal_dbt_manifest_snapshots"
+    __table_args__ = ({"schema": PORTAL_SCHEMA},)
+    graph_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    project: Mapped[str] = mapped_column(String(64))
+    environment: Mapped[str] = mapped_column(String(48))
+    nodes: Mapped[dict] = mapped_column(JSONB)
+
+
+class PortalDbtRun(Base):
+    """Immutable dbt execution header; no dependency on mutable catalog assets."""
+
+    __tablename__ = "portal_dbt_runs"
+    __table_args__ = (
+        Index("ix_dbt_run_scope_time", "project", "environment", "finished_at"),
+        Index("ix_dbt_run_finished", "finished_at"),
+        {"schema": PORTAL_SCHEMA},
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    project: Mapped[str] = mapped_column(String(64))
+    environment: Mapped[str] = mapped_column(String(48))
+    command: Mapped[str] = mapped_column(String(16))
+    started_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+    exit_code: Mapped[int]
+    lineage_candidate: Mapped[bool]
+    invocation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    git_commit: Mapped[str | None] = mapped_column(String(64))
+    dbt_version: Mapped[str | None] = mapped_column(String(64))
+    manifest_sha256: Mapped[str | None] = mapped_column(String(64))
+    graph_hash: Mapped[str | None] = mapped_column(
+        ForeignKey(f"{PORTAL_SCHEMA}.portal_dbt_manifest_snapshots.graph_hash",
+                   name="fk_dbt_run_graph_hash")
+    )
+    graph_complete: Mapped[bool | None] = mapped_column()
+    artifact_error: Mapped[str | None] = mapped_column(String(32))
+    counts: Mapped[dict] = mapped_column(JSONB)
+    elapsed_time: Mapped[float | None] = mapped_column(Float())
+    artifacts: Mapped[list] = mapped_column(JSONB)
+    imported_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PortalDbtNodeResult(Base):
+    """History of individual model, test, snapshot, seed and freshness results."""
+
+    __tablename__ = "portal_dbt_node_results"
+    __table_args__ = (Index("ix_dbt_result_resource", "unique_id"), {"schema": PORTAL_SCHEMA})
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{PORTAL_SCHEMA}.portal_dbt_runs.run_id", ondelete="CASCADE"), primary_key=True
+    )
+    unique_id: Mapped[str] = mapped_column(Text(), primary_key=True)
+    resource_type: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(32))
+    execution_time: Mapped[float | None] = mapped_column(Float())
+    failures: Mapped[int | None] = mapped_column(BigInteger())
+    started_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
+    max_loaded_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
+    age_seconds: Mapped[float | None] = mapped_column(Float())
+    thread_id: Mapped[str | None] = mapped_column(String(128))
+    timing: Mapped[list] = mapped_column(JSONB)
 
 
 class PortalDbtBinding(Base):

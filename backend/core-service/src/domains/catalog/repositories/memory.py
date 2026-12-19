@@ -6,6 +6,10 @@ import uuid
 from collections import defaultdict
 
 from domains.catalog.dbt import DbtSnapshot
+from domains.catalog.dbt_history import (
+    DbtManifestSnapshot, DbtModelPerformance, DbtRunDetail, DbtRunHistory, DbtRunPage,
+    DbtRunSummary, DbtScopeSummary,
+)
 from domains.catalog.models import (
     Asset,
     AssetColumn,
@@ -47,6 +51,8 @@ class InMemoryPortalStore:
         self.columns: dict[uuid.UUID, list[AssetColumn]] = {}
         self.snapshots: list[AssetSnapshot] = []
         self.relationships: dict[uuid.UUID, Relationship] = {}
+        self.dbt_runs: dict[uuid.UUID, DbtRunHistory] = {}
+        self.dbt_graphs: dict[str, DbtManifestSnapshot] = {}
         self.dbt_snapshots: dict[tuple[str, str], DbtSnapshot] = {}
         self.changes: dict[uuid.UUID, ChangeEvent] = {}
         self.diagnostics: list[DiscoveryDiagnostic] = []
@@ -368,6 +374,121 @@ class InMemoryPortalStore:
             for moment, values in sorted(buckets.items(), key=lambda item: item[0])
         ]
 
+    def known_dbt_run_ids(self, candidates: set[uuid.UUID] | None = None) -> set[uuid.UUID]:
+        """Return only run identities for incremental imports."""
+        return set(self.dbt_runs) if candidates is None else candidates.intersection(self.dbt_runs)
+
+    def add_dbt_run(self, run: DbtRunHistory) -> bool:
+        """Insert one complete invocation; never overwrite recorded history."""
+        with self._lock:
+            key = run.publication.run_id
+            if key in self.dbt_runs:
+                return False
+            if run.snapshot:
+                self.dbt_graphs.setdefault(run.snapshot.graph_hash, run.snapshot.model_copy(deep=True))
+            self.dbt_runs[key] = run.model_copy(update={"snapshot": None}, deep=True)
+            return True
+
+    def get_dbt_run(self, run_id: uuid.UUID) -> DbtRunHistory | None:
+        """Return the invocation and normalized node results."""
+        value = self.dbt_runs.get(run_id)
+        if value is None:
+            return None
+        return value.model_copy(update={"snapshot": self.dbt_graphs.get(value.graph_hash)}, deep=True)
+
+    def list_dbt_runs(
+        self, *, project: str | None = None, environment: str | None = None,
+        limit: int = 50, offset: int = 0
+    ) -> list[DbtRunHistory]:
+        """Page run summaries without loading node results."""
+        values = (r for r in self.dbt_runs.values()
+                  if (project is None or r.publication.project == project)
+                  and (environment is None or r.publication.environment == environment))
+        ordered = sorted(values, key=lambda r: (r.publication.finished_at,
+                                                 str(r.publication.run_id)), reverse=True)
+        return [r.model_copy(update={"results": []}, deep=True)
+                for r in ordered[max(0, offset):max(0, offset) + min(200, max(1, limit))]]
+
+    def dbt_monitoring_overview(self, since: datetime.datetime) -> list[DbtScopeSummary]:
+        groups = defaultdict(list)
+        for run in self.dbt_runs.values():
+            p = run.publication
+            groups[(p.project, p.environment)].append(run)
+        out = []
+        for (project, environment), runs in sorted(groups.items()):
+            latest = max(runs, key=lambda r: (r.publication.finished_at, r.publication.run_id))
+            period = [r for r in runs if r.publication.finished_at >= since]
+            out.append(DbtScopeSummary(
+                project=project, environment=environment, latest=DbtRunSummary.from_run(latest),
+                runs=len(period),
+                successful_runs=sum(r.publication.exit_code == 0 for r in period),
+                incomplete_runs=sum(r.publication.artifact_error is not None for r in period),
+                model_errors=sum(r.counts.model_errors for r in period),
+                test_failed=sum(r.counts.test_failed for r in period),
+                test_errors=sum(r.counts.test_errors for r in period),
+                test_warned=sum(r.counts.test_warned for r in period),
+            ))
+        return out
+
+    def dbt_run_page(self, *, project, environment, since, limit, offset) -> DbtRunPage:
+        runs = sorted(
+            (r for r in self.dbt_runs.values()
+             if r.publication.finished_at >= since
+             and (project is None or r.publication.project == project)
+             and (environment is None or r.publication.environment == environment)),
+            key=lambda r: (r.publication.finished_at, r.publication.run_id), reverse=True,
+        )
+        return DbtRunPage(items=[DbtRunSummary.from_run(r) for r in runs[offset:offset + limit]],
+                          total=len(runs), offset=offset, limit=limit)
+
+    def dbt_run_detail(self, run_id, *, limit, offset) -> DbtRunDetail | None:
+        run = self.dbt_runs.get(run_id)
+        if run is None:
+            return None
+        ordered = sorted(run.results, key=lambda r: (
+            r.started_at is None, r.started_at or run.publication.started_at, r.unique_id
+        ))
+        rows = ordered[offset:offset + limit]
+        snapshot = self.dbt_graphs.get(run.graph_hash)
+        resources = {r.unique_id: snapshot.nodes[r.unique_id] for r in rows
+                     if snapshot and r.unique_id in snapshot.nodes}
+        return DbtRunDetail(run=DbtRunSummary.from_run(run), results=rows,
+                            resources=resources, total=len(ordered), offset=offset, limit=limit)
+
+    def dbt_model_performance(self, *, project, environment, since, limit):
+        groups = defaultdict(list)
+        for run in self.dbt_runs.values():
+            p = run.publication
+            if (p.project, p.environment) != (project, environment) or p.finished_at < since:
+                continue
+            for result in run.results:
+                if result.resource_type == "model" and result.status == "success" and result.execution_time is not None:
+                    groups[result.unique_id].append((p.finished_at, p.run_id, result.execution_time))
+        rows = []
+        for uid, records in groups.items():
+            samples = sorted(r[2] for r in records)
+            # Same linear interpolation as PostgreSQL percentile_cont.
+            k = .95 * (len(samples) - 1)
+            low = int(k)
+            p95 = samples[low] + (samples[min(low + 1, len(samples) - 1)] - samples[low]) * (k - low)
+            latest = max(records)
+            rows.append(DbtModelPerformance(
+                unique_id=uid, executions=len(samples), mean_seconds=sum(samples) / len(samples),
+                p95_seconds=p95, max_seconds=max(samples), latest_seconds=latest[2], latest_at=latest[0],
+            ))
+        return sorted(rows, key=lambda r: (-r.p95_seconds, r.unique_id))[:limit]
+
+    def dbt_run_manifest_hash(self, run_id: uuid.UUID) -> str | None:
+        """Read the archived digest without materializing the node result list."""
+        run = self.dbt_runs.get(run_id)
+        return run.manifest_sha256 if run else None
+
+    def latest_dbt_lineage_run(self, project: str) -> uuid.UUID | None:
+        """Find the latest successful production invocation, including archived files."""
+        candidates = [r.publication for r in self.dbt_runs.values()
+                      if r.publication.project == project and r.publication.lineage_candidate]
+        return max(candidates, key=lambda p: (p.finished_at, str(p.run_id))).run_id if candidates else None
+
     def replace_dbt_snapshot(self, snapshot: DbtSnapshot) -> None:
         """Retire only edges for which this was the last remaining claim."""
         with self._lock:
@@ -524,7 +645,7 @@ class InMemoryPortalStore:
         return not self.assets
 
     def purge(self) -> None:
-        """Drop all in-memory portal snapshots."""
+        """Drop current catalog snapshots, retaining independent dbt invocation history."""
         with self._lock:
             self.assets.clear()
             self.columns.clear()
