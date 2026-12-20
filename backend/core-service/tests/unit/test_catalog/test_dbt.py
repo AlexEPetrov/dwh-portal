@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from domains.catalog.collection.registry import load_lineage_collectors
 from domains.catalog.identity import relation_identity
@@ -6,8 +7,8 @@ from domains.catalog.models import Asset, AssetType, Relationship, RelationshipT
 from settings.portal import DwhCollectorSettings
 
 
-def physical(store, now, name):
-    qualified, key = relation_identity("dwh", "warehouse", "public", name)
+def physical(store, now, name, database="warehouse"):
+    qualified, key = relation_identity("dwh", database, "public", name)
     return store.upsert_asset(
         Asset(
             name=name,
@@ -17,7 +18,7 @@ def physical(store, now, name):
             asset_type=AssetType.TABLE,
             first_seen_at=now,
             last_seen_at=now,
-            attributes={"database": "warehouse", "schema": "public"},
+            attributes={"database": database, "schema": "public"},
         )
     )
 
@@ -71,6 +72,31 @@ def collectors(store, *targets):
             lineage_adapters="dbt", dbt_manifests=json.dumps(targets), connection_identity="dwh"
         ),
     )
+
+
+def test_duckdb_database_fallback_only_after_exact_miss(store, now, tmp_path, monkeypatch):
+    target = artifact(tmp_path, "sales")
+    path = Path(target["path"])
+    data = json.loads(path.read_text())
+    data["metadata"]["adapter_type"] = "duckdb"
+    data["nodes"]["model.sales.destination"]["database"] = "pg"
+    path.write_text(json.dumps(data))
+    physical(store, now, "raw")
+    mapped = physical(store, now, "mart")
+    setting = "APP_DWH_DBT_DATABASE_FALLBACKS"
+    monkeypatch.setenv(setting, '{"sales":{"dev":{"pg":"warehouse"}}}')
+    assert collectors(store, target)[0].collect(now).details["matched"] == 1
+    monkeypatch.setenv(setting, '{"sales":{"prod":{"pg":"warehouse"}}}')
+    assert collectors(store, target)[0].collect(now).details["matched"] == 2
+    assert store.list_relationships()[0].from_asset_id == mapped.id
+    data["metadata"]["adapter_type"] = "postgres"
+    path.write_text(json.dumps(data))
+    assert collectors(store, target)[0].collect(now).details["matched"] == 1
+    data["metadata"]["adapter_type"] = "duckdb"
+    path.write_text(json.dumps(data))
+    exact = physical(store, now, "mart", database="pg")
+    assert collectors(store, target)[0].collect(now).details["matched"] == 2
+    assert store.list_relationships()[0].from_asset_id == exact.id
 
 
 def test_single_project_enriches_without_replacing_physical_objects(store, now, tmp_path):

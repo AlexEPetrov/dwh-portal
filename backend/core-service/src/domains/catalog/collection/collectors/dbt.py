@@ -93,6 +93,9 @@ def dbt_collectors(store, settings):
     history = []
     candidates = {}
     try:
+        fallbacks = TypeAdapter(dict[str, dict[str, dict[str, str]]]).validate_json(
+            settings.dbt_database_fallbacks or "{}"
+        )
         if settings.dbt_root:
             if settings.dbt_manifests:
                 raise ValueError("configure directory or explicit targets, not both")
@@ -133,7 +136,12 @@ def dbt_collectors(store, settings):
         return [DbtCollector(store, None, index, invalid=True)]
     collectors = history + [
         DbtCollector(
-            store, t, index, bundle=candidates.get(t.project), automatic=bool(settings.dbt_root)
+            store,
+            t,
+            index,
+            bundle=candidates.get(t.project),
+            automatic=bool(settings.dbt_root),
+            fallbacks=fallbacks.get(t.project, {}).get(t.environment),
         )
         for t in targets
     ]
@@ -142,7 +150,7 @@ def dbt_collectors(store, settings):
     return collectors or [DbtCollector(store, None, index)]
 
 
-def _parse(target, index):
+def _parse(target, index, fallbacks=None):
     with target.path.open(encoding="utf-8") as stream:
         data = json.load(stream)
     if data["metadata"]["project_name"] != target.project:
@@ -151,6 +159,8 @@ def _parse(target, index):
     if not isinstance(nodes, dict) or not isinstance(sources, dict) or not nodes:
         raise ValueError("incomplete manifest")
     snapshot = DbtSnapshot(target.project, target.environment)
+    if data["metadata"].get("adapter_type") != "duckdb":
+        fallbacks = None
     dependencies = {}
     ephemeral = set()
     missing = 0
@@ -172,6 +182,11 @@ def _parse(target, index):
                 continue
             name = node.get("identifier" if kind == "source" else "alias") or node["name"]
             key = (node["database"], node["schema"], name)
+            # A present key with value None is ambiguous, not a missing relation.
+            if fallbacks and all(key) and key not in index:
+                database = fallbacks.get(key[0])
+                if database:
+                    key = (database, key[1], name)
             asset = index.get(key) if all(key) else None
             if asset is None:
                 missing += 1
@@ -208,9 +223,18 @@ class DbtCollector:
     """Publish only a completely parsed scope, preserving other projects on failure."""
 
     def __init__(
-        self, store, target, index, invalid=False, rejected=0, bundle=None, automatic=False
+        self,
+        store,
+        target,
+        index,
+        invalid=False,
+        rejected=0,
+        bundle=None,
+        automatic=False,
+        fallbacks=None,
     ):
         self.store, self.target, self.index = store, target, index
+        self.fallbacks = fallbacks
         self.rejected = rejected
         self.invalid = invalid
         self.bundle, self.automatic = bundle, automatic
@@ -262,7 +286,7 @@ class DbtCollector:
                         reason="DBT_HISTORY_AUTHORITATIVE",
                         message="Current dbt run history is authoritative",
                     )
-            snapshot, missing = _parse(self.target, self.index())
+            snapshot, missing = _parse(self.target, self.index(), self.fallbacks)
             code = "DBT_PUBLICATION_FAILED"
             self.store.replace_dbt_snapshot(snapshot)
         except Exception:

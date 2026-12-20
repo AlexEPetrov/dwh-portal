@@ -41,6 +41,8 @@ class DwhCollectorSettings(BaseSettings):
     # JSON array, decoded by the adapter so malformed input cannot break portal startup.
     dbt_manifests: str | None = None
     dbt_root: str | None = None
+    # JSON: project -> collector environment -> DuckDB alias -> PostgreSQL database.
+    dbt_database_fallbacks: str | None = None
     # Local Airflow DAG sources for reverse lineage; never executed.
     # Required for airflow_dags to produce lineage (otherwise the adapter skips).
     airflow_dags_root: str | None = None
