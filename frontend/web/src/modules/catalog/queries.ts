@@ -7,13 +7,13 @@ import type {
 } from '@shared/api/generated';
 import {
     getAsset,
-    getAssetDbtTelemetry,
-    listAssetDbtBindings,
     getAssetColumns,
+    getAssetDbtTelemetry,
     getAssetLineage,
     getOverview,
     getStorage,
     getStorageHistory,
+    listAssetDbtBindings,
     listAssetLoads,
     listAssets,
     listChanges,
@@ -238,6 +238,7 @@ export const useCatalogLoads = (assetId: string, page: number, pageSize: number)
 });
 
 const LINEAGE_PICKER_TYPES = [
+    'DBT_PROJECT', 'DBT_MODEL',
     'DATA_SOURCE', 'EXTRACTION_SOURCE', 'PROCESS', 'TABLE', 'VIEW', 'MATERIALIZED_VIEW',
     'STORAGE_LOCATION',
 ] as const;

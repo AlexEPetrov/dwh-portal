@@ -426,7 +426,12 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                     const fill = selectedDistrict ? '#e5eef9' : matched ? '#dce9f8' : hovered ? groupHover.fill : '#edf3f9';
                     box(d, fill, selectedDistrict ? '#356ca9' : hovered && !matched ? groupHover.stroke : '#b9ccdf', a, selectedDistrict);
                 }
-                label(`${d.label} · ${search?.districts.has(d.id) ? `${search.districts.get(d.id)} найдено` : `${d.count} об.`}`, project({ x: d.x, y: d.y - d.h / 2 + 20 }), hot ? 0 : 2, Math.min(300, d.w * cam.scale - 6), a, hot, true);
+                const single = d.territories.length === 1 ? d.territories[0] : undefined;
+                const projectGroup = single && model.points.get(single.assetId)?.node.asset_type === 'DBT_PROJECT';
+                const title = projectGroup ? `Модели dbt · ${single.regions.reduce((n, r) => n + r.nodes.length, 0)}`
+                    : `${d.label} · ${d.count} об.`;
+                label(search?.districts.has(d.id) ? `${d.label} · ${search.districts.get(d.id)} найдено` : title,
+                    project({ x: d.x, y: d.y - d.h / 2 + 20 }), hot ? 0 : 2, Math.min(300, d.w * cam.scale - 6), a, hot, true);
                 if (collapsed.has(d.id))
                     for (const t of d.territories) {
                         if (!visible(t))
@@ -450,10 +455,16 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 box(t, fill, selectedTerritory ? '#356ca9' : hovered && !matched ? groupHover.stroke : '#b9ccdf', a, selectedTerritory, model.points.get(t.assetId)?.node.asset_type ?? (t.regions.length === 1 ? t.regions[0].type : undefined));
                 const header = t.headerAssetId ? model.points.get(t.headerAssetId) : undefined;
                 const position = project({ x: t.x, y: t.y - t.h / 2 + 18 });
-                const maxWidth = Math.min(260, t.w * cam.scale - 4);
+                const district = model.districtByTerritory.get(t.id);
+                const maxWidth = Math.min(260, (district?.territories.length === 1 ? district.w : t.w) * cam.scale - 4);
                 const typedHeader = header && (fitOverview || header.node.id === selected || (model.incident.get(selected ?? '') ?? []).some(flow => flow.from === header || flow.to === header));
                 if (typedHeader && inView(position, 0) && maxWidth >= 28) labelledHeaders.add(header.node.id);
-                label(`${typedHeader ? `${ruAssetLabel(header.node.asset_type)} · ` : ''}${t.label}${search?.territories.has(t.id) ? ` · ${search.territories.get(t.id)}` : ''}`, position, typedHeader ? -1 : hot ? 1 : 3, maxWidth, a, Boolean(typedHeader || hot), true, t);
+                const typeOnly = !header && t.regions.length === 1 && t.label === t.regions[0].type;
+                if (!typeOnly || !district) {
+                    const caption = t.schemaCoverage ? `${t.label} · ${t.schemaCoverage}`
+                        : typeOnly ? ruAssetLabel(t.label) : t.label;
+                    label(`${typedHeader ? `${ruAssetLabel(header.node.asset_type)} · ` : ''}${caption}${search?.territories.has(t.id) ? ` · ${search.territories.get(t.id)}` : ''}`, position, typedHeader ? -1 : hot ? 1 : 3, maxWidth, a, Boolean(typedHeader || hot), true, t);
+                }
                 if (!expandedT.has(t.id))
                     for (const r of t.regions) {
                         if (visible(r))

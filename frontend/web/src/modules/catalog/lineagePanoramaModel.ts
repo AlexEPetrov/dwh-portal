@@ -165,7 +165,7 @@ export const buildPanoramaModel = (nodes: readonly LineageNode[], edges: readonl
         const owner = ownerOf(n);
         const key = owner?.id ?? (RELATIONS.has(n.asset_type) ? schemaKey(n) : '');
         const singleton = (['DATA_SOURCE', 'EXTRACTION_SOURCE', 'STORAGE_LOCATION', 'SCHEMA'].includes(n.asset_type) && !(atlasOwners?.has(n.id) && n.asset_type !== 'SCHEMA')) || n.id === rootId;
-        const id = JSON.stringify([key, n.asset_type, singleton ? n.id : '']);
+        const id = JSON.stringify([key, n.asset_type, singleton || (atlasOwners && n.asset_type === 'DBT_PROJECT') ? n.id : '']);
         let r = regions.get(id);
         if (!r) {
             r = { id, owner: key, label: owner?.display_name ?? (RELATIONS.has(n.asset_type) ? [n.database, n.schema_name].filter(Boolean).join('.') : ''), type: n.asset_type, nodes: [], x: 0, y: 0, w: 0, h: 0, cols: 0, primary: owner?.id === rootId || n.id === rootId, internal: 0 };

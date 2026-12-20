@@ -1,5 +1,5 @@
-import type { AssetListItem, FreshnessItem } from '@shared/api/generated';
 import { DownloadOutlined } from '@ant-design/icons';
+import type { AssetListItem, FreshnessItem } from '@shared/api/generated';
 import {
   FilterChipGroup,
   FilterClear,
@@ -14,10 +14,10 @@ import { Alert, Button, Input, Pagination, Select, Space, Table, Tag, Tooltip, T
 import type { ColumnsType } from 'antd/es/table';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import CatalogViewSwitch, { CatalogViewTitle } from '../components/CatalogViewSwitch';
-import { atlasHref, catalogContextFor, explorerHref, registryFocus, rememberRegistryFilters } from '../catalogViewNavigation';
-import { exportCatalogGraph } from '../catalogGraphExport';
 import { isSourceContextNode } from '../catalogExportScope';
+import { exportCatalogGraph } from '../catalogGraphExport';
+import { atlasHref, catalogContextFor, explorerHref, registryFocus, rememberRegistryFilters } from '../catalogViewNavigation';
+import CatalogViewSwitch, { CatalogViewTitle } from '../components/CatalogViewSwitch';
 import { readCatalogFilters, updateCatalogFilters, type CatalogFilters } from '../navigation';
 import { useCatalogAsset, useCatalogAssets } from '../queries';
 import { loadSchemaExportGraph, type SelectedRelation, type SelectedSchema } from '../schemaHtmlExport';
@@ -26,6 +26,8 @@ const TYPE_TOGGLES = [
   { key: 'DATA_SOURCE', label: 'Data source' },
   { key: 'EXTRACTION_SOURCE', label: 'Extraction source' },
   { key: 'PROCESS', label: 'Loader' },
+  { key: 'DBT_PROJECT', label: 'Проекты dbt' },
+  { key: 'DBT_MODEL', label: 'Модели dbt' },
   { key: 'STORAGE_LOCATION', label: 'Storage location' },
   { key: 'TABLE', label: 'Table' },
   { key: 'VIEW', label: 'View' },

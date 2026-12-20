@@ -13,6 +13,8 @@ const ASSET_LABELS: Record<string, string> = {
   STORAGE_LOCATION: 'Хранилище',
   STORAGE: 'Хранилище',
   PROCESS: 'Обработка',
+  DBT_PROJECT: 'Проект dbt',
+  DBT_MODEL: 'Модель dbt',
 };
 
 const COLLECTOR_LABELS: Record<string, string> = {
@@ -42,6 +44,8 @@ const CARD_TYPE_LABELS: Record<string, string> = {
   MATERIALIZED_VIEW: 'Материализованное представление',
   SCHEMA: 'Схема',
   PROCESS: 'Процесс',
+  DBT_PROJECT: 'Проект dbt',
+  DBT_MODEL: 'Модель dbt',
   DATA_SOURCE: 'Источник',
   EXTRACTION_SOURCE: 'Источник загрузки',
   STORAGE_LOCATION: 'Хранилище',

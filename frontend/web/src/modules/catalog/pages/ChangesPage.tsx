@@ -26,6 +26,8 @@ const TYPE_TOGGLES = [
   { key: 'DATA_SOURCE', label: 'Источник' },
   { key: 'EXTRACTION_SOURCE', label: 'Извлечение' },
   { key: 'PROCESS', label: 'Loader' },
+  { key: 'DBT_PROJECT', label: 'Проекты dbt' },
+  { key: 'DBT_MODEL', label: 'Модели dbt' },
   { key: 'STORAGE_LOCATION', label: 'Хранение' },
 ] as const;
 

@@ -62,7 +62,7 @@ class InMemoryPortalStore:
     """Process-local snapshot store used by tests and the prototype default."""
 
     def __init__(self) -> None:
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.assets: dict[uuid.UUID, Asset] = {}
         self.columns: dict[uuid.UUID, list[AssetColumn]] = {}
         self.snapshots: list[AssetSnapshot] = []
@@ -694,6 +694,22 @@ class InMemoryPortalStore:
         """Retire only edges for which this was the last remaining claim."""
         with self._lock:
             previous = self.dbt_snapshots.get(snapshot.scope)
+            if previous:
+                self.delete_relationships(
+                    {e.id for e in previous.links}, source_provider="dbt_catalog"
+                )
+                current = {a.id for a in snapshot.catalog}
+                for old in previous.catalog:
+                    if old.id not in current and old.id in self.assets:
+                        self.assets[old.id].deleted_at = (
+                            snapshot.catalog[0].last_seen_at
+                            if snapshot.catalog
+                            else old.last_seen_at
+                        )
+            for item in snapshot.catalog:
+                self.upsert_asset(item)
+            for link in snapshot.links:
+                self.upsert_relationship(link)
             kind = RelationshipType.DERIVED_FROM
             self.dbt_snapshots[snapshot.scope] = snapshot
             for src, dst in snapshot.edges:

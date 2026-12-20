@@ -1321,6 +1321,52 @@ class SqlPortalStore:
         project, environment = snapshot.scope
         kind = RelationshipType.DERIVED_FROM.value
         with self._session(commit=True) as session:
+            assets = PortalAssetDbModel.__table__
+
+            def scope(table):
+                return (
+                    table.c.attributes["project"].as_string() == project,
+                    table.c.attributes["environment"].as_string() == environment,
+                )
+
+            session.execute(
+                delete(edge).where(edge.c.source_provider == "dbt_catalog", *scope(edge))
+            )
+            session.execute(
+                assets.update()
+                .where(
+                    assets.c.source_provider == "dbt",
+                    *scope(assets),
+                    assets.c.deleted_at.is_(None),
+                    assets.c.id.not_in([a.id for a in snapshot.catalog]),
+                )
+                .values(
+                    deleted_at=snapshot.catalog[0].last_seen_at if snapshot.catalog else func.now()
+                )
+            )
+            if snapshot.catalog:
+                insert_asset = pg_insert(assets)
+                session.execute(
+                    insert_asset.on_conflict_do_update(
+                        index_elements=[assets.c.source_provider, assets.c.identity_key],
+                        set_={
+                            k: insert_asset.excluded[k]
+                            for k in (
+                                "name",
+                                "qualified_name",
+                                "last_seen_at",
+                                "deleted_at",
+                                "attributes",
+                            )
+                        },
+                    ),
+                    [item.model_dump() for item in snapshot.catalog],
+                )
+            if snapshot.links:
+                session.execute(
+                    pg_insert(edge).on_conflict_do_nothing(),
+                    [link.model_dump() for link in snapshot.links],
+                )
             for table in (binding, evidence):
                 session.execute(
                     delete(table).where(

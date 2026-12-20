@@ -15,6 +15,8 @@ export const TYPE_COLOR: Record<string, string> = {
   EXTRACTION_SOURCE: 'blue',
   STORAGE_LOCATION: 'gold',
   PROCESS: 'cyan',
+  DBT_PROJECT: 'volcano',
+  DBT_MODEL: 'orange',
   TABLE: 'green',
   VIEW: 'green',
   MATERIALIZED_VIEW: 'green',
@@ -27,6 +29,8 @@ export const TYPE_ACCENT: Record<string, string> = {
   EXTRACTION_SOURCE: '#547ba3',
   STORAGE_LOCATION: '#8094ad',
   PROCESS: '#5079a5',
+  DBT_PROJECT: '#b96a42',
+  DBT_MODEL: '#e87942',
   TABLE: '#386ba7',
   VIEW: '#91a9c4',
   MATERIALIZED_VIEW: '#526e92',
@@ -46,6 +50,8 @@ export const STAGE_ORDER = [
   'EXTRACTION_SOURCE',
   'STORAGE_LOCATION',
   'PROCESS',
+  'DBT_PROJECT',
+  'DBT_MODEL',
   'TABLE',
   'VIEW',
   'MATERIALIZED_VIEW',
@@ -63,6 +69,19 @@ export type FlowRow = {
   flowLabel: string;
   /** Incoming hop label when PROCESS is the middle actor (left→actor). */
   inLabel?: string;
+};
+
+/** The full dbt identifier remains available in the node tooltip. */
+export const nodeSubtitle = (node: LineageNode): string => {
+  const location = [node.database, node.schema_name].filter(Boolean).join('.');
+  if (location) return location;
+  if (node.asset_type === 'DBT_MODEL' || node.asset_type === 'DBT_PROJECT') {
+    const [provider, project, environment] = node.qualified_name.split(':', 3);
+    if (provider === 'dbt' && project && environment) {
+      return node.asset_type === 'DBT_PROJECT' ? environment : `${project} · ${environment}`;
+    }
+  }
+  return node.qualified_name;
 };
 
 export const flowEndpoints = (
@@ -110,7 +129,8 @@ export const flowLabelFor = (
   leftQualifiedName?: string,
   rightQualifiedName?: string
 ): string => {
-  if (leftType === 'SCHEMA') {
+  if (leftType === 'DBT_MODEL' && relationshipType === 'WRITES_TO') return 'материализует';
+  if (leftType === 'SCHEMA' || leftType === 'DBT_PROJECT') {
     return 'содержит';
   }
   if (
@@ -425,4 +445,3 @@ export const focusFlowRows = (
   next.splice(anchorAt + 1, 0, ...downstream);
   return { rows: next, anchorKey: anchor.key, dependencyKeys };
 };
-

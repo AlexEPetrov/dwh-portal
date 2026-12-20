@@ -2,15 +2,102 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTypeUrl } from '../src/modules/catalog/assetTypes.ts';
-import { revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
+import { nodeSubtitle, revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
-import { codeSchemaBreadcrumb, visibleAtlasGraphs } from '../src/modules/catalog/lineageAtlasModel.ts';
+import { buildAtlasModel, codeSchemaBreadcrumb, visibleAtlasGraphs } from '../src/modules/catalog/lineageAtlasModel.ts';
 import { LINEAGE_EXPORT_TOKEN, businessLineageExport, connectedLineage, exportEntryPlan, exportObjectKey, exportOpenPath, exportOpenPlan, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
 import { buildOverviewModel, buildSourceOverviewModel, initialOverviewSchema, overviewFreshnessText, schemaDetail } from '../src/modules/catalog/lineageOverviewModel.ts';
 import { lineagePaths } from '../src/modules/catalog/lineagePaths.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
 import { matchingResultsOption, overviewSearchParams, overviewSearchUrl } from '../src/modules/catalog/search.ts';
+
+const stageNode = (id, asset_type, attrs = {}) => ({
+    id, asset_type, name: id, display_name: id, qualified_name: id, ...attrs,
+});
+const stageEdge = (from_asset_id, to_asset_id, relationship_type = 'WRITES_TO') => ({
+    id: `${from_asset_id}-${to_asset_id}`, from_asset_id, to_asset_id, relationship_type,
+});
+
+test('Lineage cards omit repeated dbt identifiers but keep the project and environment', () => {
+    const project = 'dbt:demo_recon_ship_sales:prod';
+    const id = `${project}:model.demo_recon_ship_sales.stg_sales`;
+    assert.equal(nodeSubtitle(stageNode(id, 'DBT_MODEL')), 'demo_recon_ship_sales · prod');
+    assert.equal(nodeSubtitle(stageNode(project, 'DBT_PROJECT')), 'prod');
+    assert.equal(nodeSubtitle(stageNode('mart', 'TABLE', { database: 'dwh', schema_name: 'public' })), 'dwh.public');
+});
+
+test('Atlas keeps a single process group and stacks the dbt project beside it vertically', () => {
+    const nodes = [
+        stageNode('source', 'DATA_SOURCE'), stageNode('files', 'STORAGE_LOCATION'),
+        stageNode('mart', 'TABLE', { database: 'dwh', schema_name: 'public' }),
+        stageNode('other', 'TABLE', { database: 'other', schema_name: 'public' }),
+        stageNode('A', 'PROCESS'), stageNode('B', 'PROCESS'),
+        stageNode('model', 'DBT_MODEL', { qualified_name: 'dbt:sales:prod:model.sales.mart' }),
+        stageNode('project', 'DBT_PROJECT', { qualified_name: 'dbt:sales:prod' }),
+    ];
+    const edges = [stageEdge('source', 'files', 'EXTRACTS_TO'), stageEdge('A', 'files', 'READS_FROM'),
+    stageEdge('B', 'source', 'READS_FROM'), stageEdge('A', 'mart'), stageEdge('model', 'mart')];
+    for (const context of ['sources', 'schema']) {
+        const model = buildAtlasModel(nodes, edges, context);
+        const at = id => model.territoryByNode.get(id);
+        const box = id => model.districtByTerritory.get(at(id).id) ?? at(id);
+        assert.ok(box('source').x < box('files').x);
+        assert.ok(box('files').x < box('A').x);
+        assert.ok(box('A').x < box('mart').x);
+        assert.equal(at('A'), at('B'));
+        assert.equal(box('model').x, box('A').x);
+        assert.ok(Math.abs(box('model').y - box('A').y) > (box('model').h + box('A').h) / 2);
+        assert.equal(at('model'), at('project'));
+        assert.equal(at('model').label, 'project');
+        assert.equal(model.points.size, nodes.length);
+    }
+});
+
+test('Atlas preserves real process cycles between distinct schemas', () => {
+    const attrs = { database: 'dwh', schema_name: 'public' };
+    const nodes = [stageNode('schema', 'SCHEMA', attrs), stageNode('in', 'TABLE', attrs),
+    stageNode('out', 'TABLE', { ...attrs, schema_name: 'mart' }), stageNode('a', 'PROCESS'), stageNode('b', 'PROCESS')];
+    const edges = [stageEdge('a', 'in', 'READS_FROM'), stageEdge('a', 'b'), stageEdge('b', 'a'),
+    stageEdge('b', 'out'), stageEdge('schema', 'in', 'CONTAINS')];
+    const model = buildAtlasModel(nodes, edges);
+    assert.equal(model.flows.length, 4);
+    assert.equal(model.territories.filter(t => t.headerAssetId === 'schema').length, 1);
+    assert.equal(model.territoryByNode.get('a'), model.territoryByNode.get('b'));
+    assert.ok(model.points.get('in').x < model.points.get('a').x);
+    assert.ok(model.points.get('out').x > model.points.get('b').x);
+});
+
+test('Atlas keeps internal dependencies inside one schema and one project', () => {
+    const attrs = { database: 'dwh', schema_name: 'inbox' };
+    const nodes = [stageNode('s', 'SCHEMA', attrs), stageNode('t', 'TABLE', attrs),
+    stageNode('v', 'VIEW', attrs), stageNode('p', 'DBT_PROJECT', { qualified_name: 'dbt:x:prod' }),
+    ...['a', 'b', 'c'].map(id => stageNode(id, 'DBT_MODEL', { qualified_name: `dbt:x:prod:model.x.${id}` }))];
+    const edges = [stageEdge('v', 't', 'DERIVED_FROM'), stageEdge('b', 'a', 'READS_FROM'),
+    stageEdge('c', 'b', 'READS_FROM'), stageEdge('b', 't')];
+    for (const context of ['sources', 'schema']) {
+        const model = buildAtlasModel(nodes, edges, context);
+        const at = id => model.territoryByNode.get(id);
+        assert.equal(model.territories.length, 2);
+        assert.equal(at('v'), at('s'));
+        assert.equal(at('t'), at('s'));
+        for (const id of ['a', 'b', 'c']) assert.equal(at(id), at('p'));
+        assert.ok(at('p').x < at('s').x);
+        assert.equal(model.flows.length, 4);
+    }
+});
+
+test('Source Atlas counts visible relations in the same database without adding unrelated nodes', () => {
+    const attrs = { database: 'dwh', schema_name: 'public' };
+    const shown = [stageNode('s', 'SCHEMA', attrs), stageNode('mart', 'TABLE', attrs)];
+    const catalog = [...shown, stageNode('view', 'VIEW', attrs), stageNode('mv', 'MATERIALIZED_VIEW', attrs),
+    stageNode('other', 'TABLE', { ...attrs, database: 'other' }), stageNode('unknown', 'TABLE', { ...attrs, unresolved: true })];
+    const model = buildAtlasModel(shown, [], 'sources', catalog);
+    assert.equal(model.territoryByNode.get('s').schemaCoverage, '1 из 3');
+    assert.equal(model.points.size, 2);
+    assert.equal(buildAtlasModel(shown, [], 'schema', catalog).territoryByNode.get('s').schemaCoverage, undefined);
+    assert.equal(buildAtlasModel(shown, [], 'sources', shown).territoryByNode.get('s').schemaCoverage, undefined);
+});
 
 test('Atlas hides schema aliases, members and incident edges without modifying Explorer data', () => {
     const schema = { id: 's', database: 'a', schema_name: 'mart', asset_type: 'SCHEMA', atlas_visible: false };

@@ -4,6 +4,8 @@ export const ASSET_TYPE_LABELS: Record<string, string> = {
     DATA_SOURCE: 'Источник данных',
     EXTRACTION_SOURCE: 'Источник извлечения',
     PROCESS: 'Процесс',
+    DBT_PROJECT: 'Проект dbt',
+    DBT_MODEL: 'Модель dbt',
     STORAGE_LOCATION: 'Место хранения',
     DATABASE: 'База данных',
     SCHEMA: 'Схема',

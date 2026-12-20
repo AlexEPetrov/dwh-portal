@@ -48,7 +48,7 @@ const LineagePanoramaPage = () => {
     const context: AtlasContext = hasSources && wantsSources && (!original || sourceOriginal) ? 'sources' : 'schema';
     const payload = context === 'schema' ? schema.data : raw.data;
     const graph = context === 'schema' ? schemaGraph : sourceGraph;
-    const fullModel = useMemo(() => graph ? buildAtlasModel(graph.nodes, graph.edges, context) : null, [graph, context]);
+    const fullModel = useMemo(() => graph ? buildAtlasModel(graph.nodes, graph.edges, context, catalog?.nodes) : null, [graph, context, catalog]);
     const active = useMemo(() => resolveAtlasAsset(graph?.nodes ?? [], requested, original), [graph, requested, original]);
     const [focus, setFocus] = useState<AtlasFocus | null>(null);
     const [search, setSearch] = useState('');
@@ -96,7 +96,7 @@ const LineagePanoramaPage = () => {
             : scoped;
     }, [graph, fullModel, subgraphRoot]);
     const projection = subgraph ?? compactGraph;
-    const model=useMemo(()=>projection?buildAtlasModel(projection.nodes,projection.edges,context):fullModel,[projection,fullModel,context]);
+    const model = useMemo(() => projection ? buildAtlasModel(projection.nodes, projection.edges, context, catalog?.nodes) : fullModel, [projection, fullModel, context, catalog]);
     const catalogCounters = useMemo(() => atlasCatalogCounters(projection?.nodes ?? graph?.nodes ?? [], context), [projection, graph, context]);
     const objectCount = useMemo(() => model ? atlasObjectCount(model) : 0, [model]);
     const cameraKey = `${context}:${subgraph ? 'subgraph' : compactIds ? 'compact' : 'full'}`;

@@ -4,8 +4,13 @@ from pathlib import Path
 from domains.catalog.collection.registry import load_lineage_collectors
 from domains.catalog.identity import relation_identity
 from domains.catalog.models import Asset, AssetType, Relationship, RelationshipType
+from domains.catalog.services.asset_service import AssetService
 from domains.catalog.services.lineage_service import LineageService
 from settings.portal import DwhCollectorSettings
+
+
+def physical_edges(store):
+    return store.list_relationships(types={RelationshipType.DERIVED_FROM})
 
 
 def physical(store, now, name, database="warehouse"):
@@ -89,7 +94,7 @@ def test_duckdb_database_fallback_only_after_exact_miss(store, now, tmp_path, mo
     assert collectors(store, target)[0].collect(now).details["matched"] == 1
     monkeypatch.setenv(setting, '{"sales":{"prod":{"pg":"warehouse"}}}')
     assert collectors(store, target)[0].collect(now).details["matched"] == 2
-    assert store.list_relationships()[0].from_asset_id == mapped.id
+    assert physical_edges(store)[0].from_asset_id == mapped.id
     data["metadata"]["adapter_type"] = "postgres"
     path.write_text(json.dumps(data))
     assert collectors(store, target)[0].collect(now).details["matched"] == 1
@@ -97,7 +102,7 @@ def test_duckdb_database_fallback_only_after_exact_miss(store, now, tmp_path, mo
     path.write_text(json.dumps(data))
     exact = physical(store, now, "mart", database="pg")
     assert collectors(store, target)[0].collect(now).details["matched"] == 2
-    assert store.list_relationships()[0].from_asset_id == exact.id
+    assert physical_edges(store)[0].from_asset_id == exact.id
 
 
 def test_single_project_enriches_without_replacing_physical_objects(store, now, tmp_path):
@@ -107,9 +112,21 @@ def test_single_project_enriches_without_replacing_physical_objects(store, now, 
         run = collectors(store, target)[0].collect(now)
         assert run.status == "SUCCESS"
         assert run.details == {"matched": 2, "unresolved": 0, "edges": 1}
-    assert store.assets == {raw.id: raw, mart.id: mart}
+    assert {k: v for k, v in store.assets.items() if v.source_provider == "postgres"} == {
+        raw.id: raw,
+        mart.id: mart,
+    }
+    assert len(store.assets) == 5
+    (project,) = [a for a in store.assets.values() if a.asset_type == AssetType.DBT_PROJECT]
+    members = AssetService(store).get_asset(project.id).attributes["models"]
+    assert {m["unique_id"] for m in members} == {"model.sales.middle", "model.sales.destination"}
+    assert len(store.list_relationships(types={RelationshipType.CONTAINS})) == 2
+    assert len(store.list_relationships(types={RelationshipType.READS_FROM})) == 2
+    (output,) = store.list_relationships(types={RelationshipType.WRITES_TO})
+    assert output.to_asset_id == mart.id
+    assert store.assets[output.from_asset_id].attributes["unique_id"] == "model.sales.destination"
     assert LineageService(store).list_panorama()["traits"] == {mart.id: ["dbt_managed"]}
-    (edge,) = store.list_relationships()
+    (edge,) = physical_edges(store)
     assert (edge.from_asset_id, edge.to_asset_id) == (mart.id, raw.id)
     assert edge.relationship_type == RelationshipType.DERIVED_FROM
     assert "PRIVATE" not in repr(store.dbt_snapshots)
@@ -122,16 +139,16 @@ def test_shared_claims_and_invalid_manifest_are_isolated(store, now, tmp_path):
     sales = artifact(tmp_path, "sales")
     finance = artifact(tmp_path, "finance")
     assert all(c.collect(now).status == "SUCCESS" for c in collectors(store, sales, finance))
-    (edge,) = store.list_relationships()
+    (edge,) = physical_edges(store)
     (tmp_path / "sales-prod.json").write_text("{PRIVATE")
     artifact(tmp_path, "finance", linked=False)
     runs = [c.collect(now) for c in collectors(store, sales, finance)]
     assert [r.status for r in runs] == ["FAILED", "SUCCESS"]
     assert "PRIVATE" not in repr(runs)
-    assert store.list_relationships() == [edge]
+    assert physical_edges(store) == [edge]
     artifact(tmp_path, "sales", linked=False)
     assert collectors(store, sales)[0].collect(now).status == "SUCCESS"
-    assert not store.list_relationships()
+    assert not physical_edges(store)
 
 
 def test_provider_removal_does_not_remove_foreign_evidence(store, now, tmp_path):
@@ -147,12 +164,12 @@ def test_provider_removal_does_not_remove_foreign_evidence(store, now, tmp_path)
     )
     target = artifact(tmp_path, "sales")
     collectors(store, target)[0].collect(now)
-    assert store.list_relationships() == [edge]
+    assert physical_edges(store) == [edge]
     store.delete_relationships({edge.id}, source_provider="postgres_sql")
-    assert store.list_relationships()[0].source_provider == "dbt"
+    assert physical_edges(store)[0].source_provider == "dbt"
     store.upsert_relationship(edge)
     collectors(store, artifact(tmp_path, "sales", linked=False))[0].collect(now)
-    assert store.list_relationships() == [edge]
+    assert physical_edges(store) == [edge]
 
 
 def test_targets_and_unknown_objects(store, now, tmp_path):
@@ -161,7 +178,17 @@ def test_targets_and_unknown_objects(store, now, tmp_path):
     dev = artifact(tmp_path, "sales", environment="dev")
     runs = [c.collect(now) for c in collectors(store, prod, dev)]
     assert all(run.details["unresolved"] == 1 for run in runs)
-    assert len(store.assets) == 1 and not store.list_relationships()
+    assert len(store.assets) == 7 and not physical_edges(store)
+    path = Path(prod["path"])
+    data = json.loads(path.read_text())
+    del data["nodes"]["model.sales.middle"]
+    data["nodes"]["model.sales.destination"]["depends_on"]["nodes"] = []
+    path.write_text(json.dumps(data))
+    assert collectors(store, prod)[0].collect(now).status == "SUCCESS"
+    (deleted,) = [a for a in store.assets.values() if a.deleted_at]
+    assert deleted.attributes["environment"] == "prod"
+    assert deleted.attributes["unique_id"] == "model.sales.middle"
+    assert not store.list_relationships(asset_id=deleted.id)
     assert len(store.dbt_snapshots) == 2
     assert collectors(store, prod, prod)[0].collect(now).status == "FAILED"
     store.purge()
@@ -183,7 +210,7 @@ def test_long_names_and_cyclic_input_preserve_previous_result(store, now, tmp_pa
     ]
     path.write_text(json.dumps(manifest))
     assert first.collect(now).status == "FAILED"
-    assert len(store.list_relationships()) == 1
+    assert len(physical_edges(store)) == 1
 
 
 def test_flat_discovery_refresh_and_duplicate_isolation(store, now, tmp_path):

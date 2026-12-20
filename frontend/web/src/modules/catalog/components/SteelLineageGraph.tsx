@@ -1,10 +1,10 @@
+import { useOptionalThemeMode } from '@asset-management/app-shell/theme';
 import type { LineageEdge, LineageNode } from '@shared/api/generated';
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useOptionalThemeMode } from '@asset-management/app-shell/theme';
 import { ruCardType } from '../ruLabels';
-import { buildFlowEdges } from './lineageFlow';
-import { lineageEdgeKind, lineageEdgeStyle, lineageBundleKey, lineageParallelOffsets, LINEAGE_KINDS, type LineageEdgeKind } from './lineageVisualSemantics';
 import LineageEdgeLegend from './LineageEdgeLegend';
+import { buildFlowEdges, nodeSubtitle } from './lineageFlow';
+import { LINEAGE_KINDS, lineageBundleKey, lineageEdgeKind, lineageEdgeStyle, lineageParallelOffsets, type LineageEdgeKind } from './lineageVisualSemantics';
 
 type Mode = 'both' | 'up' | 'down';
 
@@ -289,7 +289,7 @@ const SteelLineageGraph = forwardRef<SteelLineageGraphHandle, Props>(function St
                     </span>
                     <strong>{node.name || node.display_name}</strong>
                     <span className="sg-schema">
-                      {[node.database, node.schema_name].filter(Boolean).join('.') || node.qualified_name}
+                      {nodeSubtitle(node)}
                     </span>
                   </button>
                 ))

@@ -158,6 +158,11 @@ def test_sql_dbt_shared_edges(portal_database):
     from domains.catalog.dbt import DbtSnapshot
 
     with portal_database.begin() as session:
+        session.execute(text("""CREATE TABLE portal_assets (
+            id TEXT PRIMARY KEY, asset_type TEXT, qualified_name TEXT, name TEXT,
+            description TEXT, source_provider TEXT, native_id TEXT, identity_key TEXT,
+            first_seen_at TIMESTAMP, last_seen_at TIMESTAMP, deleted_at TIMESTAMP,
+            atlas_visible BOOLEAN, attributes JSON, UNIQUE(source_provider, identity_key))"""))
         session.execute(text("""CREATE TABLE portal_relationships (
             id TEXT PRIMARY KEY, from_asset_id TEXT, to_asset_id TEXT,
             relationship_type TEXT, source_provider TEXT, native_id TEXT, attributes JSON,
@@ -175,6 +180,17 @@ def test_sql_dbt_shared_edges(portal_database):
     assert store.list_relationships() == [edge]
     store.replace_dbt_snapshot(DbtSnapshot("b", "prod"))
     assert not store.list_relationships()
+
+    snapshot = DbtSnapshot("sales", "prod", {"model.sales.mart": (src, {})})
+    snapshot.build_catalog(
+        {"model.sales.mart": ("mart", "table")}, {"model.sales.mart": []}, datetime.datetime.now()
+    )
+    for _ in range(2):
+        store.replace_dbt_snapshot(snapshot)
+    assert len(store.panorama_assets()) == 2
+    assert len(store.list_relationships()) == 2
+    store.replace_dbt_snapshot(DbtSnapshot("sales", "prod"))
+    assert not store.panorama_assets() and not store.list_relationships()
 
 
 def _write_snapshot(store, name):

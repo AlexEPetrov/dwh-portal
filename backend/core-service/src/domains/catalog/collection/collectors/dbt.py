@@ -150,7 +150,7 @@ def dbt_collectors(store, settings):
     return collectors or [DbtCollector(store, None, index)]
 
 
-def _parse(target, index, fallbacks=None):
+def _parse(target, index, fallbacks=None, *, now):
     with target.path.open(encoding="utf-8") as stream:
         data = json.load(stream)
     if data["metadata"]["project_name"] != target.project:
@@ -162,6 +162,7 @@ def _parse(target, index, fallbacks=None):
     if data["metadata"].get("adapter_type") != "duckdb":
         fallbacks = None
     dependencies = {}
+    models = {}
     ephemeral = set()
     missing = 0
     for group in (nodes, sources):
@@ -172,6 +173,8 @@ def _parse(target, index, fallbacks=None):
             if node["unique_id"] != uid or not uid.startswith(kind + "."):
                 raise ValueError("invalid identifier")
             materialized = node.get("config", {}).get("materialized")
+            if kind == "model":
+                models[uid] = (node.get("name") or uid.split(".", 2)[-1], materialized)
             if kind in {"model", "snapshot"}:
                 refs = node["depends_on"]["nodes"]
                 if not isinstance(refs, list) or not all(isinstance(r, str) for r in refs):
@@ -216,6 +219,7 @@ def _parse(target, index, fallbacks=None):
             snapshot.edges.update((child, parent) for parent in parents if parent != child)
     if not snapshot.bindings:
         raise ValueError("no physical matches")
+    snapshot.build_catalog(models, dependencies, now)
     return snapshot, missing
 
 
@@ -286,7 +290,7 @@ class DbtCollector:
                         reason="DBT_HISTORY_AUTHORITATIVE",
                         message="Current dbt run history is authoritative",
                     )
-            snapshot, missing = _parse(self.target, self.index(), self.fallbacks)
+            snapshot, missing = _parse(self.target, self.index(), self.fallbacks, now=started)
             code = "DBT_PUBLICATION_FAILED"
             self.store.replace_dbt_snapshot(snapshot)
         except Exception:

@@ -79,6 +79,11 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, showCar
             </>}
             {node.kind ? <><dt>Вид</dt><dd>{node.kind}</dd></> : null}
           </dl>
+          {detailId && (node.asset_type === 'DBT_PROJECT' || node.asset_type === 'DBT_MODEL') && (
+            <Link className="la-object-detail-link" to={`/objects/${detailId}`}>
+              <ExportOutlined aria-hidden="true" /> {node.asset_type === 'DBT_PROJECT' ? 'Модели проекта dbt' : 'Карточка модели dbt'}
+            </Link>
+          )}
           {detailId && dbtManaged && (
             <Link className="la-object-detail-link" to={`/objects/${detailId}?tab=dbt`}>
               <ExportOutlined aria-hidden="true" /> Открыть карточку объекта dbt

@@ -10,6 +10,7 @@ export const codeSchemaBreadcrumb = (node?: LineageNode | null) => {
 export type Territory = Point & {
     id: string;
     label: string;
+    schemaCoverage?: string;
     regions: Region[];
     assetId: string;
     /** The real asset represented by the territory header, not an extra tile. */
@@ -39,6 +40,7 @@ export type AtlasModel = PanoramaModel & {
     territoryByNode: Map<string, Territory>;
     territoryFlows: TerritoryFlow[];
 };
+
 export const atlasLevel = (scale: number) => scale * PITCH < 18 ? 'regions' : scale * PITCH < 64 ? 'objects' : 'labels';
 /**
  * Objects drawn inside territories. A schema or container title is already the
@@ -151,7 +153,7 @@ const pack = (items: {
 /** A single stable world: territory membership is independent of flow and zoom.
  * Layout each weakly connected component by directed ranks, then pack components.
  * No data is removed at coarse zoom. Unknown types use explicit membership. */
-export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly LineageEdge[], context: AtlasContext = 'sources'): AtlasModel => {
+export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly LineageEdge[], context: AtlasContext = 'sources', visibleCatalog?: readonly LineageNode[]): AtlasModel => {
     const byId = new Map(nodes.map(n => [n.id, n]));
     const parents = new Map<string, string>();
     for (const e of edges)
@@ -183,6 +185,14 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
             parents.set(id, owner);
             atlasOwners.set(id, owner);
         }
+    // Panorama responses omit containment. Use the catalog's scoped dbt key
+    // for presentation only, never to manufacture a data-flow dependency.
+    const projects = new Map(nodes.filter(n => n.asset_type === 'DBT_PROJECT').map(n => [n.qualified_name, n.id]));
+    for (const n of nodes) {
+        if (n.asset_type !== 'DBT_MODEL' || parents.has(n.id)) continue;
+        const project = projects.get(n.qualified_name.split(':model.')[0]);
+        if (project) atlasOwners.set(n.id, project);
+    }
     const model = buildPanoramaModel(nodes, edges, 'flow', '', atlasOwners);
     const rootCache = new Map<string, string>();
     const root = (id: string) => {
@@ -241,6 +251,21 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
         p.region = undefined;
         if (p.node.asset_type === 'SCHEMA') {
             t.count = t.regions.reduce((total, region) => total + region.nodes.filter(node => node.asset_type !== 'SCHEMA').length, 0);
+        }
+    }
+    // Count before source scoping, but after Atlas visibility filtering.
+    if (context === 'sources' && visibleCatalog) {
+        const totals = new Map<string, number>();
+        for (const n of visibleCatalog) {
+            if (!relation.has(n.asset_type) || n.unresolved || !n.database?.trim() || !n.schema_name?.trim()) continue;
+            const key = relationSchemaId(n);
+            totals.set(key, (totals.get(key) ?? 0) + 1);
+        }
+        for (const t of territories.values()) {
+            const schema = byId.get(t.assetId);
+            if (schema?.asset_type !== 'SCHEMA' || !schema.database?.trim() || !schema.schema_name?.trim()) continue;
+            const total = totals.get(relationSchemaId(schema));
+            if (total && t.count < total) t.schemaCoverage = `${t.count} из ${total}`;
         }
     }
     const gap = 46;
@@ -310,7 +335,7 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
                 key = JSON.stringify(['database', label]);
             }
             else {
-                label = ({ PROCESS: 'Процессы', STORAGE_LOCATION: 'Хранилища', DBT_PROJECT: 'DBT-проекты', S3_BUCKET: 'S3 · Buckets' } as Record<string, string>)[type] ?? (type || 'Другие объекты');
+                label = ({ PROCESS: 'Процессы', STORAGE_LOCATION: 'Хранилища', DBT_PROJECT: 'Проекты dbt', DBT_MODEL: 'Модели dbt', S3_BUCKET: 'S3 · Buckets' } as Record<string, string>)[type] ?? (type || 'Другие объекты');
                 key = JSON.stringify(['type', type]);
             }
             let d = groups.get(key);
@@ -319,7 +344,7 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
                 groups.set(key, d);
             }
             d.territories.push(t);
-            d.count += t.count + Number(anchorIds.has(t.assetId) || type === 'SCHEMA');
+            d.count += type === 'DBT_PROJECT' ? 1 : t.count + Number(anchorIds.has(t.assetId) || type === 'SCHEMA');
             districtByTerritory.set(t.id, d);
         }
         // Pack within each category, retaining all individual provider territories.
@@ -345,6 +370,18 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
     const boxOf = (t: Territory): Box => districtByTerritory.get(t.id) ?? t;
     const links = [...flows.values()].flatMap(f => { const a = boxOf(f.from), b = boxOf(f.to); return a === b ? [] : [{ from: a.id, to: b.id }]; });
     const ranks = flowRanks(boxes.map(b => b.id), links);
+    // Align independent dbt branches just before their first consumer without
+    // moving sources, processes or physical schemas in the existing layout.
+    const firstConsumer = new Map<string, number>();
+    for (const { from, to } of links) {
+        firstConsumer.set(from, Math.min(firstConsumer.get(from) ?? Infinity, ranks.get(to)!));
+    }
+    for (const box of boxes) {
+        const items = 'territories' in box ? box.territories : [box];
+        if (!items.every(t => byId.get(t.assetId)?.asset_type === 'DBT_PROJECT')) continue;
+        const consumer = firstConsumer.get(box.id);
+        if (consumer !== undefined && consumer > ranks.get(box.id)! + 1) ranks.set(box.id, consumer - 1);
+    }
     const byBox = new Map(boxes.map(b => [b.id, b]));
     const neighbours = new Map(boxes.map(b => [b.id, new Set<string>()]));
     for (const l of links) {
@@ -388,7 +425,8 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
             const lanes: Box[][] = [];
             let lane: Box[] = [], height = 0;
             for (const b of col) {
-                if (lane.length && height + b.h > targetHeight) {
+                // Keep small peer groups on the same X, using vertical space first.
+                if (col.length > 4 && lane.length && height + b.h > targetHeight) {
                     lanes.push(lane);
                     lane = [];
                     height = 0;
@@ -411,7 +449,8 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
             }
             x += 100;
         }
-        // Reuse existing component height; do not grow the world or shrink cards to make space.
+        // Reserve balanced breathing room above and below the centre line.
+        if (placedLanes.some(lane => lane.boxes.length > 1)) h += Math.min(180, h * .2);
         const sparse = queue.length >= 3 && queue.length <= 16;
         for (const [index, { boxes: lane, height }] of placedLanes.entries()) {
             if (lane.length === 1 && isVerticalBox(lane[0])) {
@@ -422,7 +461,7 @@ export const buildAtlasModel = (nodes: readonly LineageNode[], edges: readonly L
             }
             const slack = h - height;
             const gaps = lane.length - 1;
-            const extraGap = sparse && gaps > 0 && gaps <= 3 ? Math.min(80, slack * .6 / gaps) : 0;
+            const extraGap = gaps > 0 ? Math.min(180, slack * .8 / gaps) : 0;
             const stagger = sparse && gaps === 0 && !verticalExtent.has(lane[0]) ? Math.min(100, slack * .22) * (index % 2 ? 1 : -1) : 0;
             const top = (slack - extraGap * gaps) / 2 + stagger;
             lane.forEach((box, row) => { positions.get(box)!.y += top + row * extraGap; });

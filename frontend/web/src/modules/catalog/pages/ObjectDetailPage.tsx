@@ -1,13 +1,13 @@
 import {
-    FreshnessBar,
-    changeGlyph,
-    formatBytes,
-    formatDateTime,
-    formatRows,
+  changeGlyph,
+  formatBytes,
+  formatDateTime,
+  formatRows,
+  FreshnessBar,
 } from '@shared/ui/portal';
 import { Alert, Button, Card, Descriptions, Empty, Space, Spin, Table, Tabs, Tag, Typography } from 'antd';
 import { lazy, Suspense } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import DbtAssetTab from '../components/DbtAssetTab';
 import ExtractionLoadsPanel from '../components/ExtractionLoadsPanel';
 import { lineagePaths } from '../lineagePaths';
@@ -17,6 +17,10 @@ const LineageObjectTab = lazy(() => import('../components/LineageObjectTab'));
 
 const nextStepHint = (assetType: string): string => {
   switch (assetType) {
+    case 'DBT_PROJECT':
+      return 'Выберите модель проекта, чтобы открыть её связи данных.';
+    case 'DBT_MODEL':
+      return 'В графе показаны входы модели и её физический результат, если он найден.';
     case 'DATA_SOURCE':
       return 'Дальше: откройте Lineage — увидите extraction sources и путь до таблиц.';
     case 'EXTRACTION_SOURCE':
@@ -59,11 +63,30 @@ const ObjectDetailPage = () => {
   const showLoads =
     asset.asset_type === 'EXTRACTION_SOURCE' && asset.source_provider === 'extraction_registry';
 
+  const isProject = asset.asset_type === 'DBT_PROJECT';
+  const isModel = asset.asset_type === 'DBT_MODEL';
+  const members = Array.isArray(asset.attributes.models) ? asset.attributes.models : [];
   const tabItems = [
     {
       key: 'overview',
       label: 'Обзор',
-      children: (
+      children: isProject ? (
+        <Table size="small" rowKey="id" dataSource={members} pagination={{ pageSize: 20 }}
+          locale={{ emptyText: 'Нет актуальных моделей' }}
+          columns={[{ title: `Модели dbt · ${members.length}`, render: (_, model) => (
+            <Link to={`/objects/${model.id}?tab=lineage`}>{model.unique_id}</Link>
+          ) }]} />
+      ) : isModel ? (
+        <Descriptions bordered column={1} size="small">
+          <Descriptions.Item label="Модель">{String(asset.attributes.unique_id)}</Descriptions.Item>
+          <Descriptions.Item label="Материализация">{String(asset.attributes.materialized ?? '—')}</Descriptions.Item>
+          <Descriptions.Item label="Результат PostgreSQL">
+            {asset.status === 'active' && typeof asset.attributes.output_id === 'string'
+              ? <Link to={`/objects/${asset.attributes.output_id}?tab=dbt`}>Открыть объект БД</Link>
+              : 'Нет актуальной привязки'}
+          </Descriptions.Item>
+        </Descriptions>
+      ) : (
         <Descriptions bordered column={2} size="small">
           <Descriptions.Item label="Описание" span={2}>
             {asset.description || '—'}
@@ -188,7 +211,7 @@ const ObjectDetailPage = () => {
       label: 'dbt',
       children: <DbtAssetTab key={asset.id} assetId={asset.id} bindings={bindings} active={requestedTab === 'dbt'} />,
     }] : []),
-  ];
+  ].filter(tab => isProject ? tab.key === 'overview' : !isModel || ['overview', 'lineage'].includes(tab.key));
   const activeTab = tabItems.some(tab => tab.key === requestedTab) ? requestedTab : 'overview';
   const changeTab = (key: string) => {
     const next = new URLSearchParams(params);
@@ -205,6 +228,10 @@ const ObjectDetailPage = () => {
             {asset.display_name}
           </Typography.Title>
           <Tag>{asset.asset_type}</Tag>
+          {(isProject || isModel) && <Tag color="orange">{String(asset.attributes.environment)}</Tag>}
+          {isModel && typeof asset.attributes.project_id === 'string' && (
+            <Link to={`/objects/${asset.attributes.project_id}`}>Проект: {String(asset.attributes.project)}</Link>
+          )}
           <Tag color={asset.status === 'deleted' ? 'red' : 'green'}>{asset.status}</Tag>
           <Button type="primary" onClick={() => navigate(lineagePaths.panorama(asset.id))}>
             Открыть в Атласе

@@ -18,6 +18,8 @@ class AssetType(StrEnum):
     EXTRACTION_SOURCE = "EXTRACTION_SOURCE"
     STORAGE_LOCATION = "STORAGE_LOCATION"
     PROCESS = "PROCESS"
+    DBT_PROJECT = "DBT_PROJECT"
+    DBT_MODEL = "DBT_MODEL"
 
 
 class RelationshipType(StrEnum):

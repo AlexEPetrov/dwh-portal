@@ -13,7 +13,7 @@ import pytest
 from domains.catalog.collection.registry import load_lineage_collectors
 from settings.portal import DwhCollectorSettings
 
-from .test_dbt import artifact, physical
+from .test_dbt import artifact, physical, physical_edges
 
 
 def publish(
@@ -187,7 +187,7 @@ def test_immutable_history_and_latest_successful_prod_lineage(store, tmp_path, n
     assert runs["dbt:history"].status == "SUCCESS"
     assert runs["dbt:history"].details == {"imported": 7, "skipped": 0, "rejected": 0}
     assert runs["dbt:sales:prod"].status == "SUCCESS"
-    assert len(store.list_relationships()) == 1
+    assert len(physical_edges(store)) == 1
     assert set(store.dbt_snapshots) == {("sales", "prod")}
     result = store.get_dbt_run(failed)
     assert result.publication.exit_code == 1
@@ -210,11 +210,11 @@ def test_immutable_history_and_latest_successful_prod_lineage(store, tmp_path, n
 
     second, second_path = publish(tmp_path, now + dt.timedelta(hours=1), linked=False)
     assert collect(store, tmp_path, now)["dbt:sales:prod"].status == "SUCCESS"
-    assert not store.list_relationships()
+    assert not physical_edges(store)
     # Removing the newest bundle never resurrects an older deployment.
     shutil.rmtree(second_path)
     assert collect(store, tmp_path, now)["dbt:sales:prod"].status == "FAILED"
-    assert not store.list_relationships()
+    assert not physical_edges(store)
     assert store.get_dbt_run(second) is not None
     assert first_path.exists()
     store.purge()
@@ -245,7 +245,7 @@ def test_staging_corrupt_and_cross_invocation_isolation(store, tmp_path, now):
     manifest_path = good_path / "manifest.json"
     manifest_path.write_text(manifest_path.read_text() + " ")
     assert collect(store, tmp_path, now)["dbt:sales:prod"].status == "FAILED"
-    assert len(store.list_relationships()) == 1
+    assert len(physical_edges(store)) == 1
 
 
 def test_wrapper_passthrough_and_stale_artifacts(tmp_path, monkeypatch):
@@ -451,17 +451,17 @@ def test_existing_flat_manifest_and_new_bundle_precedence(store, tmp_path, now):
     physical(store, now, "mart")
     artifact(tmp_path, "sales")
     assert collect(store, tmp_path, now)["dbt:sales:prod"].status == "SUCCESS"
-    assert len(store.list_relationships()) == 1
+    assert len(physical_edges(store)) == 1
     key, path = publish(tmp_path, now, linked=False)
     # The publish fixture writes a temporary manifest; recreate the external legacy file.
     artifact(tmp_path, "sales")
     assert collect(store, tmp_path, now)["dbt:sales:prod"].status == "SUCCESS"
-    assert not store.list_relationships()
+    assert not physical_edges(store)
     shutil.rmtree(path)
     result = collect(store, tmp_path, now)["dbt:sales:prod"]
     assert result.details["reason"] == "DBT_HISTORY_AUTHORITATIVE"
     assert store.get_dbt_run(key) is not None
-    assert not store.list_relationships()
+    assert not physical_edges(store)
 
 
 def test_sql_history_orm_has_independent_run_identity():

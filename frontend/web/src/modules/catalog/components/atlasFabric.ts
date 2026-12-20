@@ -22,7 +22,7 @@ export const fabricObjectLabelsVisible = (scale: number, pitch: number, worldPit
 const fabricAccents: Readonly<Record<string, string>> = {
     SCHEMA: '#72859b', TABLE: '#507eae', VIEW: '#829fc3', MATERIALIZED_VIEW: '#687fa4',
     DATA_SOURCE: '#a98d60', EXTRACTION_SOURCE: '#b29b76', PROCESS: '#8f83ad',
-    STORAGE_LOCATION: '#668e91', DBT_PROJECT: '#8f83ad', DBT_PACKAGE: '#8f83ad', DBT_MODEL: '#8f83ad',
+    STORAGE_LOCATION: '#668e91', DBT_PROJECT: '#b96a42', DBT_PACKAGE: '#8f83ad', DBT_MODEL: '#e87942',
     S3_BUCKET: '#668e91', S3_PREFIX: '#668e91', S3_OBJECT: '#668e91',
 };
 export const fabricAccent = (type?: string) => fabricAccents[type ?? ''] ?? '#8195aa';
@@ -47,18 +47,18 @@ function roundedPolygon(ctx: CanvasRenderingContext2D, points: FabricPoint[], ra
 /** Project a rectangular footprint onto the orthographic ground plane. */
 export function fabricFootprint(p: FabricPoint, w: number, h: number, view: FabricView): FabricPoint[] {
     const cos = Math.cos(view.angle), sin = Math.sin(view.angle), tilt = Math.cos(view.pitch);
-    return [[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]].map(([x,y]) => ({ x:p.x+x*cos-y*sin, y:p.y+(x*sin+y*cos)*tilt }));
+    return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => ({ x: p.x + x * cos - y * sin, y: p.y + (x * sin + y * cos) * tilt }));
 }
 /** Visible vertical faces only. A face whose edge runs right-to-left faces the viewer. */
 function drawSides(ctx: CanvasRenderingContext2D, points: FabricPoint[], depth: number, dark: boolean, stroke: string) {
     if (depth < .3) return;
-    for (let i=0;i<points.length;i++) {
-        const a=points[i], b=points[(i+1)%points.length];
+    for (let i = 0; i < points.length; i++) {
+        const a = points[i], b = points[(i + 1) % points.length];
         if (b.x >= a.x) continue;
-        ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
-        ctx.lineTo(b.x,b.y+depth); ctx.lineTo(a.x,a.y+depth); ctx.closePath();
-        ctx.fillStyle = dark ? (i%2 ? '#1b2c41' : '#334a63') : (i%2 ? '#93a8bd' : '#bdcbd9');
-        ctx.fill(); ctx.strokeStyle=stroke; ctx.lineWidth=.7; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+        ctx.lineTo(b.x, b.y + depth); ctx.lineTo(a.x, a.y + depth); ctx.closePath();
+        ctx.fillStyle = dark ? (i % 2 ? '#1b2c41' : '#334a63') : (i % 2 ? '#93a8bd' : '#bdcbd9');
+        ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = .7; ctx.stroke();
     }
 }
 /** The node base is anchored on the platform plane. Only its roof has z > 0. */
@@ -97,7 +97,7 @@ export function fabricPlatformOutline(points: FabricPoint[]): FabricPoint[] {
         const b = interpolate(v, points[(i + 1) % points.length], radius);
         return Array.from({ length: 9 }, (_, k) => {
             const t = k / 8, u = 1 - t;
-            return { x: u*u*a.x + 2*u*t*v.x + t*t*b.x, y: u*u*a.y + 2*u*t*v.y + t*t*b.y };
+            return { x: u * u * a.x + 2 * u * t * v.x + t * t * b.x, y: u * u * a.y + 2 * u * t * v.y + t * t * b.y };
         });
     });
 }

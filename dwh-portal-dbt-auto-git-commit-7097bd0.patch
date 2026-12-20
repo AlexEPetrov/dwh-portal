@@ -1,0 +1,172 @@
+diff --git a/backend/core-service/tests/unit/test_catalog/test_dbt_history.py b/backend/core-service/tests/unit/test_catalog/test_dbt_history.py
+index 592c8242c1d8eda54886570ae96d13a9420d13c8..27460bcb9cce10744b93e9c624cbb0ce4ca00b3c 100644
+--- a/backend/core-service/tests/unit/test_catalog/test_dbt_history.py
++++ b/backend/core-service/tests/unit/test_catalog/test_dbt_history.py
+@@ -158,6 +158,15 @@ def test_wrapper_passthrough_and_stale_artifacts(tmp_path, monkeypatch):
+     wrapper = importlib.util.module_from_spec(spec)
+     spec.loader.exec_module(wrapper)
+     project = tmp_path / "project"
++    commit = "a" * 40
++    monkeypatch.setenv("DBT_PROJECT_GIT_COMMIT", "b" * 40)
++
++    def fake_git(cmd, **kwargs):
++        assert cmd == ["git", "-C", str(project), "rev-parse", "HEAD"]
++        assert kwargs["timeout"] == 3
++        return commit + "\n"
++
++    monkeypatch.setattr(wrapper.subprocess, "check_output", fake_git)
+     project.mkdir()
+     (project / "dbt_project.yml").write_text("name: sales")
+     target = project / "target"
+@@ -194,6 +203,7 @@ def test_wrapper_passthrough_and_stale_artifacts(tmp_path, monkeypatch):
+     markers = {m["exit_code"]: (p, m) for p in paths
+                for m in [json.loads((p / "run.json").read_text())]}
+     assert set(markers) == {0, 1, 2}
++    assert all(m["git_commit"] == commit for _, m in markers.values())
+     assert markers[0][1]["artifacts"] == ["manifest.json", "run_results.json"]
+     assert markers[1][1]["artifacts"] == ["manifest.json", "run_results.json"]
+     assert markers[2][1]["artifacts"] == []
+@@ -219,6 +229,7 @@ def test_wrapper_custom_target_global_flags_and_mismatch(tmp_path, monkeypatch):
+     spec = importlib.util.spec_from_file_location("dbt_publish", path)
+     wrapper = importlib.util.module_from_spec(spec)
+     spec.loader.exec_module(wrapper)
++    monkeypatch.setattr(wrapper, "resolve_git_commit", lambda _: None)
+     target = tmp_path / "custom"
+     target.mkdir()
+     root = tmp_path / "artifacts"
+@@ -442,6 +453,7 @@ def test_wrapper_publishes_run_and_test_without_rewriting_cli(tmp_path, monkeypa
+     spec = importlib.util.spec_from_file_location("dbt_publish", path)
+     wrapper = importlib.util.module_from_spec(spec)
+     spec.loader.exec_module(wrapper)
++    monkeypatch.setattr(wrapper, "resolve_git_commit", lambda _: None)
+     project = tmp_path / "project"
+     project.mkdir()
+     (project / "dbt_project.yml").write_text("name: sales")
+@@ -475,3 +487,21 @@ def test_wrapper_publishes_run_and_test_without_rewriting_cli(tmp_path, monkeypa
+     assert {m["command"] for m in markers} == {command}
+     assert {m["exit_code"] for m in markers} == {0, 1}
+     assert all(m["artifacts"] == ["manifest.json", "run_results.json"] for m in markers)
++
++
++def test_wrapper_git_commit_fallback(tmp_path, monkeypatch):
++    path = Path(__file__).resolve().parents[5] / "integrations/dbt/dbt_publish.py"
++    spec = importlib.util.spec_from_file_location("dbt_publish", path)
++    wrapper = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(wrapper)
++
++    def no_git(*args, **kwargs):
++        raise FileNotFoundError("git")
++
++    monkeypatch.setattr(wrapper.subprocess, "check_output", no_git)
++    monkeypatch.setenv("DBT_PROJECT_GIT_COMMIT", "123456789abcdef")
++    assert wrapper.resolve_git_commit(tmp_path) == "123456789abcdef"
++    monkeypatch.setenv("DBT_PROJECT_GIT_COMMIT", "invalid")
++    assert wrapper.resolve_git_commit(tmp_path) is None
++    monkeypatch.delenv("DBT_PROJECT_GIT_COMMIT", raising=False)
++    assert wrapper.resolve_git_commit(tmp_path) is None
+diff --git a/integrations/dbt/README.md b/integrations/dbt/README.md
+index b56c76f0a3b20bde6fc0586ac66ec16548da4300..2f2515b7c4485832f6f5c7464d93f7289bd32317 100644
+--- a/integrations/dbt/README.md
++++ b/integrations/dbt/README.md
+@@ -15,8 +15,8 @@ Portal не управляет выполнением dbt. Airflow (или др
+ export DBT_ARTIFACT_ROOT=/artifacts
+ # Если wrapper назван dbt или помещён раньше dbt в PATH, укажите реальный бинарник:
+ export DBT_EXECUTABLE=/usr/local/bin/dbt
+-# Необязательно: Git commit фактически развёрнутого проекта (7–64 hex).
+-export DBT_PROJECT_GIT_COMMIT=0123456789abcdef
++# Необязательно: fallback, если Git или .git недоступны в контейнере.
++# export DBT_PROJECT_GIT_COMMIT=0123456789abcdef
+ 
+ /opt/dbt-wrapper/dbt.sh build \
+   --project-dir /projects/commercial \
+@@ -44,6 +44,13 @@ Wrapper **не** изменяет `target/`, не добавляет `--target-p
+ должны быть уникальны в рамках одного Portal. При раннем отказе без разрешимого
+ имени проекта публиковать историю под выдуманным именем нельзя.
+ 
++Перед запуском dbt wrapper автоматически определяет HEAD через
++`git -C <project-dir> rev-parse HEAD`. Если Git или метаданные репозитория
++недоступны, используется необязательный DBT_PROJECT_GIT_COMMIT (7–64 hex);
++иначе commit не записывается. Проверка не требует доступа к сети и не
++прерывает dbt. HEAD идентифицирует checkout, но не проверяет его чистоту;
++production-проект должен быть развёрнут неизменяемой версией.
++
+ Если глобальные опции стоят до команды, завершённые build/run/test опознаются
+ через `run_results.args.which`. Ранний отказ без новых артефактов надёжно
+ записывается для обычных форм `dbt.sh build ...`, `dbt.sh run ...` и
+diff --git a/integrations/dbt/dbt_publish.py b/integrations/dbt/dbt_publish.py
+index f775778c2b56e04ce292d39c5f72bef798ad5966..c8f6b958b7cb699e856e0e95f5042bf0a530c427 100644
+--- a/integrations/dbt/dbt_publish.py
++++ b/integrations/dbt/dbt_publish.py
+@@ -71,6 +71,23 @@ def resolve(argv):
+     return project, directory, config.get("name"), environment
+ 
+ 
++def resolve_git_commit(project_dir):
++    """Read the checkout's HEAD before dbt starts; Git is optional."""
++    try:
++        commit = subprocess.check_output(
++            ["git", "-C", str(project_dir), "rev-parse", "HEAD"],
++            stderr=subprocess.DEVNULL,
++            text=True,
++            timeout=3,
++        ).strip()
++        if re.fullmatch(r"[a-fA-F0-9]{40}|[a-fA-F0-9]{64}", commit):
++            return commit
++    except (OSError, subprocess.SubprocessError, UnicodeError):
++        pass
++    commit = os.getenv("DBT_PROJECT_GIT_COMMIT", "")
++    return commit if re.fullmatch(r"[a-fA-F0-9]{7,64}", commit) else None
++
++
+ def fingerprint(path):
+     try:
+         stat = path.stat()
+@@ -97,8 +114,8 @@ def valid_scope(value, max_length):
+     return isinstance(value, str) and len(value) <= max_length and SCOPE.fullmatch(value)
+ 
+ 
+-def publish(root, directory, project, environment, before, started, finished, code,
+-            standard_command):
++def publish(root, directory, project, environment, before, git_commit, started, finished,
++            code, standard_command):
+     artifacts = {}
+     artifact_error = None
+     for name in ARTIFACTS:
+@@ -139,9 +156,6 @@ def publish(root, directory, project, environment, before, started, finished, co
+         artifact_error = "incomplete"
+     else:
+         artifact_error = "incomplete"
+-    git_commit = os.getenv("DBT_PROJECT_GIT_COMMIT")
+-    if git_commit and not re.fullmatch(r"[a-fA-F0-9]{7,64}", git_commit):
+-        git_commit = None
+     run_id = str(uuid.uuid4())
+     parent = root / "runs" / project / environment
+     parent.mkdir(mode=0o750, parents=True, exist_ok=True)
+@@ -176,9 +190,10 @@ def main(argv=None):
+     standard_command = args[0] if args and args[0] in PUBLISH_COMMANDS else None
+     if root and args and (standard_command or args[0].startswith("-")):
+         try:
+-            _, directory, project, environment = resolve(args)
++            project_dir, directory, project, environment = resolve(args)
+             before = {name: fingerprint(directory / name) for name in ARTIFACTS}
+-            context = (directory, project, environment, before)
++            git_commit = resolve_git_commit(project_dir)
++            context = (directory, project, environment, before, git_commit)
+         except Exception:
+             print("dbt artifact warning: could not resolve output paths", file=sys.stderr)
+     started = utc_now()
+diff --git a/openspec/specs/ingestion/spec.md b/openspec/specs/ingestion/spec.md
+index 1be3fe0e826d2188a351788d2f6bf38398c66d37..1792ad3127b60736834c8f3226d9c7c7761da663 100644
+--- a/openspec/specs/ingestion/spec.md
++++ b/openspec/specs/ingestion/spec.md
+@@ -913,7 +913,9 @@ MUST NOT заменять Lineage более старым комплектом 
+ - AND при отсутствии согласованной пары записывается marker с artifact_error
+ - AND такой marker не является кандидатом production Lineage
+ - AND отдельный test сохраняется как самостоятельный вызов и не обновляет Lineage
+-- AND другие CLI-команды не публикуются wrapper.
++- AND другие CLI-команды не публикуются wrapper
++- AND Git HEAD определяется до запуска без изменения аргументов; при
++  недоступности Git используется валидный DBT_PROJECT_GIT_COMMIT или null.
+ - WHEN два запуска имеют одну нормализованную проекцию графа project/target
+ - THEN MUST существовать один graph_hash и два независимых заголовка
+ - AND relation, depends_on, materialization MUST храниться только в снимке графа
