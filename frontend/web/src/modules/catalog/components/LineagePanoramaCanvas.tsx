@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import { atlasChainContext, atlasFocusBounds, atlasLevel, atlasPointLabel, type AtlasModel, type AtlasSearch, type District, type Territory } from '../lineageAtlasModel';
+import { atlasChainContext, atlasFocusBounds, atlasLevel, atlasPanelEndpoint, atlasPointLabel, type AtlasModel, type AtlasSearch, type District, type Territory } from '../lineageAtlasModel';
 import { PITCH, type ObjectPoint, type Point, type Region } from '../lineagePanoramaModel';
 import { ruCardType as ruAssetLabel, ruCount, ruCountedType } from '../ruLabels';
 import LineageEdgeLegend from './LineageEdgeLegend';
@@ -330,6 +330,8 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
         const visible = (r: Box) => { const c = corners(r); return Math.max(...c.map(p => p.x)) >= 0 && Math.min(...c.map(p => p.x)) <= w && Math.max(...c.map(p => p.y)) >= 0 && Math.min(...c.map(p => p.y)) <= h; };
         const fabric = fabricColors(Boolean(dark));
         const activeTerritory = model.territoryByNode.get(selected ?? '');
+        const selectedType = model.points.get(selected ?? '')?.node.asset_type;
+        const panel = selectedType === 'SCHEMA' || selectedType === 'DBT_PROJECT' ? activeTerritory : undefined;
         const activeDistrict = activeTerritory && model.districtByTerritory.get(activeTerritory.id);
         // Build a visible hierarchy cut. A district expands only when its child
         // territories have enough screen area; a region expands only at readable pitch.
@@ -500,8 +502,7 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
             const links = new Map<string, RenderLink>();
             const focusedPoints = new Set<ObjectPoint>();
             const detailLinks = new Map<string, RenderLink>();
-            const addDetail = (f: typeof model.flows[number]) => {
-                const a = markerEndpoint(f.from), b = markerEndpoint(f.to);
+            const addDetail = (f: typeof model.flows[number], a = markerEndpoint(f.from), b = markerEndpoint(f.to)) => {
                 const kind = lineageEdgeKind(f.edge.relationship_type);
                 const key = lineageBundleKey(a.id, b.id, kind);
                 const item = detailLinks.get(key) ?? { a, b, kind, count: 0, hot: true, opacity: 1 };
@@ -517,6 +518,13 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 }
                 const fromGroup = model.territoryByNode.get(f.from.node.id);
                 const toGroup = model.territoryByNode.get(f.to.node.id);
+                const side = atlasPanelEndpoint(panel, fromGroup, toGroup, f.from.node.id, f.to.node.id, visiblePoints);
+                if (side) {
+                    focusedPoints.add(f[side]);
+                    // Preserve the other panel's zoom level instead of revealing hidden members.
+                    addDetail(f, endpoint(f.from, true), endpoint(f.to, true));
+                    continue;
+                }
                 const schemaInternal = Boolean(selectedSchema && fromGroup === selectedSchema && toGroup === selectedSchema);
                 if (schemaInternal && visiblePoints.has(f.from.node.id) && visiblePoints.has(f.to.node.id)) {
                     focusedPoints.add(f.from);

@@ -5,7 +5,7 @@ import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTy
 import { nodeSubtitle, revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
-import { atlasSubgraphMembers, buildAtlasModel, codeSchemaBreadcrumb, visibleAtlasGraphs } from '../src/modules/catalog/lineageAtlasModel.ts';
+import { atlasPanelEndpoint, atlasSubgraphMembers, buildAtlasModel, codeSchemaBreadcrumb, visibleAtlasGraphs } from '../src/modules/catalog/lineageAtlasModel.ts';
 import { LINEAGE_EXPORT_TOKEN, businessLineageExport, connectedLineage, exportEntryPlan, exportObjectKey, exportOpenPath, exportOpenPlan, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
 import { buildOverviewModel, buildSourceOverviewModel, initialOverviewSchema, overviewFreshnessText, schemaDetail } from '../src/modules/catalog/lineageOverviewModel.ts';
 import { scopePanorama } from '../src/modules/catalog/lineagePanoramaModel.ts';
@@ -67,6 +67,17 @@ test('Atlas preserves real process cycles between distinct schemas', () => {
     assert.equal(model.territoryByNode.get('a'), model.territoryByNode.get('b'));
     assert.ok(model.points.get('in').x < model.points.get('a').x);
     assert.ok(model.points.get('out').x > model.points.get('b').x);
+});
+
+test('Atlas external links reach visible project outputs and schema inputs on panel selection', () => {
+    const project = {}, schema = {};
+    const side = (selected, visible) => atlasPanelEndpoint(selected, project, schema, 'model', 'table', new Set(visible));
+    assert.equal(side(project, ['model']), 'from');
+    assert.equal(side(schema, ['table']), 'to');
+    assert.equal(side(project, ['table']), undefined);
+    assert.equal(side(schema, []), undefined);
+    assert.equal(side(undefined, ['model', 'table']), undefined);
+    assert.equal(atlasPanelEndpoint(project, project, project, 'a', 'b', new Set(['a', 'b'])), undefined);
 });
 
 test('Project subgraph includes disconnected models and physical outputs without unrelated projects', () => {

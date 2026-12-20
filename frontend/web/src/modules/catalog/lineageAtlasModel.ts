@@ -42,6 +42,17 @@ export type AtlasModel = PanoramaModel & {
 };
 
 export const atlasLevel = (scale: number) => scale * PITCH < 18 ? 'regions' : scale * PITCH < 64 ? 'objects' : 'labels';
+/** Keep the visible end of an external flow on its selected panel's surface. */
+export const atlasPanelEndpoint = (
+    panel: Territory | undefined, from: Territory | undefined, to: Territory | undefined,
+    fromId: string, toId: string, visible: ReadonlySet<string>,
+) => {
+    if (!panel || !from || !to || from === to) return undefined;
+    if (from === panel && visible.has(fromId)) return 'from';
+    if (to === panel && visible.has(toId)) return 'to';
+    return undefined;
+};
+
 /** Only a selected container seeds traversal with its visible members. */
 export const atlasSubgraphMembers = (model: AtlasModel, root: string): string[] => {
     const type = model.points.get(root)?.node.asset_type;
