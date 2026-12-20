@@ -4,6 +4,7 @@ from pathlib import Path
 from domains.catalog.collection.registry import load_lineage_collectors
 from domains.catalog.identity import relation_identity
 from domains.catalog.models import Asset, AssetType, Relationship, RelationshipType
+from domains.catalog.services.lineage_service import LineageService
 from settings.portal import DwhCollectorSettings
 
 
@@ -107,6 +108,7 @@ def test_single_project_enriches_without_replacing_physical_objects(store, now, 
         assert run.status == "SUCCESS"
         assert run.details == {"matched": 2, "unresolved": 0, "edges": 1}
     assert store.assets == {raw.id: raw, mart.id: mart}
+    assert LineageService(store).list_panorama()["traits"] == {mart.id: ["dbt_managed"]}
     (edge,) = store.list_relationships()
     assert (edge.from_asset_id, edge.to_asset_id) == (mart.id, raw.id)
     assert edge.relationship_type == RelationshipType.DERIVED_FROM

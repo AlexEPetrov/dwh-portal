@@ -97,7 +97,10 @@ def list_lineage_panorama(
 ) -> LineageRootsResponse:
     payload = service.list_panorama()
     return LineageRootsResponse(
-        nodes=[lineage_node(node) for node in payload["nodes"]],
+        nodes=[
+            lineage_node(node).model_copy(update={"traits": payload["traits"].get(node.id, [])})
+            for node in payload["nodes"]
+        ],
         edges=[lineage_edge(edge) for edge in payload["edges"]],
         unresolved_targets=[
             UnresolvedTarget.model_validate(item) for item in payload["unresolved_targets"]

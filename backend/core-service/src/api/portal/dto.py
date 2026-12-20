@@ -172,6 +172,7 @@ class RecentLoadFileListResponse(BaseModel):
 
 
 class LineageNode(BaseModel):
+    traits: list[str] = Field(default_factory=list, description="Atlas classification codes")
     atlas_visible: bool = Field(default=True, description="Atlas display only, not access control")
     code_schema_name: str | None = Field(
         default=None, description="Unconfirmed Python/Airflow schema hint, not physical membership"

@@ -599,6 +599,29 @@ const LineagePanoramaCanvas = ({ model, selected, focus, onSelect, onReset, came
                 const radius = markerRadius, a = hot || linked ? 1 : alpha('point', p.node.id) * (chain && territory && !chain.territories.has(territory) ? .3 : 1);
                 drawFabricNode(ctx, v, radius, p.node.asset_type, glyphPaths.get(p.node.asset_type)!, state, a, Boolean(dark), cam);
                 const geometry = fabricNodeGeometry(v, radius, cam);
+                if (p.node.traits?.includes('dbt_managed')) {
+                    // Screen-space badge stays upright when the atlas rotates.
+                    const x = v.x + radius, y = v.y - geometry.rise - radius * .75;
+                    ctx.save();
+                    ctx.globalAlpha = a;
+                    ctx.fillStyle = '#ff925c';
+                    ctx.strokeStyle = '#702b13';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    const detailed = showObjectLabels && radius >= 12;
+                    if (detailed) ctx.roundRect(x - 11, y - 6, 22, 12, 4);
+                    else ctx.arc(x, y, Math.min(4, radius * .55), 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+                    if (detailed) {
+                        ctx.fillStyle = '#351609';
+                        ctx.font = 'bold 10px system-ui';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText('dbt', x, y);
+                    }
+                    ctx.restore();
+                }
                 drawn.push({ point: p, x: v.x, y: v.y - geometry.rise / 2, r: Math.max(3, radius), faces: geometry.faces });
                 if (showObjectLabels && !labelledHeaders.has(p.node.id)) {
                     const name = atlasPointLabel(p.node);

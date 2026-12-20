@@ -372,6 +372,10 @@ export type LineageEdge = {
 
 export type LineageNode = {
     /**
+     * Atlas classification codes
+     */
+    traits?: Array<(string)>;
+    /**
      * Atlas display only, not access control
      */
     atlas_visible?: boolean;

@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from collections import deque
 
+from domains.catalog.dbt_asset_telemetry import physical_relation
 from domains.catalog.models import (
     LINEAGE_RELATIONSHIP_TYPES,
     Asset,
@@ -52,6 +53,12 @@ class LineageService:
     def list_panorama(self) -> dict:
         """Complete active catalog snapshot, with one data-flow edge read."""
         nodes = self._store.panorama_assets()
+        producers = self._store.dbt_producer_ids()
+        traits = {
+            node.id: ["dbt_managed"]
+            for node in nodes
+            if node.id in producers and physical_relation(node) is not None
+        }
         assets = {asset.id for asset in nodes}
         edges = [
             edge
@@ -61,6 +68,7 @@ class LineageService:
         nodes.sort(key=lambda asset: (asset.asset_type.value, asset.qualified_name, str(asset.id)))
         return {
             "nodes": nodes,
+            "traits": traits,
             "edges": sorted(edges, key=lambda edge: str(edge.id)),
             "unresolved_targets": [
                 {

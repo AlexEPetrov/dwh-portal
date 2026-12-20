@@ -1666,6 +1666,14 @@ export const $LineageEdge = {
 
 export const $LineageNode = {
     properties: {
+        traits: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Traits',
+            description: 'Atlas classification codes'
+        },
         atlas_visible: {
             type: 'boolean',
             title: 'Atlas Visible',

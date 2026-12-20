@@ -1046,6 +1046,20 @@ class SqlPortalStore:
             return [DbtModelPerformance.model_validate(r._mapping) for r in session.execute(stmt)]
 
     @staticmethod
+    def _dbt_producer_filters():
+        attrs = PortalDbtBinding.attributes
+        return (
+            attrs["resource_type"].as_string().in_(DBT_PRODUCERS),
+            attrs["materialized"].as_string().is_distinct_from("ephemeral"),
+        )
+
+    def dbt_producer_ids(self) -> set[uuid.UUID]:
+        """Read current producer claims in one query, independent of run history."""
+        stmt = select(PortalDbtBinding.asset_id).where(*self._dbt_producer_filters()).distinct()
+        with self._session() as session:
+            return set(session.scalars(stmt))
+
+    @staticmethod
     def _dbt_asset_binding_stmt(asset_id):
         binding, asset = PortalDbtBinding, PortalAssetDbModel
         return (
@@ -1053,8 +1067,7 @@ class SqlPortalStore:
             .join(asset, asset.id == binding.asset_id)
             .where(
                 binding.asset_id == asset_id,
-                binding.attributes["resource_type"].as_string().in_(DBT_PRODUCERS),
-                binding.attributes["materialized"].as_string().is_distinct_from("ephemeral"),
+                *SqlPortalStore._dbt_producer_filters(),
             )
         )
 

@@ -556,6 +556,16 @@ class InMemoryPortalStore:
             )
         return sorted(rows, key=lambda r: (-r.p95_seconds, r.unique_id))[:limit]
 
+    def dbt_producer_ids(self) -> set[uuid.UUID]:
+        """Collect current producer claims across scopes without reading run history."""
+        with self._lock:
+            return {
+                asset_id
+                for snapshot in self.dbt_snapshots.values()
+                for asset_id, attrs in snapshot.bindings.values()
+                if is_producer(attrs)
+            }
+
     def list_dbt_asset_bindings(self, asset_id: uuid.UUID) -> list[DbtAssetBinding]:
         """Discover producer bindings for one current resolved asset."""
         with self._lock:
