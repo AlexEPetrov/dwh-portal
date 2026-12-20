@@ -42,6 +42,15 @@ export type AtlasModel = PanoramaModel & {
 };
 
 export const atlasLevel = (scale: number) => scale * PITCH < 18 ? 'regions' : scale * PITCH < 64 ? 'objects' : 'labels';
+/** Only a selected container seeds traversal with its visible members. */
+export const atlasSubgraphMembers = (model: AtlasModel, root: string): string[] => {
+    const type = model.points.get(root)?.node.asset_type;
+    if (type !== 'SCHEMA' && type !== 'DBT_PROJECT') return [];
+    return model.territoryByNode.get(root)?.regions.flatMap(region => region.nodes
+        .filter(node => type === 'SCHEMA' || node.asset_type === 'DBT_MODEL')
+        .map(node => node.id)) ?? [];
+};
+
 /**
  * Objects drawn inside territories. A schema or container title is already the
  * frame, so it is not a second node. A lone non-schema asset is the frame and

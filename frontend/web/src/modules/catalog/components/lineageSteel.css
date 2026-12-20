@@ -1847,6 +1847,21 @@
   flex:none;
 }
 
+:where(#lineage-root) .sg-symbol.DBT_MODEL,
+:where(#lineage-root) .sg-symbol.DBT_PROJECT {
+  background: #ff925c;
+}
+
+:where(#lineage-root) .sg-dbt-badge {
+  background: #ff925c;
+  color: #351609;
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
 :where(#lineage-root) .sg-symbol.VIEW {
   background:#e4edf8;
   border-color:#527fae;

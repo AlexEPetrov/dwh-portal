@@ -285,6 +285,9 @@ const SteelLineageGraph = forwardRef<SteelLineageGraphHandle, Props>(function St
                     <span className="sg-type">
                       <i className={`sg-symbol ${node.asset_type}`} />
                       {ruCardType(node.asset_type)}
+                      {node.traits?.includes('dbt_managed') && (
+                        <span className="sg-dbt-badge" title="Объект создаётся или обновляется dbt">dbt</span>
+                      )}
                       {graph.cycles.has(node.id) ? ' · цикл' : ''}
                     </span>
                     <strong>{node.name || node.display_name}</strong>

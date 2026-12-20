@@ -10,7 +10,7 @@ import CatalogViewSwitch, { CatalogViewTitle, atlasHref, explorerHref } from '..
 import LineageInspector from '../components/LineageInspector';
 import LineagePanoramaCanvas, { type AtlasFocus, type AtlasOrientation } from '../components/LineagePanoramaCanvas';
 import UnresolvedTargetsAlert from '../components/UnresolvedTargetsAlert';
-import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, buildAtlasModel, codeSchemaBreadcrumb, resolveAtlasAsset, visibleAtlasGraphs, type AtlasContext } from '../lineageAtlasModel';
+import { assetContext, atlasObjectCount, atlasSearch, atlasSearchScope, atlasSubgraphMembers, buildAtlasModel, codeSchemaBreadcrumb, resolveAtlasAsset, visibleAtlasGraphs, type AtlasContext } from '../lineageAtlasModel';
 import { nodeDescription } from '../lineageExport';
 import { scopePanorama } from '../lineagePanoramaModel';
 import { LineageSnapshotContext } from '../lineageSnapshot';
@@ -84,8 +84,7 @@ const LineagePanoramaPage = () => {
     const compactGraph=useMemo(()=>graph&&fullModel&&compactIds?atlasSearchScope(fullModel,atlasSearch(fullModel,compactIds),graph.nodes,graph.edges):null,[graph,fullModel,compactIds]);
     const subgraph = useMemo(() => {
         if (!graph || !subgraphRoot || !fullModel?.points.has(subgraphRoot)) return null;
-        const schema = fullModel.points.get(subgraphRoot)?.node.asset_type === 'SCHEMA';
-        const members = schema ? fullModel.territoryByNode.get(subgraphRoot)?.regions.flatMap(region => region.nodes.map(node => node.id)) : undefined;
+        const members = atlasSubgraphMembers(fullModel, subgraphRoot);
         const scoped = scopePanorama(graph.nodes, graph.edges, subgraphRoot, 'both', false, members, false);
         if (scoped.nodes.length !== 1 || scoped.nodes[0].asset_type !== 'TABLE') return scoped;
         // Keep the isolated table's physical schema as a frame, not a traversal seed.

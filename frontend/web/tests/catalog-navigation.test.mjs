@@ -5,9 +5,10 @@ import { ASSET_TYPE_LABELS, CATALOG_ASSET_TYPES, OVERVIEW_ASSET_TYPES, catalogTy
 import { nodeSubtitle, revealOffset } from '../src/modules/catalog/components/lineageFlow.ts';
 import { inspectorConnections } from '../src/modules/catalog/components/lineageInspector.ts';
 import { schemaGroups, schemaPatches } from '../src/modules/catalog/components/schemaNebulae.ts';
-import { buildAtlasModel, codeSchemaBreadcrumb, visibleAtlasGraphs } from '../src/modules/catalog/lineageAtlasModel.ts';
+import { atlasSubgraphMembers, buildAtlasModel, codeSchemaBreadcrumb, visibleAtlasGraphs } from '../src/modules/catalog/lineageAtlasModel.ts';
 import { LINEAGE_EXPORT_TOKEN, businessLineageExport, connectedLineage, exportEntryPlan, exportObjectKey, exportOpenPath, exportOpenPlan, lineageExportFileName, renderLineageExportHtml, schemaCatalog, schemaSelectionExport, schemaUniverseSlice } from '../src/modules/catalog/lineageExport.ts';
 import { buildOverviewModel, buildSourceOverviewModel, initialOverviewSchema, overviewFreshnessText, schemaDetail } from '../src/modules/catalog/lineageOverviewModel.ts';
+import { scopePanorama } from '../src/modules/catalog/lineagePanoramaModel.ts';
 import { lineagePaths } from '../src/modules/catalog/lineagePaths.ts';
 import { readCatalogFilters, updateCatalogFilters } from '../src/modules/catalog/navigation.ts';
 import { matchingResultsOption, overviewSearchParams, overviewSearchUrl } from '../src/modules/catalog/search.ts';
@@ -66,6 +67,20 @@ test('Atlas preserves real process cycles between distinct schemas', () => {
     assert.equal(model.territoryByNode.get('a'), model.territoryByNode.get('b'));
     assert.ok(model.points.get('in').x < model.points.get('a').x);
     assert.ok(model.points.get('out').x > model.points.get('b').x);
+});
+
+test('Project subgraph includes disconnected models and physical outputs without unrelated projects', () => {
+    const nodes = [stageNode('p', 'DBT_PROJECT', { qualified_name: 'dbt:sales:prod' }),
+    ...['input', 'result', 'isolated'].map(id => stageNode(id, 'DBT_MODEL', { qualified_name: `dbt:sales:prod:model.sales.${id}` })),
+    stageNode('table', 'TABLE', { database: 'dwh', schema_name: 'public' }),
+    stageNode('dev', 'DBT_PROJECT', { qualified_name: 'dbt:sales:dev' }),
+    stageNode('other', 'DBT_MODEL', { qualified_name: 'dbt:sales:dev:model.sales.result' })];
+    const edges = [stageEdge('result', 'input', 'READS_FROM'), stageEdge('result', 'table')];
+    const atlas = buildAtlasModel(nodes, edges);
+    const scope = id => scopePanorama(nodes, edges, id, 'both', false, atlasSubgraphMembers(atlas, id), false);
+    assert.deepEqual(scope('p').nodes.map(n => n.id), ['p', 'input', 'result', 'isolated', 'table']);
+    assert.deepEqual(scope('p').edges, edges);
+    assert.deepEqual(scope('isolated').nodes.map(n => n.id), ['isolated']);
 });
 
 test('Atlas keeps internal dependencies inside one schema and one project', () => {
