@@ -7,7 +7,7 @@ import { formatBytes } from '@shared/ui/portal';
 import { ASSET_TYPE_LABELS } from '../assetTypes';
 import { lineagePaths } from '../lineagePaths';
 import { LineageSnapshotContext } from '../lineageSnapshot';
-import { useCatalogAsset } from '../queries';
+import { useCatalogAsset, useCatalogDbtBindings } from '../queries';
 import { catalogDetailId, objectSize } from './lineageObjectDetails';
 import { inspectorConnections } from './lineageInspector';
 
@@ -39,6 +39,8 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, showCar
     ? catalogDetailId(node, catalogNodes) : undefined;
   // Only physical relations have size snapshots. Do not fetch the whole graph's details.
   const hasPhysicalSize = node?.asset_type === 'TABLE' || node?.asset_type === 'MATERIALIZED_VIEW';
+  const physical = hasPhysicalSize || node?.asset_type === 'VIEW';
+  const dbtBindings = useCatalogDbtBindings(physical ? detailId : undefined);
   const detail = useCatalogAsset(hasPhysicalSize ? detailId : undefined);
   const bytes = detailId && hasPhysicalSize ? objectSize(detailId, detail.data) : undefined;
   const connections = useMemo(
@@ -79,9 +81,16 @@ const LineageInspector = ({ nodes, edges, assetId, focused, description, showCar
             {node.kind ? <><dt>Вид</dt><dd>{node.kind}</dd></> : null}
           </dl>
           {detailId && (
-            <Link className="la-object-detail-link" to={`/objects/${detailId}`}>
-              <ExportOutlined aria-hidden="true" /> Открыть карточку объекта
-            </Link>
+            <Space wrap size={12}>
+              <Link className="la-object-detail-link" to={`/objects/${detailId}`}>
+                <ExportOutlined aria-hidden="true" /> Открыть карточку объекта
+              </Link>
+              {!!dbtBindings.data?.length && (
+                <Link className="la-object-detail-link" to={`/objects/${detailId}?tab=dbt`}>
+                  dbt <ExportOutlined aria-hidden="true" />
+                </Link>
+              )}
+            </Space>
           )}
           {!unresolved && (showCard || showAtlas) && (
             <Space wrap size={4}>

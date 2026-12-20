@@ -16,8 +16,17 @@ from settings.portal import DwhCollectorSettings
 from .test_dbt import artifact, physical
 
 
-def publish(root, now, *, project="sales", environment="prod", command="build",
-            exit_code=0, linked=True, early_failure=False):
+def publish(
+    root,
+    now,
+    *,
+    project="sales",
+    environment="prod",
+    command="build",
+    exit_code=0,
+    linked=True,
+    early_failure=False,
+):
     key, invocation = uuid4(), uuid4()
     path = root / "runs" / project / environment / str(key)
     path.mkdir(parents=True)
@@ -31,46 +40,137 @@ def publish(root, now, *, project="sales", environment="prod", command="build",
         test_id = f"test.{project}.unique"
         model_id = f"model.{project}.destination"
         manifest["nodes"][test_id] = {
-            "unique_id": test_id, "resource_type": "test",
-            "depends_on": {"nodes": [model_id]}, "compiled_code": "SECRET_SQL",
+            "unique_id": test_id,
+            "resource_type": "test",
+            "depends_on": {"nodes": [model_id]},
+            "compiled_code": "SECRET_SQL",
         }
         (path / "manifest.json").write_text(json.dumps(manifest))
         artifacts.append("manifest.json")
         if command == "freshness":
             name = "sources.json"
-            results = [{
-                "unique_id": f"source.{project}.raw.source", "status": "pass",
-                "max_loaded_at": now.isoformat(), "max_loaded_at_time_ago_in_s": 3.5,
-                "execution_time": 0.12,
-            }]
+            results = [
+                {
+                    "unique_id": f"source.{project}.raw.source",
+                    "status": "pass",
+                    "max_loaded_at": now.isoformat(),
+                    "max_loaded_at_time_ago_in_s": 3.5,
+                    "execution_time": 0.12,
+                }
+            ]
         else:
             name = "run_results.json"
             results = [
-                {"unique_id": model_id, "status": "success", "execution_time": 2.5,
-                 "timing": [{"name": "execute", "started_at": now.isoformat(),
-                             "completed_at": (now + dt.timedelta(seconds=2)).isoformat()}]},
-                {"unique_id": test_id, "status": "fail" if exit_code else "pass",
-                 "failures": int(bool(exit_code)), "execution_time": 0.5,
-                 "message": "SECRET_ERROR", "compiled_code": "SECRET_SQL"},
+                {
+                    "unique_id": model_id,
+                    "status": "success",
+                    "execution_time": 2.5,
+                    "timing": [
+                        {
+                            "name": "execute",
+                            "started_at": now.isoformat(),
+                            "completed_at": (now + dt.timedelta(seconds=2)).isoformat(),
+                        }
+                    ],
+                },
+                {
+                    "unique_id": test_id,
+                    "status": "fail" if exit_code else "pass",
+                    "failures": int(bool(exit_code)),
+                    "execution_time": 0.5,
+                    "message": "SECRET_ERROR",
+                    "compiled_code": "SECRET_SQL",
+                },
             ]
-        (path / name).write_text(json.dumps({
-            "metadata": {"invocation_id": str(invocation), "dbt_version": "1.11.0"},
-            "elapsed_time": 3.0, "results": results,
-        }))
+        if command == "test":
+            results = results[1:]
+        elif command == "run":
+            results = results[:1]
+        (path / name).write_text(
+            json.dumps(
+                {
+                    "metadata": {"invocation_id": str(invocation), "dbt_version": "1.11.0"},
+                    "elapsed_time": 3.0,
+                    "results": results,
+                }
+            )
+        )
         artifacts.append(name)
-    (path / "run.json").write_text(json.dumps({
-        "version": 1, "run_id": str(key), "project": project, "environment": environment,
-        "command": command, "exit_code": exit_code, "started_at": now.isoformat(),
-        "finished_at": (now + dt.timedelta(seconds=4)).isoformat(),
-        "git_commit": "0123456789abcdef", "artifacts": artifacts,
-    }))
+    (path / "run.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "run_id": str(key),
+                "project": project,
+                "environment": environment,
+                "command": command,
+                "exit_code": exit_code,
+                "started_at": now.isoformat(),
+                "finished_at": (now + dt.timedelta(seconds=4)).isoformat(),
+                "git_commit": "0123456789abcdef",
+                "artifacts": artifacts,
+            }
+        )
+    )
     return key, path
 
 
 def collect(store, root, now):
-    settings = DwhCollectorSettings(lineage_adapters="dbt", dbt_root=str(root),
-                                    connection_identity="dwh")
+    settings = DwhCollectorSettings(
+        lineage_adapters="dbt", dbt_root=str(root), connection_identity="dwh"
+    )
     return {c.name: c.collect(now) for c in load_lineage_collectors(store, settings)}
+
+
+def test_target_history_is_independent_and_repeatable(store, tmp_path, now):
+    physical(store, now, "raw")
+    physical(store, now, "mart")
+    mask = tmp_path / "*" / "target"
+    target = tmp_path / "sales" / "target"
+    target.mkdir(parents=True)
+    key = uuid4()
+    data = {
+        "metadata": {"invocation_id": str(key), "generated_at": now.isoformat()},
+        "args": {"which": "build"},
+        "elapsed_time": 2.5,
+        "results": [{"unique_id": "model.sales.destination", "status": "error"}],
+    }
+    results = target / "run_results.json"
+    results.write_text(json.dumps(data))
+    (target / "other.json").write_text("invalid")
+    (tmp_path / "alias").symlink_to(target.parent)
+    nested = tmp_path / "more" / "nested" / "target"
+    nested.mkdir(parents=True)
+    (nested / results.name).write_text("invalid")
+    assert collect(store, mask, now)["dbt:history"].details == {
+        "imported": 1,
+        "rejected": 0,
+        "skipped": 0,
+    }
+    run = store.get_dbt_run(key)
+    assert run.publication.exit_code is None and not run.publication.lineage_candidate
+    assert (run.publication.project, run.publication.environment) == ("sales", "prod")
+    assert run.publication.started_at == now - dt.timedelta(seconds=2.5)
+    assert run.publication.finished_at == now and run.elapsed_time == 2.5
+    assert run.results[0].status == "error" and run.snapshot is None
+    assert collect(store, mask, now)["dbt:history"].details["skipped"] == 1
+    manifest = json.loads(Path(artifact(tmp_path, "sales", True, "prod")["path"]).read_text())
+    manifest["metadata"]["invocation_id"] = str(key)
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    second = uuid4()
+    data["metadata"]["invocation_id"] = str(second)
+    results.write_text(json.dumps(data))
+    stages = collect(store, mask, now)
+    assert stages["dbt:sales:prod"].status == "SUCCESS"
+    assert store.get_dbt_run(second).manifest_sha256 is None
+    results.unlink()
+    results.symlink_to(nested / results.name)
+    assert collect(store, mask, now)["dbt:history"].details["rejected"] == 0
+    published, _ = publish(tmp_path, now)
+    collect(store, tmp_path, now)
+    assert store.latest_dbt_lineage_run("sales") == published
+    skipped = collect(store, mask, now)["dbt:sales:prod"]
+    assert skipped.details == {"skipped": True, "reason": "DBT_HISTORY_AUTHORITATIVE"}
 
 
 def test_immutable_history_and_latest_successful_prod_lineage(store, tmp_path, now):
@@ -164,8 +264,17 @@ def test_wrapper_passthrough_and_stale_artifacts(tmp_path, monkeypatch):
     monkeypatch.setenv("DBT_ARTIFACT_ROOT", str(root))
     monkeypatch.setenv("DBT_EXECUTABLE", "/bin/real-dbt")
     monkeypatch.setattr(wrapper, "read_yaml", lambda _: {"name": "sales"})
-    args = ["build", "--project-dir", str(project), "--target", "prod",
-            "--select", "tag:commercial", "--vars", '{"x": "a b"}']
+    args = [
+        "build",
+        "--project-dir",
+        str(project),
+        "--target",
+        "prod",
+        "--select",
+        "tag:commercial",
+        "--vars",
+        '{"x": "a b"}',
+    ]
     codes = iter([0, 1, 2])
     actual = []
 
@@ -177,9 +286,14 @@ def test_wrapper_passthrough_and_stale_artifacts(tmp_path, monkeypatch):
             invocation = str(uuid4())
             meta = {"project_name": "sales", "invocation_id": invocation}
             (target / "manifest.json").write_text(json.dumps({"metadata": meta}))
-            (target / "run_results.json").write_text(json.dumps({
-                "metadata": meta, "args": {"which": "build", "target": "prod"},
-            }))
+            (target / "run_results.json").write_text(
+                json.dumps(
+                    {
+                        "metadata": meta,
+                        "args": {"which": "build", "target": "prod"},
+                    }
+                )
+            )
         return SimpleNamespace(returncode=code)
 
     monkeypatch.setattr(wrapper.subprocess, "run", fake_dbt)
@@ -187,8 +301,9 @@ def test_wrapper_passthrough_and_stale_artifacts(tmp_path, monkeypatch):
     assert actual == [["/bin/real-dbt", *args]] * 3
     paths = list((root / "runs/sales/prod").iterdir())
     assert len(paths) == 3
-    markers = {m["exit_code"]: (p, m) for p in paths
-               for m in [json.loads((p / "run.json").read_text())]}
+    markers = {
+        m["exit_code"]: (p, m) for p in paths for m in [json.loads((p / "run.json").read_text())]
+    }
     assert set(markers) == {0, 1, 2}
     assert markers[0][1]["artifacts"] == ["manifest.json", "run_results.json"]
     assert markers[1][1]["artifacts"] == ["manifest.json", "run_results.json"]
@@ -196,11 +311,21 @@ def test_wrapper_passthrough_and_stale_artifacts(tmp_path, monkeypatch):
     assert markers[2][1]["artifact_error"] == "incomplete"
     assert all(not (p / "partial_parse.msgpack").exists() for p in paths)
     assert cache.exists() and (target / "manifest.json").exists()
-    assert (markers[0][0] / "manifest.json").read_text() != (markers[1][0] / "manifest.json").read_text()
-    monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, check: SimpleNamespace(returncode=3))
-    assert wrapper.main(["test", "--project-dir", str(project)]) == 3
-    assert len(list((root / "runs/sales/prod").iterdir())) == 3
+    assert (markers[0][0] / "manifest.json").read_text() != (
+        markers[1][0] / "manifest.json"
+    ).read_text()
+    monkeypatch.setattr(wrapper.subprocess, "run", lambda cmd, check: SimpleNamespace(returncode=3))
+    assert wrapper.main(["test", "--project-dir", str(project), "--target", "prod"]) == 3
+    markers = [
+        json.loads((p / "run.json").read_text()) for p in (root / "runs/sales/prod").iterdir()
+    ]
+    assert len(markers) == 4
+    [test_marker] = [m for m in markers if m["command"] == "test"]
+    assert test_marker["exit_code"] == 3 and test_marker["artifact_error"] == "incomplete"
+    assert test_marker["artifacts"] == []
+    # Other CLI commands still pass through without publication.
+    assert wrapper.main(["deps", "--project-dir", str(project)]) == 3
+    assert len(list((root / "runs/sales/prod").iterdir())) == 4
 
 
 def test_wrapper_custom_target_global_flags_and_mismatch(tmp_path, monkeypatch):
@@ -218,13 +343,21 @@ def test_wrapper_custom_target_global_flags_and_mismatch(tmp_path, monkeypatch):
 
     def fake_dbt(cmd, check):
         assert cmd == ["dbt", *args]
-        (target / "manifest.json").write_text(json.dumps({
-            "metadata": {"project_name": "sales", "invocation_id": str(uuid4())},
-        }))
-        (target / "run_results.json").write_text(json.dumps({
-            "metadata": {"invocation_id": str(uuid4())},
-            "args": {"which": "build", "target": "dev"},
-        }))
+        (target / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "metadata": {"project_name": "sales", "invocation_id": str(uuid4())},
+                }
+            )
+        )
+        (target / "run_results.json").write_text(
+            json.dumps(
+                {
+                    "metadata": {"invocation_id": str(uuid4())},
+                    "args": {"which": "build", "target": "dev"},
+                }
+            )
+        )
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(wrapper.subprocess, "run", fake_dbt)
@@ -281,6 +414,7 @@ def test_monitoring_read_only_http(store, tmp_path):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from tests.unit.helpers_auth import bypass_portal_auth
+
     from api.portal import portal_router
     from domains.catalog.runtime import get_dbt_monitoring_service
     from domains.catalog.services.dbt_monitoring_service import DbtMonitoringService
@@ -294,7 +428,9 @@ def test_monitoring_read_only_http(store, tmp_path):
     app.dependency_overrides[get_dbt_monitoring_service] = lambda: DbtMonitoringService(store)
     client = TestClient(app)
     base = "/api/v1/dbt/monitoring"
-    overview = client.get(base + "/overview", params={"days": 7, "project": "sales", "environment": "prod"})
+    overview = client.get(
+        base + "/overview", params={"days": 7, "project": "sales", "environment": "prod"}
+    )
     assert overview.status_code == 200
     assert overview.json()["scopes"][0]["runs"] == 1
     assert overview.json()["last_import"]["imported"] == 1
@@ -329,7 +465,11 @@ def test_existing_flat_manifest_and_new_bundle_precedence(store, tmp_path, now):
 
 
 def test_sql_history_orm_has_independent_run_identity():
-    from infrastructure.db.models.portal import PortalDbtManifestSnapshot, PortalDbtNodeResult, PortalDbtRun
+    from infrastructure.db.models.portal import (
+        PortalDbtManifestSnapshot,
+        PortalDbtNodeResult,
+        PortalDbtRun,
+    )
 
     header, results = PortalDbtRun.__table__, PortalDbtNodeResult.__table__
     assert [c.name for c in header.primary_key] == ["run_id"]
@@ -389,7 +529,8 @@ def test_dbt_upgrade_is_single_linear_head():
     versions = Path(__file__).resolve().parents[3] / "src" / "alembic"
     # tests/unit/test_catalog/file -> core-service
     script = ScriptDirectory(str(versions))
-    assert script.get_heads() == ["0004_dbt_monitoring"]
+    assert script.get_heads() == ["0005_dbt_unknown_exit"]
+    assert script.get_revision("0005_dbt_unknown_exit").down_revision == "0004_dbt_monitoring"
     revision = script.get_revision("0004_dbt_monitoring")
     assert revision.down_revision == "0003_atlas_visibility"
     assert "0003_dbt_history" not in {r.revision for r in script.walk_revisions()}
@@ -406,19 +547,79 @@ def test_dbt_upgrade_can_generate_postgresql_sql_without_database():
     revision = ScriptDirectory(str(versions)).get_revision("0004_dbt_monitoring")
     buffer = io.StringIO()
     context = MigrationContext.configure(
-        dialect_name="postgresql", opts={"as_sql": True, "output_buffer": buffer},
+        dialect_name="postgresql",
+        opts={"as_sql": True, "output_buffer": buffer},
     )
     with Operations.context(context):
         revision.module.upgrade()
-    sql = buffer.getvalue()
+        sql = buffer.getvalue()
+        ScriptDirectory(str(versions)).get_revision("0005_dbt_unknown_exit").module.upgrade()
+    assert "ALTER COLUMN exit_code DROP NOT NULL" in buffer.getvalue()[len(sql) :]
     for name in ("portal_dbt_manifest_snapshots", "portal_dbt_runs", "portal_dbt_node_results"):
         assert f"CREATE TABLE sol_dwh_portal.{name}" in sql
-    assert sql.index("CREATE TABLE sol_dwh_portal.portal_dbt_manifest_snapshots") < sql.index(
-        "CREATE TABLE sol_dwh_portal.portal_dbt_runs"
-    ) < sql.index("CREATE TABLE sol_dwh_portal.portal_dbt_node_results")
+    assert (
+        sql.index("CREATE TABLE sol_dwh_portal.portal_dbt_manifest_snapshots")
+        < sql.index("CREATE TABLE sol_dwh_portal.portal_dbt_runs")
+        < sql.index("CREATE TABLE sol_dwh_portal.portal_dbt_node_results")
+    )
     for column in ("graph_complete", "artifact_error", "counts", "thread_id", "timing"):
         assert column in sql
     assert "fk_dbt_run_graph_hash" in sql
     assert "CREATE TEMP TABLE" not in sql
     assert "ALTER TABLE" not in sql
     assert "DROP COLUMN" not in sql
+
+
+@pytest.mark.parametrize("command", ["run", "test"])
+@pytest.mark.parametrize("leading_flag", [False, True])
+def test_wrapper_publishes_run_and_test_without_rewriting_cli(
+    tmp_path, monkeypatch, command, leading_flag
+):
+    path = Path(__file__).resolve().parents[5] / "integrations/dbt/dbt_publish.py"
+    spec = importlib.util.spec_from_file_location("dbt_publish", path)
+    wrapper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wrapper)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "dbt_project.yml").write_text("name: sales")
+    target = project / "target"
+    target.mkdir()
+    root = tmp_path / "artifacts"
+    monkeypatch.setenv("DBT_ARTIFACT_ROOT", str(root))
+    monkeypatch.setenv("DBT_EXECUTABLE", "dbt-core")
+    args = (["--quiet"] if leading_flag else []) + [
+        command,
+        "--project-dir",
+        str(project),
+        "--target",
+        "prod",
+        "--select",
+        "destination",
+    ]
+    outcomes = iter([0, 1])
+
+    def fake_dbt(cmd, check):
+        assert cmd == ["dbt-core", *args]
+        code = next(outcomes)
+        invocation = str(uuid4())
+        metadata = {"project_name": "sales", "invocation_id": invocation}
+        (target / "manifest.json").write_text(json.dumps({"metadata": metadata}))
+        (target / "run_results.json").write_text(
+            json.dumps(
+                {
+                    "metadata": metadata,
+                    "args": {"which": command, "target": "prod"},
+                }
+            )
+        )
+        return SimpleNamespace(returncode=code)
+
+    monkeypatch.setattr(wrapper.subprocess, "run", fake_dbt)
+    assert wrapper.main(args) == 0
+    assert wrapper.main(args) == 1
+    paths = list((root / "runs/sales/prod").iterdir())
+    assert len(paths) == 2
+    markers = [json.loads((p / "run.json").read_text()) for p in paths]
+    assert {m["command"] for m in markers} == {command}
+    assert {m["exit_code"] for m in markers} == {0, 1}
+    assert all(m["artifacts"] == ["manifest.json", "run_results.json"] for m in markers)

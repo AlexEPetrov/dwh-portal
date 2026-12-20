@@ -1,4 +1,5 @@
 import type {
+    DbtAssetBinding,
     LineageResponse,
     LineageRootsResponse,
     ListAssetsData,
@@ -6,6 +7,8 @@ import type {
 } from '@shared/api/generated';
 import {
     getAsset,
+    getAssetDbtTelemetry,
+    listAssetDbtBindings,
     getAssetColumns,
     getAssetLineage,
     getOverview,
@@ -51,6 +54,9 @@ export const catalogKeys = {
     storageHistory: [...catalogScope, 'storage', 'history'] as const,
     assets: (params: ListAssetsData) => [...catalogScope, 'assets', params] as const,
     asset: (assetId: string | undefined) => [...catalogScope, 'asset', assetId] as const,
+    dbtBindings: (assetId: string | undefined) => [...catalogScope, 'dbt-bindings', assetId] as const,
+    dbtTelemetry: (assetId: string, binding: DbtAssetBinding | undefined, runId?: string) =>
+        [...catalogScope, 'dbt-telemetry', assetId, binding?.project, binding?.environment, binding?.unique_id, runId] as const,
     columns: (assetId: string | undefined) => [...catalogScope, 'columns', assetId] as const,
     lineage: (assetId: string | undefined) =>
         assetId ? [...catalogScope, 'lineage', 'asset', assetId] as const : [...catalogScope, 'lineage', 'roots'] as const,
@@ -98,6 +104,30 @@ export const useCatalogAsset = (assetId: string | undefined) => useQuery({
     queryFn: ({ signal }) => {
         if (!assetId) throw new Error('Asset identifier is required');
         return requestWithSignal(signal, getAsset({ assetId }));
+    },
+});
+
+export const useCatalogDbtBindings = (assetId: string | undefined) => useQuery({
+    ...lifecycle,
+    queryKey: catalogKeys.dbtBindings(assetId),
+    enabled: Boolean(assetId),
+    queryFn: ({ signal }) => {
+        if (!assetId) throw new Error('Asset identifier is required');
+        return requestWithSignal(signal, listAssetDbtBindings({ assetId }));
+    },
+});
+
+export const useCatalogDbtTelemetry = (
+    assetId: string, binding: DbtAssetBinding | undefined, enabled: boolean, runId?: string,
+) => useQuery({
+    ...liveLoadsLifecycle,
+    queryKey: catalogKeys.dbtTelemetry(assetId, binding, runId),
+    enabled: enabled && Boolean(binding),
+    queryFn: ({ signal }) => {
+        if (!binding) throw new Error('dbt binding is required');
+        return requestWithSignal(signal, getAssetDbtTelemetry({
+            assetId, project: binding.project, environment: binding.environment, uniqueId: binding.unique_id, runId,
+        }));
     },
 });
 

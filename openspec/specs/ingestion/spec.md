@@ -907,11 +907,13 @@ MUST NOT заменять Lineage более старым комплектом �
 #### Scenario: Прозрачный wrapper и dedup графа
 
 - GIVEN dbt Core имеет обычный target и partial parse cache
-- WHEN CLI build завершается через wrapper
+- WHEN CLI build, run или test завершается через wrapper
 - THEN исходные аргументы, target и код завершения MUST оставаться неизменными
 - AND только новые согласованные manifest/run_results публикуются атомарно
 - AND при отсутствии согласованной пары записывается marker с artifact_error
-- AND такой marker не является кандидатом production Lineage.
+- AND такой marker не является кандидатом production Lineage
+- AND отдельный test сохраняется как самостоятельный вызов и не обновляет Lineage
+- AND другие CLI-команды не публикуются wrapper.
 - WHEN два запуска имеют одну нормализованную проекцию графа project/target
 - THEN MUST существовать один graph_hash и два независимых заголовка
 - AND relation, depends_on, materialization MUST храниться только в снимке графа
@@ -936,4 +938,15 @@ MUST NOT заменять Lineage более старым комплектом �
 - THEN MUST создаваться сразу три таблицы окончательной схемы истории
 - AND MUST NOT создаваться промежуточная таблица с повторяющимися relation/depends_on
 - AND прежние ревизии Atlas и dbt enrichment MUST NOT изменяться
-- AND новая ревизия MUST быть единственным Alembic head.
+- AND следующая ревизия 0005_dbt_unknown_exit MUST быть единственным Alembic head и разрешать NULL для exit_code без переписывания прежних ревизий.
+
+### Requirement: Импорт из изменяемых target dbt
+
+Для APP_DWH_DBT_ROOT вида `/app2/dbt/*/target/` каждый сбор MUST проверять только manifest.json и run_results.json на одном уровне проектов без перехода по символическим ссылкам. Обычные настройки не меняются.
+
+#### Scenario: Смена вызова
+
+- WHEN появился новый invocation_id в run_results.json
+- THEN история MUST сохранить один запуск для имени каталога и prod с generated_at, elapsed_time, реальными статусами и неизвестным exit_code даже без подходящего манифеста
+- AND граф запуска MUST NOT использовать манифест другого проекта или вызова
+- AND текущий lineage MUST обновляться независимо по манифесту с сохранением приоритета опубликованных запусков

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pass dbt CLI arguments through unchanged and archive new build artifacts."""
+"""Pass dbt CLI arguments through unchanged and archive new build/run/test artifacts."""
 
 import datetime as dt
 import json
@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 
 ARTIFACTS = ("manifest.json", "run_results.json")
+PUBLISH_COMMANDS = {"build", "run", "test"}
 SCOPE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
 
 
@@ -97,7 +98,7 @@ def valid_scope(value, max_length):
 
 
 def publish(root, directory, project, environment, before, started, finished, code,
-            is_standard_build):
+            standard_command):
     artifacts = {}
     artifact_error = None
     for name in ARTIFACTS:
@@ -109,17 +110,25 @@ def publish(root, directory, project, environment, before, started, finished, co
             artifact_error = "incomplete"
     manifest = artifacts.get("manifest.json", ({}, b""))[0]
     result = artifacts.get("run_results.json", ({}, b""))[0]
-    # Command from run_results allows ordinary global flags before the subcommand.
-    # The standard build form also records early failures without run_results.
-    if not is_standard_build and result.get("args", {}).get("which") != "build":
+    # Fresh run_results identifies commands with leading global flags. A direct
+    # build/run/test also records early failures without new JSON.
+    reported_command = (result.get("args") or {}).get("which")
+    command = standard_command or reported_command
+    if command not in PUBLISH_COMMANDS:
         return False
+    if reported_command and reported_command != command:
+        artifacts.clear()
+        artifact_error = "mismatched"
+        manifest, result = {}, {}
     project = manifest.get("metadata", {}).get("project_name") or project
     target_name = result.get("args", {}).get("target") or environment
     if not valid_scope(project, 64):
         raise ValueError("unknown dbt project name")
     # Never silently assign unknown or templated targets to production.
     environment = target_name if valid_scope(target_name, 48) else "unknown"
-    if len(artifacts) == 2:
+    if artifact_error == "mismatched":
+        artifacts.clear()
+    elif len(artifacts) == 2:
         invocations = [x[0].get("metadata", {}).get("invocation_id") for x in artifacts.values()]
         if not all(invocations) or len(set(invocations)) != 1:
             artifacts.clear()
@@ -145,7 +154,7 @@ def publish(root, directory, project, environment, before, started, finished, co
         marker = stage / "run.json"
         marker.write_text(json.dumps({
             "version": 1, "run_id": run_id, "project": project, "environment": environment,
-            "command": "build", "started_at": started, "finished_at": finished,
+            "command": command, "started_at": started, "finished_at": finished,
             "exit_code": code, "git_commit": git_commit, "artifacts": sorted(artifacts),
             "artifact_error": artifact_error,
         }, indent=2), encoding="utf-8")
@@ -164,7 +173,8 @@ def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     root = os.getenv("DBT_ARTIFACT_ROOT")
     context = None
-    if root and args and (args[0] == "build" or args[0].startswith("-")):
+    standard_command = args[0] if args and args[0] in PUBLISH_COMMANDS else None
+    if root and args and (standard_command or args[0].startswith("-")):
         try:
             _, directory, project, environment = resolve(args)
             before = {name: fingerprint(directory / name) for name in ARTIFACTS}
@@ -180,7 +190,7 @@ def main(argv=None):
     if context is not None:
         try:
             publish(Path(root).resolve(), *context, started, utc_now(), code,
-                    bool(args and args[0] == "build"))
+                    standard_command)
         except Exception:
             # Never retry an already successful DWH build because the artifact mount failed.
             print("dbt artifact warning: publication failed (dbt exit code preserved)", file=sys.stderr)

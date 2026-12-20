@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from domains.catalog.dbt_asset_telemetry import DbtAssetBinding, DbtAssetTelemetry
 from domains.catalog.dbt_history import DbtRunDetail, DbtRunPage
 from domains.catalog.runtime import get_dbt_monitoring_service
 from domains.catalog.services.dbt_monitoring_service import DbtMonitoringOverview, DbtMonitoringService
@@ -52,3 +53,33 @@ def dbt_run(
     if detail is None:
         raise HTTPException(status_code=404, detail="dbt run not found")
     return detail
+
+
+@dbt_monitoring_router.get(
+    "/assets/{asset_id}/bindings",
+    response_model=list[DbtAssetBinding],
+    operation_id="listAssetDbtBindings",
+)
+def asset_dbt_bindings(asset_id: UUID, service: Service) -> list[DbtAssetBinding]:
+    return service.asset_bindings(asset_id)
+
+
+@dbt_monitoring_router.get(
+    "/assets/{asset_id}/telemetry",
+    response_model=DbtAssetTelemetry,
+    operation_id="getAssetDbtTelemetry",
+)
+def asset_dbt_telemetry(
+    asset_id: UUID,
+    service: Service,
+    project: str = Query(min_length=1, max_length=64),
+    environment: str = Query(min_length=1, max_length=48),
+    unique_id: str = Query(min_length=1, max_length=1024),
+    run_id: UUID | None = Query(default=None),
+) -> DbtAssetTelemetry:
+    telemetry = service.asset_telemetry(
+        asset_id, project=project, environment=environment, unique_id=unique_id, run_id=run_id
+    )
+    if telemetry is None:
+        raise HTTPException(status_code=404, detail="dbt asset binding or associated run not found")
+    return telemetry

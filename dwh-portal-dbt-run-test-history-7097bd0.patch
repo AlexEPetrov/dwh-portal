@@ -1,0 +1,1019 @@
+diff --git a/backend/core-service/src/api/portal/dbt_monitoring.py b/backend/core-service/src/api/portal/dbt_monitoring.py
+index fd7f8bb58a46bedc4df132e24429e1318bcf4818..87bb8bfebf07b01822833fc58bcf1ce6fe56945f 100644
+--- a/backend/core-service/src/api/portal/dbt_monitoring.py
++++ b/backend/core-service/src/api/portal/dbt_monitoring.py
+@@ -75,10 +75,11 @@ def asset_dbt_telemetry(
+     project: str = Query(min_length=1, max_length=64),
+     environment: str = Query(min_length=1, max_length=48),
+     unique_id: str = Query(min_length=1, max_length=1024),
++    run_id: UUID | None = Query(default=None),
+ ) -> DbtAssetTelemetry:
+     telemetry = service.asset_telemetry(
+-        asset_id, project=project, environment=environment, unique_id=unique_id
++        asset_id, project=project, environment=environment, unique_id=unique_id, run_id=run_id
+     )
+     if telemetry is None:
+-        raise HTTPException(status_code=404, detail="dbt asset binding not found")
++        raise HTTPException(status_code=404, detail="dbt asset binding or associated run not found")
+     return telemetry
+diff --git a/backend/core-service/src/domains/catalog/dbt_asset_telemetry.py b/backend/core-service/src/domains/catalog/dbt_asset_telemetry.py
+index fe7df5135a378a6f8afb04866decccbfa9ad6e9b..2b29b4b301f3f68239c8818e2c80844908909a58 100644
+--- a/backend/core-service/src/domains/catalog/dbt_asset_telemetry.py
++++ b/backend/core-service/src/domains/catalog/dbt_asset_telemetry.py
+@@ -39,22 +39,23 @@ class DbtAssetBinding(BaseModel):
+ 
+ 
+ class DbtAssetExecution(BaseModel):
+-    """A recorded result for this physical relation, not the whole CLI outcome."""
++    """A relevant invocation; test-only runs have no producer result."""
+ 
+     run_id: UUID
+     run_finished_at: dt.datetime
+     command: Command
+     artifact_error: str | None = None
+-    status: str
++    status: str | None = None
+     execution_time: float | None = None
+     finished_at: dt.datetime | None = None
+ 
+ 
+ class DbtAssetTelemetry(BaseModel):
+-    """Bounded recent results and tests directly linked in the latest result's graph."""
++    """Bounded history and tests of the explicitly selected (or latest) invocation."""
+ 
+     binding: DbtAssetBinding
+     history: list[DbtAssetExecution] = Field(default_factory=list)
++    selected: DbtAssetExecution | None = None
+     test_status_counts: dict[str, int] = Field(default_factory=dict)
+     tests: list[DbtNodeResult] = Field(default_factory=list)
+ 
+diff --git a/backend/core-service/src/domains/catalog/repositories/memory.py b/backend/core-service/src/domains/catalog/repositories/memory.py
+index 01d15cfe45447fffb474169035f82c469636d305..d93f556f2e36bd4222360cb506411f160d8abcdc 100644
+--- a/backend/core-service/src/domains/catalog/repositories/memory.py
++++ b/backend/core-service/src/domains/catalog/repositories/memory.py
+@@ -463,7 +463,8 @@ class InMemoryPortalStore:
+         groups = defaultdict(list)
+         for run in self.dbt_runs.values():
+             p = run.publication
+-            if (p.project, p.environment) != (project, environment) or p.finished_at < since:
++            if ((p.project, p.environment) != (project, environment)
++                    or p.finished_at < since or p.command not in {"build", "run"}):
+                 continue
+             for result in run.results:
+                 if result.resource_type == "model" and result.status == "success" and result.execution_time is not None:
+@@ -495,9 +496,10 @@ class InMemoryPortalStore:
+             ]
+ 
+     def get_dbt_asset_telemetry(
+-        self, asset_id: uuid.UUID, *, project: str, environment: str, unique_id: str
++        self, asset_id: uuid.UUID, *, project: str, environment: str, unique_id: str,
++        run_id: uuid.UUID | None = None,
+     ) -> DbtAssetTelemetry | None:
+-        """Resolve the current binding and read only matching historical physical relations."""
++        """Read model executions and test-only invocations for the current physical binding."""
+         with self._lock:
+             relation = physical_relation(self.assets.get(asset_id))
+             snapshot = self.dbt_snapshots.get((project, environment))
+@@ -519,33 +521,48 @@ class InMemoryPortalStore:
+                         or definition.resource_type != binding.resource_type
+                         or definition.materialization == "ephemeral"):
+                     continue
+-                result = next(
+-                    (r for r in run.results if r.unique_id == unique_id
+-                     and r.resource_type == binding.resource_type), None
+-                )
+-                if result is None:
+-                    continue
+                 publication = run.publication
+-                if not telemetry.history:
+-                    tests = [
+-                        r for r in run.results
+-                        if r.resource_type in DBT_TEST_TYPES
+-                        and (test := graph.nodes.get(r.unique_id)) is not None
+-                        and test.resource_type == r.resource_type
+-                        and unique_id in test.depends_on
+-                    ]
++                # A test-only invocation may contain no result row for the producer.
++                # The direct dependency in this invocation's graph is the association.
++                tests = [
++                    r for r in run.results
++                    if r.resource_type in DBT_TEST_TYPES
++                    and (test := graph.nodes.get(r.unique_id)) is not None
++                    and test.resource_type == r.resource_type
++                    and unique_id in test.depends_on
++                ]
++                result = None
++                if publication.command == "test":
++                    if not tests:
++                        continue
++                elif publication.command in {"build", "run"}:
++                    result = next(
++                        (r for r in run.results if r.unique_id == unique_id
++                         and r.resource_type == binding.resource_type), None
++                    )
++                    if result is None:
++                        continue
++                else:
++                    continue
++                execution = DbtAssetExecution(
++                    run_id=publication.run_id, run_finished_at=publication.finished_at,
++                    command=publication.command, artifact_error=publication.artifact_error,
++                    status=result.status if result else None,
++                    execution_time=result.execution_time if result else None,
++                    finished_at=result.finished_at if result else None,
++                )
++                if len(telemetry.history) < ASSET_HISTORY_LIMIT:
++                    telemetry.history.append(execution)
++                if (run_id is None and telemetry.selected is None) or publication.run_id == run_id:
++                    telemetry.selected = execution
+                     telemetry.test_status_counts = dict(Counter(t.status for t in tests))
+                     telemetry.tests = sorted(
+                         tests, key=lambda t: (TEST_STATUS_PRIORITY.get(t.status, 3), t.unique_id)
+                     )[:ASSET_TEST_LIMIT]
+-                telemetry.history.append(DbtAssetExecution(
+-                    run_id=publication.run_id, run_finished_at=publication.finished_at,
+-                    command=publication.command, artifact_error=publication.artifact_error,
+-                    status=result.status, execution_time=result.execution_time,
+-                    finished_at=result.finished_at,
+-                ))
+-                if len(telemetry.history) == ASSET_HISTORY_LIMIT:
++                if len(telemetry.history) == ASSET_HISTORY_LIMIT and telemetry.selected is not None:
+                     break
++            if run_id is not None and telemetry.selected is None:
++                return None
+             return telemetry.model_copy(deep=True)
+ 
+     def dbt_run_manifest_hash(self, run_id: uuid.UUID) -> str | None:
+diff --git a/backend/core-service/src/domains/catalog/repositories/ports.py b/backend/core-service/src/domains/catalog/repositories/ports.py
+index f975428d506c9781f7de11ce04fd4328fd9e743f..974b7cbbf698bc7ef9cfa1eb8f8516c5aa0e2a52 100644
+--- a/backend/core-service/src/domains/catalog/repositories/ports.py
++++ b/backend/core-service/src/domains/catalog/repositories/ports.py
+@@ -120,7 +120,8 @@ class PortalStore(Protocol):
+     def list_dbt_asset_bindings(self, asset_id: uuid.UUID) -> list[DbtAssetBinding]: ...
+ 
+     def get_dbt_asset_telemetry(
+-        self, asset_id: uuid.UUID, *, project: str, environment: str, unique_id: str
++        self, asset_id: uuid.UUID, *, project: str, environment: str, unique_id: str,
++        run_id: uuid.UUID | None = None,
+     ) -> DbtAssetTelemetry | None: ...
+ 
+     def dbt_run_manifest_hash(self, run_id: uuid.UUID) -> str | None: ...
+diff --git a/backend/core-service/src/domains/catalog/repositories/sql.py b/backend/core-service/src/domains/catalog/repositories/sql.py
+index c154c26d60179ce9d00c66f5d0e24c905d7b6813..5ed0b7a67cd5eedb743223c7c1fb794b7a079db9 100644
+--- a/backend/core-service/src/domains/catalog/repositories/sql.py
++++ b/backend/core-service/src/domains/catalog/repositories/sql.py
+@@ -15,6 +15,7 @@ from sqlalchemy import (
+     delete,
+     func,
+     literal,
++    null,
+     or_,
+     select,
+     text,
+@@ -923,7 +924,7 @@ class SqlPortalStore:
+                 ).label("rank"),
+             ).join(run, result.run_id == run.run_id).where(
+                 run.project == project, run.environment == environment, run.finished_at >= since,
+-                result.resource_type == "model", result.status == "success",
++                run.command.in_(("build", "run")), result.resource_type == "model", result.status == "success",
+                 result.execution_time.is_not(None),
+             ).subquery()
+         )
+@@ -966,9 +967,10 @@ class SqlPortalStore:
+             ]
+ 
+     def get_dbt_asset_telemetry(
+-        self, asset_id: uuid.UUID, *, project: str, environment: str, unique_id: str
++        self, asset_id: uuid.UUID, *, project: str, environment: str, unique_id: str,
++        run_id: uuid.UUID | None = None,
+     ) -> DbtAssetTelemetry | None:
+-        """Use indexed resource/scope history and the exact archived physical relation."""
++        """Read bounded producer and test-only history, with exact historical relation."""
+         binding, run, result, graph = (
+             PortalDbtBinding, PortalDbtRun, PortalDbtNodeResult, PortalDbtManifestSnapshot
+         )
+@@ -984,42 +986,94 @@ class SqlPortalStore:
+             if relation is None:
+                 return None
+             bound = DbtAssetBinding.from_attributes(project, environment, unique_id, row.attributes)
+-            # JSON lookup for this uid only; do not expand or transmit entire graphs.
+             definition = graph.nodes[unique_id]
+-            stmt = (
+-                select(run.run_id, run.finished_at.label("run_finished_at"), run.command,
+-                       run.artifact_error, result.status, result.execution_time,
+-                       result.finished_at, run.graph_hash)
++            scope = (
++                run.project == project, run.environment == environment,
++                run.graph_complete.is_(True),
++            )
++            physical = (
++                definition["relation"] == literal(relation, type_=JSONB),
++                definition["resource_type"].as_string() == bound.resource_type,
++                definition["materialization"].as_string().is_distinct_from("ephemeral"),
++            )
++            common = (run.run_id, run.finished_at.label("run_finished_at"),
++                      run.command, run.artifact_error)
++            producer_stmt = (
++                select(*common, result.status, result.execution_time, result.finished_at, run.graph_hash)
+                 .select_from(result).join(run, result.run_id == run.run_id)
+                 .join(graph, graph.graph_hash == run.graph_hash)
+                 .where(
+                     result.unique_id == unique_id, result.resource_type == bound.resource_type,
+-                    run.project == project, run.environment == environment,
+-                    run.graph_complete.is_(True),
+-                    definition["relation"] == literal(relation, type_=JSONB),
+-                    definition["resource_type"].as_string() == bound.resource_type,
+-                    definition["materialization"].as_string().is_distinct_from("ephemeral"),
++                    run.command.in_(("build", "run")), *scope, *physical,
+                 )
+-                .order_by(run.finished_at.desc(), run.run_id.desc()).limit(ASSET_HISTORY_LIMIT)
+             )
+-            records = session.execute(stmt).all()
+-            telemetry = DbtAssetTelemetry(
+-                binding=bound, history=[DbtAssetExecution.model_validate(r._mapping) for r in records]
++            # Test-only invocations have no model-result row. Resolve directly dependent
++            # test IDs once per distinct archived graph used by an actual test run.
++            test_graph_hashes = (
++                select(run.graph_hash).where(*scope, run.command == "test").distinct()
+             )
+-            if not records:
+-                return telemetry
+-            latest = records[0]
+-            # Expand the one archived graph once per statement. Materialize only
+-            # matching test IDs rather than repeatedly detoasting the graph for each row.
+             entries = func.jsonb_each(graph.nodes).table_valued(
+                 column("key", Text), column("value", JSONB)
+             ).lateral()
+             test_kind = entries.c.value["resource_type"].as_string()
++            test_resources = (
++                select(graph.graph_hash, entries.c.key.label("unique_id"),
++                       test_kind.label("resource_type"))
++                .select_from(graph).join(entries, true())
++                .where(
++                    graph.project == project, graph.environment == environment,
++                    graph.graph_hash.in_(test_graph_hashes), *physical,
++                    test_kind.in_(DBT_TEST_TYPES),
++                    func.jsonb_exists(entries.c.value["depends_on"], unique_id),
++                )
++                .cte("asset_test_resources").prefix_with("MATERIALIZED", dialect="postgresql")
++            )
++            has_tests = (
++                select(literal(1)).select_from(result)
++                .join(test_resources, and_(
++                    test_resources.c.unique_id == result.unique_id,
++                    test_resources.c.resource_type == result.resource_type,
++                ))
++                .where(result.run_id == run.run_id, test_resources.c.graph_hash == run.graph_hash)
++                .correlate(run).exists()
++            )
++            test_stmt = (
++                select(*common, null().label("status"), null().label("execution_time"),
++                       null().label("finished_at"), run.graph_hash)
++                .select_from(run).where(*scope, run.command == "test", has_tests)
++            )
++            # Each indexed stream is bounded independently; the merged page is
++            # exactly the newest ASSET_HISTORY_LIMIT relevant invocations.
++            order = (run.finished_at.desc(), run.run_id.desc())
++            records = sorted(
++                [*session.execute(producer_stmt.order_by(*order).limit(ASSET_HISTORY_LIMIT)).all(),
++                 *session.execute(test_stmt.order_by(*order).limit(ASSET_HISTORY_LIMIT)).all()],
++                key=lambda r: (r.run_finished_at, r.run_id), reverse=True,
++            )[:ASSET_HISTORY_LIMIT]
++            telemetry = DbtAssetTelemetry(
++                binding=bound, history=[DbtAssetExecution.model_validate(r._mapping) for r in records]
++            )
++            selected = next((r for r in records if r.run_id == run_id), None) if run_id else (
++                records[0] if records else None
++            )
++            # A previously selected invocation may have moved out of the recent
++            # page while new results arrived. Still validate it against its graph.
++            if run_id is not None and selected is None:
++                selected = session.execute(producer_stmt.where(run.run_id == run_id)).one_or_none()
++                if selected is None:
++                    selected = session.execute(test_stmt.where(run.run_id == run_id)).one_or_none()
++                if selected is None:
++                    return None
++            if selected is None:
++                return telemetry
++            telemetry.selected = DbtAssetExecution.model_validate(selected._mapping)
++            # Expand only the selected invocation's archived graph; counts are
++            # exact and the displayed detail page is bounded independently.
+             related = (
+                 select(entries.c.key.label("unique_id"), test_kind.label("resource_type"))
+                 .select_from(graph).join(entries, true())
+                 .where(
+-                    graph.graph_hash == latest.graph_hash,
++                    graph.graph_hash == selected.graph_hash,
+                     test_kind.in_(DBT_TEST_TYPES),
+                     func.jsonb_exists(entries.c.value["depends_on"], unique_id),
+                 )
+@@ -1029,16 +1083,15 @@ class SqlPortalStore:
+                 related.c.unique_id == result.unique_id,
+                 related.c.resource_type == result.resource_type,
+             )
+-            # Aggregate exact counts before applying the display limit.
+             counts = (
+                 select(result.status, func.count()).select_from(result)
+-                .join(related, matches).where(result.run_id == latest.run_id)
++                .join(related, matches).where(result.run_id == selected.run_id)
+                 .group_by(result.status)
+             )
+             telemetry.test_status_counts = dict(session.execute(counts).all())
+             tests = (
+                 select(result).join(related, matches)
+-                .where(result.run_id == latest.run_id)
++                .where(result.run_id == selected.run_id)
+                 .order_by(case(TEST_STATUS_PRIORITY, value=result.status, else_=3), result.unique_id)
+                 .limit(ASSET_TEST_LIMIT)
+             )
+diff --git a/backend/core-service/src/domains/catalog/services/dbt_monitoring_service.py b/backend/core-service/src/domains/catalog/services/dbt_monitoring_service.py
+index 729d8653054fea3c115d09d63378e48325429131..ac4b3f900f977e93891d4e9da092836860c78915 100644
+--- a/backend/core-service/src/domains/catalog/services/dbt_monitoring_service.py
++++ b/backend/core-service/src/domains/catalog/services/dbt_monitoring_service.py
+@@ -65,9 +65,10 @@ class DbtMonitoringService:
+         return self.store.list_dbt_asset_bindings(asset_id)
+ 
+     def asset_telemetry(
+-        self, asset_id: UUID, *, project: str, environment: str, unique_id: str
++        self, asset_id: UUID, *, project: str, environment: str, unique_id: str,
++        run_id: UUID | None = None,
+     ) -> DbtAssetTelemetry | None:
+         """Read bounded telemetry only for a currently bound physical object."""
+         return self.store.get_dbt_asset_telemetry(
+-            asset_id, project=project, environment=environment, unique_id=unique_id
++            asset_id, project=project, environment=environment, unique_id=unique_id, run_id=run_id
+         )
+diff --git a/backend/core-service/tests/unit/test_catalog/test_dbt_asset_telemetry.py b/backend/core-service/tests/unit/test_catalog/test_dbt_asset_telemetry.py
+index 45077c521f85f0734be122e2ffb064be1b5e106a..031ec345052121217aae075d04241d0851cc8cc2 100644
+--- a/backend/core-service/tests/unit/test_catalog/test_dbt_asset_telemetry.py
++++ b/backend/core-service/tests/unit/test_catalog/test_dbt_asset_telemetry.py
+@@ -112,6 +112,11 @@ def test_asset_recent_history_is_bounded_and_legacy_graph_is_not_used(store, tmp
+     store.add_dbt_run(sample.model_copy(update={"publication": publication, "graph_complete": False}))
+     telemetry = store.get_dbt_asset_telemetry(asset.id, **SCOPE)
+     assert [r.run_id for r in telemetry.history] == list(reversed(ids[-ASSET_HISTORY_LIMIT:]))
++    older = store.get_dbt_asset_telemetry(asset.id, **SCOPE, run_id=ids[0])
++    assert older.selected.run_id == ids[0]
++    assert older.test_status_counts == {"pass": 1}
++    assert len(older.history) == ASSET_HISTORY_LIMIT
++    assert store.get_dbt_asset_telemetry(asset.id, **SCOPE, run_id=publication.run_id) is None
+ 
+ 
+ def test_flat_manifest_binding_without_run_history(store, tmp_path, now):
+@@ -147,13 +152,16 @@ def test_sql_asset_discovery_and_telemetry_use_narrow_statements(store, now):
+     run_id = uuid4()
+     values = dict(run_id=run_id, run_finished_at=now, command="build", artifact_error=None,
+                   status="success", execution_time=1.5, finished_at=now, graph_hash="abc")
+-    rows.all.return_value = [SimpleNamespace(_mapping=values, run_id=run_id, graph_hash="abc")]
++    rows.all.return_value = [SimpleNamespace(_mapping=values, run_id=run_id, graph_hash="abc", run_finished_at=now)]
++    test_rows = MagicMock()
++    test_rows.all.return_value = []
+     counts = MagicMock()
+     counts.all.return_value = [("pass", 2)]
+-    session.execute.side_effect = [current, rows, counts]
++    session.execute.side_effect = [current, rows, test_rows, counts]
+     session.scalars.return_value = []
+     telemetry = sql_store.get_dbt_asset_telemetry(asset.id, **SCOPE)
+     assert telemetry.history[0].run_id == run_id
++    assert telemetry.selected.run_id == run_id
+     assert telemetry.test_status_counts == {"pass": 2}
+     history_stmt = session.execute.call_args_list[1].args[0]
+     history_sql = compiled(history_stmt)
+@@ -163,7 +171,10 @@ def test_sql_asset_discovery_and_telemetry_use_narrow_statements(store, now):
+     assert {"database": "warehouse", "schema": "public", "name": "mart"} in history_stmt.compile(
+         dialect=postgresql.dialect()
+     ).params.values()
+-    count_sql = compiled(session.execute.call_args_list[2].args[0])
++    test_history_sql = compiled(session.execute.call_args_list[2].args[0])
++    assert "asset_test_resources" in test_history_sql and "exists" in test_history_sql
++    assert "jsonb_exists" in test_history_sql and "limit" in test_history_sql
++    count_sql = compiled(session.execute.call_args_list[3].args[0])
+     assert "jsonb_exists" in count_sql and "group by" in count_sql and "limit" not in count_sql
+     test_sql = compiled(session.scalars.call_args.args[0])
+     assert "jsonb_exists" in test_sql and "limit" in test_sql
+@@ -192,6 +203,74 @@ def test_asset_telemetry_read_only_api(store, tmp_path, now):
+     telemetry = client.get(base + "/telemetry", params=SCOPE)
+     assert telemetry.status_code == 200
+     assert telemetry.json()["history"][0]["run_id"] == str(key)
++    assert telemetry.json()["selected"]["run_id"] == str(key)
++    chosen = client.get(base + "/telemetry", params=dict(SCOPE, run_id=str(key)))
++    assert chosen.status_code == 200 and chosen.json()["selected"]["run_id"] == str(key)
++    assert client.get(base + "/telemetry", params=dict(SCOPE, run_id=str(uuid4()))).status_code == 404
+     assert client.get(base + "/telemetry", params=dict(SCOPE, unique_id="model.other")).status_code == 404
+     assert client.get(base + "/telemetry", params={"project": "sales"}).status_code == 422
+     assert client.post(base + "/telemetry").status_code == 405
++
++
++def test_asset_run_build_and_test_are_selectable_and_isolated(store, tmp_path, now):
++    asset = physical(store, now, "mart")
++    physical(store, now, "raw")
++    build, _ = publish(tmp_path, now)
++    run, _ = publish(tmp_path, now + dt.timedelta(minutes=1), command="run")
++    test_failed, _ = publish(tmp_path, now + dt.timedelta(minutes=2), command="test", exit_code=1)
++    test_ok, _ = publish(tmp_path, now + dt.timedelta(minutes=3), command="test", linked=False)
++    # Tests for a different relation and environment must not be shown.
++    other, path = publish(tmp_path, now + dt.timedelta(minutes=4), command="test")
++    edit(path, "manifest.json", lambda d: d["nodes"][UID].update(alias="other"))
++    dev, _ = publish(tmp_path, now + dt.timedelta(minutes=5), command="test", environment="dev")
++    unrelated, path = publish(tmp_path, now + dt.timedelta(minutes=6), command="test")
++    edit(path, "manifest.json", lambda d: d["nodes"]["test.sales.unique"]["depends_on"].update(nodes=["model.sales.middle"]))
++    early, _ = publish(tmp_path, now + dt.timedelta(minutes=7), command="test", exit_code=2, early_failure=True)
++    collect(store, tmp_path, now)
++    latest = store.get_dbt_asset_telemetry(asset.id, **SCOPE)
++    assert [r.run_id for r in latest.history] == [test_ok, test_failed, run, build]
++    assert latest.selected.run_id == test_ok
++    assert latest.selected.command == "test"
++    assert latest.selected.status is None and latest.selected.execution_time is None
++    assert latest.test_status_counts == {"pass": 1}
++    failed = store.get_dbt_asset_telemetry(asset.id, **SCOPE, run_id=test_failed)
++    assert failed.selected.run_id == test_failed
++    assert failed.selected.status is None and failed.test_status_counts == {"fail": 1}
++    assert failed.tests[0].failures == 1
++    model = store.get_dbt_asset_telemetry(asset.id, **SCOPE, run_id=run)
++    assert model.selected.command == "run" and model.selected.status == "success"
++    assert model.test_status_counts == {} and model.tests == []
++    combined = store.get_dbt_asset_telemetry(asset.id, **SCOPE, run_id=build)
++    assert combined.selected.status == "success" and combined.test_status_counts == {"pass": 1}
++    for unrelated_id in (other, dev, unrelated, early, uuid4()):
++        assert store.get_dbt_asset_telemetry(asset.id, **SCOPE, run_id=unrelated_id) is None
++    assert store.latest_dbt_lineage_run("sales") == run
++    perf = store.dbt_model_performance(project="sales", environment="prod", since=now, limit=50)
++    assert perf[0].executions == 2  # the build and run, not the test-only invocations
++
++
++def test_sql_selects_test_only_run_without_model_result(store, now):
++    asset = physical(store, now, "mart")
++    binding = SimpleNamespace(project="sales", environment="prod", unique_id=UID,
++                              attributes={"resource_type": "model"})
++    session = MagicMock()
++    current = MagicMock()
++    current.one_or_none.return_value = (binding, asset)
++    build_id, test_id = uuid4(), uuid4()
++    def row(key, finished_at, command, status, seconds):
++        values = dict(run_id=key, run_finished_at=finished_at, command=command, artifact_error=None,
++                      status=status, execution_time=seconds, finished_at=None, graph_hash="abc")
++        return SimpleNamespace(_mapping=values, run_id=key, graph_hash="abc", run_finished_at=finished_at)
++    producer, test_only, counts = MagicMock(), MagicMock(), MagicMock()
++    producer.all.return_value = [row(build_id, now, "build", "success", 2.5)]
++    test_only.all.return_value = [row(test_id, now + dt.timedelta(minutes=1), "test", None, None)]
++    counts.all.return_value = [("fail", 1)]
++    session.execute.side_effect = [current, producer, test_only, counts]
++    session.scalars.return_value = []
++    sql_store = SqlPortalStore(session=session)
++    telemetry = sql_store.get_dbt_asset_telemetry(asset.id, **SCOPE, run_id=test_id)
++    assert [r.run_id for r in telemetry.history] == [test_id, build_id]
++    assert telemetry.selected.command == "test" and telemetry.selected.status is None
++    assert telemetry.test_status_counts == {"fail": 1}
++    selected_count = session.execute.call_args_list[3].args[0]
++    assert test_id in selected_count.compile(dialect=postgresql.dialect()).params.values()
+diff --git a/backend/core-service/tests/unit/test_catalog/test_dbt_history.py b/backend/core-service/tests/unit/test_catalog/test_dbt_history.py
+index fb34e28aa7c27a9707679caa0f58b7a4389a0100..592c8242c1d8eda54886570ae96d13a9420d13c8 100644
+--- a/backend/core-service/tests/unit/test_catalog/test_dbt_history.py
++++ b/backend/core-service/tests/unit/test_catalog/test_dbt_history.py
+@@ -53,6 +53,10 @@ def publish(root, now, *, project="sales", environment="prod", command="build",
+                  "failures": int(bool(exit_code)), "execution_time": 0.5,
+                  "message": "SECRET_ERROR", "compiled_code": "SECRET_SQL"},
+             ]
++        if command == "test":
++            results = results[1:]
++        elif command == "run":
++            results = results[:1]
+         (path / name).write_text(json.dumps({
+             "metadata": {"invocation_id": str(invocation), "dbt_version": "1.11.0"},
+             "elapsed_time": 3.0, "results": results,
+@@ -199,8 +203,15 @@ def test_wrapper_passthrough_and_stale_artifacts(tmp_path, monkeypatch):
+     assert (markers[0][0] / "manifest.json").read_text() != (markers[1][0] / "manifest.json").read_text()
+     monkeypatch.setattr(wrapper.subprocess, "run",
+                         lambda cmd, check: SimpleNamespace(returncode=3))
+-    assert wrapper.main(["test", "--project-dir", str(project)]) == 3
+-    assert len(list((root / "runs/sales/prod").iterdir())) == 3
++    assert wrapper.main(["test", "--project-dir", str(project), "--target", "prod"]) == 3
++    markers = [json.loads((p / "run.json").read_text()) for p in (root / "runs/sales/prod").iterdir()]
++    assert len(markers) == 4
++    [test_marker] = [m for m in markers if m["command"] == "test"]
++    assert test_marker["exit_code"] == 3 and test_marker["artifact_error"] == "incomplete"
++    assert test_marker["artifacts"] == []
++    # Other CLI commands still pass through without publication.
++    assert wrapper.main(["deps", "--project-dir", str(project)]) == 3
++    assert len(list((root / "runs/sales/prod").iterdir())) == 4
+ 
+ 
+ def test_wrapper_custom_target_global_flags_and_mismatch(tmp_path, monkeypatch):
+@@ -422,3 +433,45 @@ def test_dbt_upgrade_can_generate_postgresql_sql_without_database():
+     assert "CREATE TEMP TABLE" not in sql
+     assert "ALTER TABLE" not in sql
+     assert "DROP COLUMN" not in sql
++
++
++@pytest.mark.parametrize("command", ["run", "test"])
++@pytest.mark.parametrize("leading_flag", [False, True])
++def test_wrapper_publishes_run_and_test_without_rewriting_cli(tmp_path, monkeypatch, command, leading_flag):
++    path = Path(__file__).resolve().parents[5] / "integrations/dbt/dbt_publish.py"
++    spec = importlib.util.spec_from_file_location("dbt_publish", path)
++    wrapper = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(wrapper)
++    project = tmp_path / "project"
++    project.mkdir()
++    (project / "dbt_project.yml").write_text("name: sales")
++    target = project / "target"
++    target.mkdir()
++    root = tmp_path / "artifacts"
++    monkeypatch.setenv("DBT_ARTIFACT_ROOT", str(root))
++    monkeypatch.setenv("DBT_EXECUTABLE", "dbt-core")
++    args = (["--quiet"] if leading_flag else []) + [
++        command, "--project-dir", str(project), "--target", "prod", "--select", "destination",
++    ]
++    outcomes = iter([0, 1])
++
++    def fake_dbt(cmd, check):
++        assert cmd == ["dbt-core", *args]
++        code = next(outcomes)
++        invocation = str(uuid4())
++        metadata = {"project_name": "sales", "invocation_id": invocation}
++        (target / "manifest.json").write_text(json.dumps({"metadata": metadata}))
++        (target / "run_results.json").write_text(json.dumps({
++            "metadata": metadata, "args": {"which": command, "target": "prod"},
++        }))
++        return SimpleNamespace(returncode=code)
++
++    monkeypatch.setattr(wrapper.subprocess, "run", fake_dbt)
++    assert wrapper.main(args) == 0
++    assert wrapper.main(args) == 1
++    paths = list((root / "runs/sales/prod").iterdir())
++    assert len(paths) == 2
++    markers = [json.loads((p / "run.json").read_text()) for p in paths]
++    assert {m["command"] for m in markers} == {command}
++    assert {m["exit_code"] for m in markers} == {0, 1}
++    assert all(m["artifacts"] == ["manifest.json", "run_results.json"] for m in markers)
+diff --git a/frontend/web/src/modules/catalog/components/DbtAssetTab.tsx b/frontend/web/src/modules/catalog/components/DbtAssetTab.tsx
+index 08f30facd900a99ec861a8eaf872da925141dd25..cdbda2b9e774e30095cc53c3e5b846fff37c2b04 100644
+--- a/frontend/web/src/modules/catalog/components/DbtAssetTab.tsx
++++ b/frontend/web/src/modules/catalog/components/DbtAssetTab.tsx
+@@ -1,7 +1,7 @@
+ import { ExportOutlined } from '@ant-design/icons';
+ import type { DbtAssetBinding, DbtAssetExecution, DbtNodeResult } from '@shared/api/generated';
+ import { formatDateTime } from '@shared/ui/portal';
+-import { Alert, Button, Card, Descriptions, Empty, Flex, Select, Space, Spin, Table, Tag, Typography, theme } from 'antd';
++import { Alert, Button, Card, Col, Descriptions, Empty, Flex, Row, Select, Space, Spin, Table, Tag, Typography, theme } from 'antd';
+ import { useState } from 'react';
+ import { Link } from 'react-router-dom';
+ import { useCatalogDbtTelemetry } from '../queries';
+@@ -28,29 +28,41 @@ function monitoringHref(binding: DbtAssetBinding, runId?: string) {
+     return '/monitoring/dbt?' + params.toString();
+ }
+ 
+-/** Read-only extension of the object card; current binding and historical result remain separate. */
++/** Read-only extension of the object card; selected execution and test results share a run ID. */
+ export default function DbtAssetTab({ assetId, bindings, active }: {
+     assetId: string; bindings: DbtAssetBinding[]; active: boolean;
+ }) {
+     const { token } = theme.useToken();
+     const [selected, setSelected] = useState<string>();
++    const [selection, setSelection] = useState<{ binding: string; runId: string }>();
+     const binding = bindings.find(b => bindingKey(b) === selected) ?? bindings[0];
+-    const query = useCatalogDbtTelemetry(assetId, binding, active);
++    const selectedRunId = binding && selection && selection.binding === bindingKey(binding) ? selection.runId : undefined;
++    // The latest page stays mounted during selection. An explicit run has its own
++    // query key, so no status/test payload from the previous row leaks into the details.
++    const historyQuery = useCatalogDbtTelemetry(assetId, binding, active);
++    const selectedQuery = useCatalogDbtTelemetry(assetId, binding, active && Boolean(selectedRunId), selectedRunId);
++    const query = selectedRunId ? selectedQuery : historyQuery;
+     if (!binding) return null;
+     const telemetry = query.data;
+-    const history = telemetry?.history ?? [];
+-    const last = history[0];
++    const history = historyQuery.data?.history ?? [];
++    const current = telemetry?.selected;
++    const currentRunId = selectedRunId ?? historyQuery.data?.selected?.run_id;
+     const tests = telemetry?.tests ?? [];
+     const counts = Object.entries(telemetry?.test_status_counts ?? {});
+     const totalTests = counts.reduce((sum, [, count]) => sum + count, 0);
+-    const maxDuration = Math.max(0, ...history.filter(r => r.status !== 'skipped').map(r => r.execution_time ?? 0));
++    const maxDuration = Math.max(0, ...history.filter(r => r.status && r.status !== 'skipped').map(r => r.execution_time ?? 0));
++    const selectRun = (runId: string) => setSelection({ binding: bindingKey(binding), runId });
++    const refresh = () => {
++        void historyQuery.refetch();
++        if (selectedRunId) void selectedQuery.refetch();
++    };
+ 
+     return <Space direction="vertical" size={12} style={{ width: '100%' }}>
+         {bindings.length > 1 && <Select
+             aria-label="Ресурс dbt"
+             style={{ width: '100%', maxWidth: 680 }}
+             value={bindingKey(binding)}
+-            onChange={setSelected}
++            onChange={value => { setSelected(value); setSelection(undefined); }}
+             options={bindings.map(b => ({
+                 value: bindingKey(b),
+                 label: b.project + ' / ' + b.environment + ' · ' + b.unique_id,
+@@ -66,66 +78,88 @@ export default function DbtAssetTab({ assetId, bindings, active }: {
+             <Descriptions.Item label="Материализация">{binding.materialized ?? '—'}</Descriptions.Item>
+         </Descriptions>
+         <Flex align="center" justify="space-between" wrap="wrap" gap={8}>
+-            <Link to={monitoringHref(binding, last?.run_id)}>
+-                <ExportOutlined aria-hidden="true" /> {last ? 'Открыть запуск в мониторинге dbt' : 'Открыть проект в мониторинге dbt'}
++            <Link to={monitoringHref(binding, currentRunId)}>
++                <ExportOutlined aria-hidden="true" /> {currentRunId ? 'Открыть выбранный запуск в мониторинге dbt' : 'Открыть проект в мониторинге dbt'}
+             </Link>
+-            <Button size="small" loading={query.isFetching} disabled={!active} onClick={() => void query.refetch()}>Обновить</Button>
++            <Button size="small" loading={historyQuery.isFetching || query.isFetching} disabled={!active}
++                onClick={refresh}>Обновить</Button>
+         </Flex>
+-        {query.isPending && active && <Spin />}
+-        {query.isError && <Alert type="error" showIcon message="Не удалось загрузить телеметрию dbt" />}
+-        {telemetry && !last && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
++        {historyQuery.isError && <Alert type="error" showIcon message="Не удалось загрузить историю dbt" />}
++        {historyQuery.isPending && active && <Spin />}
++        {historyQuery.data && !history.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+             description="Нет импортированных результатов для этого физического объекта" />}
+-        {last && <>
+-            <Card size="small" title="Последний зарегистрированный результат">
+-                <Descriptions column={{ xs: 1, sm: 2 }} size="small">
+-                    <Descriptions.Item label="Статус"><Status value={last.status} /></Descriptions.Item>
+-                    <Descriptions.Item label="Длительность">{last.status === 'skipped' ? '—' : seconds(last.execution_time)}</Descriptions.Item>
+-                    <Descriptions.Item label="Завершение запуска">{formatDateTime(last.run_finished_at)}</Descriptions.Item>
+-                    <Descriptions.Item label="Команда">{last.command}</Descriptions.Item>
+-                </Descriptions>
+-                {last.artifact_error && <Alert type="warning" showIcon
+-                    message="Отчёт запуска неполный; отображаются доступные результаты." />}
+-            </Card>
+-            <Card size="small" title="Тесты этого запуска">
+-                {totalTests === 0 ? <Typography.Text type="secondary">
+-                    Нет зарегистрированных результатов непосредственно связанных тестов.
+-                </Typography.Text> : <Space direction="vertical" size={8} style={{ width: '100%' }}>
+-                    <Space wrap size={[4, 4]}>{counts.sort(([a], [b]) => a.localeCompare(b)).map(([status, count]) =>
+-                        <Status key={status} value={status} count={count} />)}</Space>
+-                    <Table<DbtNodeResult> size="small" rowKey="unique_id" dataSource={tests}
+-                        pagination={{ pageSize: 5, hideOnSinglePage: true, showSizeChanger: false }}
+-                        columns={[
+-                            { title: 'Тест', dataIndex: 'unique_id', render: (v: string) =>
+-                                <Typography.Text style={{ overflowWrap: 'anywhere' }}>{v}</Typography.Text> },
+-                            { title: 'Статус', dataIndex: 'status', width: 150, render: (v: string) => <Status value={v} /> },
+-                            { title: 'Нарушений', dataIndex: 'failures', width: 100, render: v => v ?? '—' },
+-                        ]} scroll={{ x: 480 }} />
+-                    {totalTests > tests.length && <Typography.Text type="secondary">
+-                        Показано {tests.length} из {totalTests} (сначала ошибки и предупреждения).
+-                    </Typography.Text>}
+-                </Space>}
+-            </Card>
+-            <Card size="small" title="Длительность последних результатов">
+-                <Table<DbtAssetExecution> size="small" rowKey="run_id" dataSource={history}
+-                    pagination={{ pageSize: 5, hideOnSinglePage: true, showSizeChanger: false }}
+-                    scroll={{ x: 480 }}
+-                    columns={[
+-                        { title: 'Запуск', dataIndex: 'run_finished_at', width: 180,
+-                            render: (v: string, row) => <Link to={monitoringHref(binding, row.run_id)}>{formatDateTime(v)}</Link> },
+-                        { title: 'Статус', dataIndex: 'status', width: 150, render: (v: string) => <Status value={v} /> },
+-                        { title: 'Длительность', key: 'duration', render: (_, row) => {
+-                            if (row.status === 'skipped' || row.execution_time == null) return '—';
+-                            const width = maxDuration > 0 ? 100 * row.execution_time / maxDuration : 0;
+-                            return <Flex gap={8} align="center">
+-                                <div style={{ height: 8, minWidth: 60, flex: 1, borderRadius: 2, background: token.colorFillAlter }}>
+-                                    <div style={{ height: '100%', width: width + '%', borderRadius: 2,
+-                                        background: row.status === 'success' ? token.colorPrimary : token.colorTextSecondary }} />
+-                                </div>
+-                                <Typography.Text style={{ whiteSpace: 'nowrap' }}>{seconds(row.execution_time)}</Typography.Text>
+-                            </Flex>;
+-                        } },
+-                    ]} />
+-            </Card>
+-        </>}
++        {!!history.length && <Card size="small" title="История запусков"
++            extra={selectedRunId && <Button type="link" size="small" onClick={() => setSelection(undefined)}>
++                К последнему запуску
++            </Button>}>
++            <Table<DbtAssetExecution> size="small" rowKey="run_id" dataSource={history}
++                rowSelection={{
++                    type: 'radio', selectedRowKeys: currentRunId ? [currentRunId] : [],
++                    onChange: keys => { if (keys.length) selectRun(String(keys[0])); },
++                }}
++                onRow={row => ({ onClick: () => selectRun(row.run_id), style: { cursor: 'pointer' } })}
++                pagination={{ pageSize: 5, hideOnSinglePage: true, showSizeChanger: false }}
++                scroll={{ x: 640 }}
++                columns={[
++                    { title: 'Запуск', dataIndex: 'run_finished_at', width: 180,
++                        render: (v: string) => formatDateTime(v) },
++                    { title: 'Команда', dataIndex: 'command', width: 90 },
++                    { title: 'Статус модели', dataIndex: 'status', width: 160, render: (v: string | null | undefined, row) =>
++                        row.command === 'test' ? <Typography.Text type="secondary">Не выполнялась</Typography.Text>
++                            : v ? <Status value={v} /> : '—' },
++                    { title: 'Длительность модели', key: 'duration', render: (_, row) => {
++                        if (row.command === 'test' || row.status === 'skipped' || row.execution_time == null) return '—';
++                        const width = maxDuration > 0 ? 100 * row.execution_time / maxDuration : 0;
++                        return <Flex gap={8} align="center">
++                            <div style={{ height: 8, minWidth: 60, flex: 1, borderRadius: 2, background: token.colorFillAlter }}>
++                                <div style={{ height: '100%', width: width + '%', borderRadius: 2,
++                                    background: row.status === 'success' ? token.colorPrimary : token.colorTextSecondary }} />
++                            </div>
++                            <Typography.Text style={{ whiteSpace: 'nowrap' }}>{seconds(row.execution_time)}</Typography.Text>
++                        </Flex>;
++                    } },
++                ]} />
++        </Card>}
++        {!!history.length && query.isPending && active && <Spin />}
++        {!!selectedRunId && query.isError && <Alert type="error" showIcon message="Не удалось загрузить выбранный запуск" />}
++        {current && <Row gutter={[12, 12]}>
++            <Col xs={24} xl={8}>
++                <Card size="small" title="Выбранный запуск">
++                    <Descriptions column={1} size="small">
++                        <Descriptions.Item label="Завершение">{formatDateTime(current.run_finished_at)}</Descriptions.Item>
++                        <Descriptions.Item label="Команда">{current.command}</Descriptions.Item>
++                        <Descriptions.Item label="Статус модели">
++                            {current.status ? <Status value={current.status} /> : 'Не выполнялась'}
++                        </Descriptions.Item>
++                        <Descriptions.Item label="Длительность модели">
++                            {current.command === 'test' || current.status === 'skipped' ? '—' : seconds(current.execution_time)}
++                        </Descriptions.Item>
++                    </Descriptions>
++                    {current.artifact_error && <Alert type="warning" showIcon
++                        message="Отчёт запуска неполный; отображаются доступные результаты." />}
++                </Card>
++            </Col>
++            <Col xs={24} xl={16}>
++                <Card size="small" title="Тесты выбранного запуска">
++                    {totalTests === 0 ? <Typography.Text type="secondary">
++                        Нет зарегистрированных результатов непосредственно связанных тестов.
++                    </Typography.Text> : <Space direction="vertical" size={8} style={{ width: '100%' }}>
++                        <Space wrap size={[4, 4]}>{counts.sort(([a], [b]) => a.localeCompare(b)).map(([status, count]) =>
++                            <Status key={status} value={status} count={count} />)}</Space>
++                        <Table<DbtNodeResult> size="small" rowKey="unique_id" dataSource={tests}
++                            pagination={{ pageSize: 5, hideOnSinglePage: true, showSizeChanger: false }}
++                            columns={[
++                                { title: 'Тест', dataIndex: 'unique_id', render: (v: string) =>
++                                    <Typography.Text style={{ overflowWrap: 'anywhere' }}>{v}</Typography.Text> },
++                                { title: 'Статус', dataIndex: 'status', width: 135, render: (v: string) => <Status value={v} /> },
++                                { title: 'Нарушений', dataIndex: 'failures', width: 100, render: v => v ?? '—' },
++                            ]} scroll={{ x: 480 }} />
++                        {totalTests > tests.length && <Typography.Text type="secondary">
++                            Показано {tests.length} из {totalTests} (сначала ошибки и предупреждения).
++                        </Typography.Text>}
++                    </Space>}
++                </Card>
++            </Col>
++        </Row>}
+     </Space>;
+ }
+diff --git a/frontend/web/src/modules/catalog/queries.ts b/frontend/web/src/modules/catalog/queries.ts
+index 84ee1ee03c84a1832e60bfcab9246c53c8e6cb15..bd316c92458a7a23e4e859eb39f319483aeaaea1 100644
+--- a/frontend/web/src/modules/catalog/queries.ts
++++ b/frontend/web/src/modules/catalog/queries.ts
+@@ -55,8 +55,8 @@ export const catalogKeys = {
+     assets: (params: ListAssetsData) => [...catalogScope, 'assets', params] as const,
+     asset: (assetId: string | undefined) => [...catalogScope, 'asset', assetId] as const,
+     dbtBindings: (assetId: string | undefined) => [...catalogScope, 'dbt-bindings', assetId] as const,
+-    dbtTelemetry: (assetId: string, binding: DbtAssetBinding | undefined) =>
+-        [...catalogScope, 'dbt-telemetry', assetId, binding?.project, binding?.environment, binding?.unique_id] as const,
++    dbtTelemetry: (assetId: string, binding: DbtAssetBinding | undefined, runId?: string) =>
++        [...catalogScope, 'dbt-telemetry', assetId, binding?.project, binding?.environment, binding?.unique_id, runId] as const,
+     columns: (assetId: string | undefined) => [...catalogScope, 'columns', assetId] as const,
+     lineage: (assetId: string | undefined) =>
+         assetId ? [...catalogScope, 'lineage', 'asset', assetId] as const : [...catalogScope, 'lineage', 'roots'] as const,
+@@ -117,14 +117,16 @@ export const useCatalogDbtBindings = (assetId: string | undefined) => useQuery({
+     },
+ });
+ 
+-export const useCatalogDbtTelemetry = (assetId: string, binding: DbtAssetBinding | undefined, enabled: boolean) => useQuery({
++export const useCatalogDbtTelemetry = (
++    assetId: string, binding: DbtAssetBinding | undefined, enabled: boolean, runId?: string,
++) => useQuery({
+     ...liveLoadsLifecycle,
+-    queryKey: catalogKeys.dbtTelemetry(assetId, binding),
++    queryKey: catalogKeys.dbtTelemetry(assetId, binding, runId),
+     enabled: enabled && Boolean(binding),
+     queryFn: ({ signal }) => {
+         if (!binding) throw new Error('dbt binding is required');
+         return requestWithSignal(signal, getAssetDbtTelemetry({
+-            assetId, project: binding.project, environment: binding.environment, uniqueId: binding.unique_id,
++            assetId, project: binding.project, environment: binding.environment, uniqueId: binding.unique_id, runId,
+         }));
+     },
+ });
+diff --git a/integrations/dbt/README.md b/integrations/dbt/README.md
+index 62ea99f0897f0300348cb3a9cb96d54fb8cf5757..b56c76f0a3b20bde6fc0586ac66ec16548da4300 100644
+--- a/integrations/dbt/README.md
++++ b/integrations/dbt/README.md
+@@ -27,8 +27,9 @@ export DBT_PROJECT_GIT_COMMIT=0123456789abcdef
+ 
+ Это прямой вызов исходного CLI с теми же аргументами, рабочим каталогом,
+ stdout/stderr и кодом завершения. Wrapper не требует новых CLI-аргументов:
+-`deps`, `test`, `run`, `docs generate` и прочие dbt-команды можно передавать
+-без изменений. Публикация выполняется только для `build`. Без
++Любые dbt-команды и их аргументы передаются без изменений. Публикация выполняется
++для `build`, `run` и `test`; остальные команды, например `deps` и
++`docs generate`, только передаются исходному CLI. Без
+ `DBT_ARTIFACT_ROOT` скрипт просто запускает исходный dbt.
+ 
+ Wrapper **не** изменяет `target/`, не добавляет `--target-path`, не удаляет и
+@@ -43,9 +44,10 @@ Wrapper **не** изменяет `target/`, не добавляет `--target-p
+ должны быть уникальны в рамках одного Portal. При раннем отказе без разрешимого
+ имени проекта публиковать историю под выдуманным именем нельзя.
+ 
+-Если глобальные опции стоят до команды, завершённый build опознаётся через
+-`run_results.args.which`. Ранний отказ без новых артефактов надёжно записывается
+-для обычной формы `dbt.sh build ...` (именно её используйте в PROD).
++Если глобальные опции стоят до команды, завершённые build/run/test опознаются
++через `run_results.args.which`. Ранний отказ без новых артефактов надёжно
++записывается для обычных форм `dbt.sh build ...`, `dbt.sh run ...` и
++`dbt.sh test ...` (именно их используйте в PROD).
+ Не задавайте `--no-write-json`, если необходимы подробные результаты.
+ 
+ **Конкурентность:** не запускайте параллельно два dbt процесса, пишущих в один
+@@ -83,7 +85,7 @@ Wrapper **не** изменяет `target/`, не добавляет `--target-p
+           run_results.json
+ ```
+ 
+-После завершения build wrapper проверяет, что оба артефакта изменились
++После завершения build/run/test wrapper проверяет, что оба артефакта изменились
+ относительно начала запуска и содержат совпадающий invocation_id.
+ Только согласованная пара копируется в отдельный скрытый staging-каталог;
+ атомарный rename делает её видимой Portal. При раннем отказе, отсутствии
+@@ -91,7 +93,7 @@ Wrapper **не** изменяет `target/`, не добавляет `--target-p
+ с `artifact_error` и фактическим exit code dbt. Вчерашний manifest/run_results
+ не выдаются за сегодняшние. Если dbt вернул 0, но отчёт не получен, код остаётся
+ 0, а пробел телеметрии отражается отдельно. Ошибка volume не приводит к
+-повторному выполнению уже успешного build: wrapper выдаёт предупреждение и
++повторному выполнению уже успешной команды: wrapper выдаёт предупреждение и
+ сохраняет код dbt. SIGKILL, потеря хоста, I/O failure или неизвестный проект
+ могут оставить запуск без публикации; удобнее контролировать stderr и сами
+ Airflow task logs.
+@@ -167,6 +169,17 @@ P95 вычисляется PostgreSQL percentile_cont по успешным mode
+ Окно ограничено 1–90 днями, страницы — максимум 200 строк. UI не читает
+ артефакты напрямую и не инициирует импорт/выполнение dbt.
+ 
++Вкладка dbt физического объекта показывает до 20 последних связанных вызовов:
++`build` и `run` с результатом производителя, а также `test`, в котором есть
++результат непосредственно зависимого теста. У `test` нет статуса или длительности
++модели; у `run` не появляются тесты из соседнего invocation. Для выбранного
++запуска используются исторические зависимости этого запуска и точные
++project/environment/unique_id/database/schema/name. Параметр `run_id` в GET
++`/api/v1/dbt/monitoring/assets/{asset_id}/telemetry` выбирает его результаты;
++по умолчанию выбран самый свежий соответствующий запуск. Неизвестный или
++не связанный с выбранной моделью run_id — 404. Только текущая привязка
++производителя даёт вкладку; source-only объекты не изменены.
++
+ ## 5. Retention (предложение, не автоматическая политика)
+ 
+ - Raw JSON на volume — технический транспорт/краткий аудит (например, 30–90
+diff --git a/integrations/dbt/dbt_publish.py b/integrations/dbt/dbt_publish.py
+index 302b3ac3b4b288d10f8c9536c790e827800c462b..f775778c2b56e04ce292d39c5f72bef798ad5966 100644
+--- a/integrations/dbt/dbt_publish.py
++++ b/integrations/dbt/dbt_publish.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""Pass dbt CLI arguments through unchanged and archive new build artifacts."""
++"""Pass dbt CLI arguments through unchanged and archive new build/run/test artifacts."""
+ 
+ import datetime as dt
+ import json
+@@ -13,6 +13,7 @@ import uuid
+ from pathlib import Path
+ 
+ ARTIFACTS = ("manifest.json", "run_results.json")
++PUBLISH_COMMANDS = {"build", "run", "test"}
+ SCOPE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
+ 
+ 
+@@ -97,7 +98,7 @@ def valid_scope(value, max_length):
+ 
+ 
+ def publish(root, directory, project, environment, before, started, finished, code,
+-            is_standard_build):
++            standard_command):
+     artifacts = {}
+     artifact_error = None
+     for name in ARTIFACTS:
+@@ -109,17 +110,25 @@ def publish(root, directory, project, environment, before, started, finished, co
+             artifact_error = "incomplete"
+     manifest = artifacts.get("manifest.json", ({}, b""))[0]
+     result = artifacts.get("run_results.json", ({}, b""))[0]
+-    # Command from run_results allows ordinary global flags before the subcommand.
+-    # The standard build form also records early failures without run_results.
+-    if not is_standard_build and result.get("args", {}).get("which") != "build":
++    # Fresh run_results identifies commands with leading global flags. A direct
++    # build/run/test also records early failures without new JSON.
++    reported_command = (result.get("args") or {}).get("which")
++    command = standard_command or reported_command
++    if command not in PUBLISH_COMMANDS:
+         return False
++    if reported_command and reported_command != command:
++        artifacts.clear()
++        artifact_error = "mismatched"
++        manifest, result = {}, {}
+     project = manifest.get("metadata", {}).get("project_name") or project
+     target_name = result.get("args", {}).get("target") or environment
+     if not valid_scope(project, 64):
+         raise ValueError("unknown dbt project name")
+     # Never silently assign unknown or templated targets to production.
+     environment = target_name if valid_scope(target_name, 48) else "unknown"
+-    if len(artifacts) == 2:
++    if artifact_error == "mismatched":
++        artifacts.clear()
++    elif len(artifacts) == 2:
+         invocations = [x[0].get("metadata", {}).get("invocation_id") for x in artifacts.values()]
+         if not all(invocations) or len(set(invocations)) != 1:
+             artifacts.clear()
+@@ -145,7 +154,7 @@ def publish(root, directory, project, environment, before, started, finished, co
+         marker = stage / "run.json"
+         marker.write_text(json.dumps({
+             "version": 1, "run_id": run_id, "project": project, "environment": environment,
+-            "command": "build", "started_at": started, "finished_at": finished,
++            "command": command, "started_at": started, "finished_at": finished,
+             "exit_code": code, "git_commit": git_commit, "artifacts": sorted(artifacts),
+             "artifact_error": artifact_error,
+         }, indent=2), encoding="utf-8")
+@@ -164,7 +173,8 @@ def main(argv=None):
+     args = list(sys.argv[1:] if argv is None else argv)
+     root = os.getenv("DBT_ARTIFACT_ROOT")
+     context = None
+-    if root and args and (args[0] == "build" or args[0].startswith("-")):
++    standard_command = args[0] if args and args[0] in PUBLISH_COMMANDS else None
++    if root and args and (standard_command or args[0].startswith("-")):
+         try:
+             _, directory, project, environment = resolve(args)
+             before = {name: fingerprint(directory / name) for name in ARTIFACTS}
+@@ -180,7 +190,7 @@ def main(argv=None):
+     if context is not None:
+         try:
+             publish(Path(root).resolve(), *context, started, utc_now(), code,
+-                    bool(args and args[0] == "build"))
++                    standard_command)
+         except Exception:
+             # Never retry an already successful DWH build because the artifact mount failed.
+             print("dbt artifact warning: publication failed (dbt exit code preserved)", file=sys.stderr)
+diff --git a/openspec/specs/catalog/spec.md b/openspec/specs/catalog/spec.md
+index 7a86f9ede00d3fbf9bd2eacdd933cef9f2e452c7..3c8aa2d97a5dd287b3614711c25dba123df4f4ae 100644
+--- a/openspec/specs/catalog/spec.md
++++ b/openspec/specs/catalog/spec.md
+@@ -692,18 +692,28 @@ project, environment и unique_id из актуальной привязки; н
+ устаревшая привязка MUST возвращать 404. При наличии привязки без достоверной
+ истории ответ MUST содержать пустую историю, а не ошибку или фиктивный успех.
+ 
+-Телеметрия MUST содержать не более 20 последних зарегистрированных результатов
+-ресурса по времени завершения запуска (включая пропуски и ошибки). Каждая запись
+-MUST иметь полный сохранённый граф, точный scope, unique_id, тип ресурса и
+-физическую тройку database/schema/name выбранного объекта; результаты за
+-пределами такого соответствия MUST NOT приписываться объекту. Последний запуск
+-проекта без результата выбранного ресурса MUST NOT заменять его последний
+-зарегистрированный результат. Статус ресурса отличен от статуса CLI.
+-
+-Тесты MUST относиться к тому же запуску и непосредственно зависеть от ресурса
+-по сохранённому графу. Ответ MUST содержать точные counts по наблюдаемым
++Телеметрия MUST содержать не более 20 последних связанных запусков по времени
++завершения (включая пропуски и ошибки): build/run с результатом производителя,
++test с хотя бы одним зарегистрированным результатом непосредственно зависимого
++теста. Каждая запись MUST иметь полный сохранённый граф, точный scope, unique_id,
++тип ресурса и физическую тройку database/schema/name выбранного объекта;
++результаты за пределами такого соответствия MUST NOT приписываться объекту.
++Несвязанные вызовы MUST NOT появляться в истории объекта. Отдельный test MUST
++иметь null в status и execution_time производителя; результат CLI и тестов
++MUST NOT интерпретироваться как выполнение модели. Статистики длительности
++моделей MUST исключать отдельные test.
++
++Опциональный параметр run_id MUST выбирать результат именно этого связанного
++запуска, даже если он вышел за пределы 20 недавних записей. Неизвестный или
++несвязанный run_id MUST возвращать 404. Без параметра выбирается самый свежий
++связанный запуск. Ответ содержит selected и bounded history независимо; UI MUST
++явно показывать выбранный run и отличать команды build/run/test.
++
++Тесты MUST относиться к выбранному запуску и непосредственно зависеть от ресурса
++по его сохранённому графу. Ответ MUST содержать точные counts по наблюдаемым
+ статусам и не более 20 результатов тестов, с ошибками и предупреждениями в
+-начале. Отсутствие зарегистрированных тестов MUST NOT трактоваться как успех.
++начале. Отсутствие зарегистрированных тестов MUST NOT трактоваться как успех,
++а тесты другого вызова MUST NOT подмешиваться к результатам выбранного run.
+ 
+ #### Scenario: Просмотр объекта dbt
+ 
+@@ -714,3 +724,13 @@ MUST иметь полный сохранённый граф, точный scope
+ - AND несколько привязок выбираются явно, без объединения scopes
+ - AND переход в мониторинг сохраняет проект, окружение и при наличии run_id
+ - AND offline HTML, виртуальные, неразрешённые и source-only объекты не получают вкладку dbt.
++
++
++#### Scenario: Выбор отдельного test
++
++- GIVEN у объекта сохранены build с успешной моделью, run без тестов и test с failed data test
++- WHEN пользователь выбирает test в истории
++- THEN отображаются результаты тестов только этого вызова
++- AND статус и длительность модели отсутствуют, а ссылка ведёт в выбранный запуск
++- WHEN пользователь выбирает run
++- THEN виден результат модели и отсутствие зарегистрированных тестов, а не результат последующего test.
+diff --git a/openspec/specs/ingestion/spec.md b/openspec/specs/ingestion/spec.md
+index 4c5c0a740d6b13ba55d9157d324aa66e62293dce..1be3fe0e826d2188a351788d2f6bf38398c66d37 100644
+--- a/openspec/specs/ingestion/spec.md
++++ b/openspec/specs/ingestion/spec.md
+@@ -907,11 +907,13 @@ MUST NOT заменять Lineage более старым комплектом 
+ #### Scenario: Прозрачный wrapper и dedup графа
+ 
+ - GIVEN dbt Core имеет обычный target и partial parse cache
+-- WHEN CLI build завершается через wrapper
++- WHEN CLI build, run или test завершается через wrapper
+ - THEN исходные аргументы, target и код завершения MUST оставаться неизменными
+ - AND только новые согласованные manifest/run_results публикуются атомарно
+ - AND при отсутствии согласованной пары записывается marker с artifact_error
+-- AND такой marker не является кандидатом production Lineage.
++- AND такой marker не является кандидатом production Lineage
++- AND отдельный test сохраняется как самостоятельный вызов и не обновляет Lineage
++- AND другие CLI-команды не публикуются wrapper.
+ - WHEN два запуска имеют одну нормализованную проекцию графа project/target
+ - THEN MUST существовать один graph_hash и два независимых заголовка
+ - AND relation, depends_on, materialization MUST храниться только в снимке графа

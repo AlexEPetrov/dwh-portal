@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from domains.catalog.dbt_asset_telemetry import DbtAssetBinding, DbtAssetTelemetry
 from domains.catalog.dbt_history import (
     DbtModelPerformance, DbtRunDetail, DbtRunPage, DbtScopeSummary,
 )
@@ -58,3 +59,16 @@ class DbtMonitoringService:
 
     def detail(self, run_id: UUID, *, limit: int, offset: int) -> DbtRunDetail | None:
         return self.store.dbt_run_detail(run_id, limit=limit, offset=offset)
+
+    def asset_bindings(self, asset_id: UUID) -> list[DbtAssetBinding]:
+        """Find producer bindings without reading history or the DWH."""
+        return self.store.list_dbt_asset_bindings(asset_id)
+
+    def asset_telemetry(
+        self, asset_id: UUID, *, project: str, environment: str, unique_id: str,
+        run_id: UUID | None = None,
+    ) -> DbtAssetTelemetry | None:
+        """Read bounded telemetry only for a currently bound physical object."""
+        return self.store.get_dbt_asset_telemetry(
+            asset_id, project=project, environment=environment, unique_id=unique_id, run_id=run_id
+        )

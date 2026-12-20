@@ -44,7 +44,8 @@ from domains.catalog.services.collection_service import (
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run DWH Portal collectors")
     parser.add_argument(
-        "--dbt-history-only", action="store_true",
+        "--dbt-history-only",
+        action="store_true",
         help="Import published dbt runs only, without changing catalog or reading the DWH",
     )
     parser.add_argument(
@@ -81,25 +82,43 @@ def main(argv: list[str] | None = None) -> int:
     )
     settings = get_portal_settings()
     if args.dbt_history_only:
-        from domains.catalog.collection.collectors.dbt_history import DbtHistoryCollector, discover_bundles
+        from domains.catalog.collection.collectors.dbt_history import (
+            DbtHistoryCollector,
+            discover_bundles,
+            target_mode,
+        )
         from domains.catalog.models import CollectorStatus
         from settings.portal import DwhCollectorSettings
 
-        if args.reset or args.schemas or args.airflow_lineage_mode or args.auto_collect_dependencies:
-            print("--dbt-history-only cannot be combined with full collection options", file=sys.stderr)
+        if (
+            args.reset
+            or args.schemas
+            or args.airflow_lineage_mode
+            or args.auto_collect_dependencies
+        ):
+            print(
+                "--dbt-history-only cannot be combined with full collection options",
+                file=sys.stderr,
+            )
             return 2
         dwh = DwhCollectorSettings()
         if settings.store != "sql" or not dwh.dbt_root or dwh.dbt_manifests:
-            print("--dbt-history-only requires APP_PORTAL_STORE=sql and APP_DWH_DBT_ROOT", file=sys.stderr)
+            print(
+                "--dbt-history-only requires APP_PORTAL_STORE=sql and APP_DWH_DBT_ROOT",
+                file=sys.stderr,
+            )
             return 2
         root = Path(dwh.dbt_root)
         store = create_portal_store(settings)
-        if not root.is_dir() or root.is_symlink():
+        mask = root if target_mode(root) else None
+        if mask is not None:
+            bundles, rejected = [], 0
+        elif not root.is_dir() or root.is_symlink():
             # Report a mount/configuration failure rather than a successful empty scan.
             bundles, rejected = [], 1
         else:
             bundles, rejected = discover_bundles(root)
-        run = DbtHistoryCollector(store, bundles, rejected).collect()
+        run = DbtHistoryCollector(store, bundles, rejected, mask=mask).collect()
         print(run.model_dump_json(indent=2))
         return 0 if run.status == CollectorStatus.SUCCESS else 1
     store = create_portal_store(settings)

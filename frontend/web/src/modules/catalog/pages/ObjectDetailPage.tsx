@@ -7,10 +7,11 @@ import {
 } from '@shared/ui/portal';
 import { Alert, Button, Card, Descriptions, Empty, Space, Spin, Table, Tabs, Tag, Typography } from 'antd';
 import { lazy, Suspense } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import DbtAssetTab from '../components/DbtAssetTab';
 import ExtractionLoadsPanel from '../components/ExtractionLoadsPanel';
 import { lineagePaths } from '../lineagePaths';
-import { useCatalogAsset, useCatalogChanges, useCatalogColumns } from '../queries';
+import { useCatalogAsset, useCatalogChanges, useCatalogColumns, useCatalogDbtBindings } from '../queries';
 
 const LineageObjectTab = lazy(() => import('../components/LineageObjectTab'));
 
@@ -34,10 +35,16 @@ const nextStepHint = (assetType: string): string => {
 const ObjectDetailPage = () => {
   const { assetId } = useParams<{ assetId: string }>();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const assetQuery = useCatalogAsset(assetId);
   const columnsQuery = useCatalogColumns(assetId);
   const changesQuery = useCatalogChanges({ assetId, pageSize: 20 }, Boolean(assetId));
   const asset = assetQuery.data;
+  const canHaveDbt = asset?.status === 'active' && asset.source_provider === 'postgres'
+    && !asset.attributes?.unresolved && ['TABLE', 'VIEW', 'MATERIALIZED_VIEW'].includes(asset.asset_type);
+  const bindingsQuery = useCatalogDbtBindings(canHaveDbt ? asset?.id : undefined);
+  const bindings = bindingsQuery.data ?? [];
+  const requestedTab = params.get('tab') ?? 'overview';
 
   if (!assetId) return <Empty description="Объект не выбран" />;
   if (!asset) {
@@ -176,7 +183,19 @@ const ObjectDetailPage = () => {
         </Space>
       ),
     },
+    ...(bindings.length ? [{
+      key: 'dbt',
+      label: 'dbt',
+      children: <DbtAssetTab key={asset.id} assetId={asset.id} bindings={bindings} active={requestedTab === 'dbt'} />,
+    }] : []),
   ];
+  const activeTab = tabItems.some(tab => tab.key === requestedTab) ? requestedTab : 'overview';
+  const changeTab = (key: string) => {
+    const next = new URLSearchParams(params);
+    if (key === 'overview') next.delete('tab');
+    else next.set('tab', key);
+    setParams(next, { replace: true });
+  };
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -202,7 +221,14 @@ const ObjectDetailPage = () => {
       </div>
       {assetQuery.isError ? <Alert type="error" showIcon message="Не удалось обновить объект" description={assetQuery.error.message} /> : null}
       {assetQuery.isFetching ? <Spin size="small" /> : null}
-      <Tabs key={asset.id} items={tabItems} />
+      {requestedTab === 'dbt' && canHaveDbt && bindingsQuery.isPending
+        ? <Spin tip="Поиск привязок dbt…"><div style={{ minHeight: 100 }} /></Spin>
+        : <>
+          {requestedTab === 'dbt' && !bindings.length && <Alert
+            type={bindingsQuery.isError ? 'error' : 'info'} showIcon
+            message={bindingsQuery.isError ? 'Не удалось проверить привязки dbt' : 'У объекта нет актуальной привязки dbt'} />}
+          <Tabs key={asset.id} activeKey={activeTab} onChange={changeTab} items={tabItems} />
+        </>}
     </Space>
   );
 };

@@ -14,6 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from domains.catalog.collection.collectors.dbt_history import (
     DbtHistoryCollector,
     discover_bundles,
+    target_files,
+    target_mode,
 )
 from domains.catalog.collection.runs import record_run, skipped_run
 from domains.catalog.dbt import DbtSnapshot
@@ -95,8 +97,19 @@ def dbt_collectors(store, settings):
             if settings.dbt_manifests:
                 raise ValueError("configure directory or explicit targets, not both")
             root = Path(settings.dbt_root)
-            targets, errors = _discover(root)
-            if (root / "runs").exists() or (root / "runs").is_symlink():
+            if target_mode(root):
+                history.append(DbtHistoryCollector(store, [], mask=root))
+                targets = []
+                for path in target_files(root, "manifest.json"):
+                    try:
+                        targets.append(
+                            Manifest(project=path.parent.parent.name, environment="prod", path=path)
+                        )
+                    except ValueError:
+                        errors += 1
+            else:
+                targets, errors = _discover(root)
+            if not target_mode(root) and ((root / "runs").exists() or (root / "runs").is_symlink()):
                 bundles, rejected = discover_bundles(root)
                 history.append(DbtHistoryCollector(store, bundles, rejected))
                 for bundle in sorted(
@@ -107,7 +120,9 @@ def dbt_collectors(store, settings):
                 # A completed production build supersedes the legacy flat manifest.
                 targets = [t for t in targets if t.project not in candidates]
                 targets.extend(
-                    Manifest(project=project, environment="prod", path=bundle.path / "manifest.json")
+                    Manifest(
+                        project=project, environment="prod", path=bundle.path / "manifest.json"
+                    )
                     for project, bundle in candidates.items()
                 )
         else:
@@ -117,8 +132,9 @@ def dbt_collectors(store, settings):
     except (ValueError, OSError):
         return [DbtCollector(store, None, index, invalid=True)]
     collectors = history + [
-        DbtCollector(store, t, index, bundle=candidates.get(t.project),
-                     automatic=bool(settings.dbt_root))
+        DbtCollector(
+            store, t, index, bundle=candidates.get(t.project), automatic=bool(settings.dbt_root)
+        )
         for t in targets
     ]
     if errors:
@@ -191,7 +207,9 @@ def _parse(target, index):
 class DbtCollector:
     """Publish only a completely parsed scope, preserving other projects on failure."""
 
-    def __init__(self, store, target, index, invalid=False, rejected=0, bundle=None, automatic=False):
+    def __init__(
+        self, store, target, index, invalid=False, rejected=0, bundle=None, automatic=False
+    ):
         self.store, self.target, self.index = store, target, index
         self.rejected = rejected
         self.invalid = invalid
@@ -238,8 +256,12 @@ class DbtCollector:
                             raise ValueError("Changed immutable artifact")
                 elif latest:
                     # Do not resurrect an older flat manifest after retention cleanup.
-                    return skipped_run(self.store, **args, reason="DBT_HISTORY_AUTHORITATIVE",
-                                       message="Current dbt run history is authoritative")
+                    return skipped_run(
+                        self.store,
+                        **args,
+                        reason="DBT_HISTORY_AUTHORITATIVE",
+                        message="Current dbt run history is authoritative",
+                    )
             snapshot, missing = _parse(self.target, self.index())
             code = "DBT_PUBLICATION_FAILED"
             self.store.replace_dbt_snapshot(snapshot)

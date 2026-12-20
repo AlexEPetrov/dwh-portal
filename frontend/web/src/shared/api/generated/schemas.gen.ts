@@ -750,6 +750,828 @@ export const $ColumnListResponse = {
     title: 'ColumnListResponse'
 } as const;
 
+export const $DbtAssetBinding = {
+    properties: {
+        project: {
+            type: 'string',
+            title: 'Project'
+        },
+        environment: {
+            type: 'string',
+            title: 'Environment'
+        },
+        unique_id: {
+            type: 'string',
+            title: 'Unique Id'
+        },
+        resource_type: {
+            type: 'string',
+            title: 'Resource Type'
+        },
+        materialized: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Materialized'
+        },
+        package: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Package'
+        }
+    },
+    type: 'object',
+    required: ['project', 'environment', 'unique_id', 'resource_type'],
+    title: 'DbtAssetBinding',
+    description: 'Current declared producer of a resolved physical asset.'
+} as const;
+
+export const $DbtAssetExecution = {
+    properties: {
+        run_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Run Id'
+        },
+        run_finished_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Run Finished At'
+        },
+        command: {
+            type: 'string',
+            enum: ['build', 'run', 'test', 'freshness'],
+            title: 'Command'
+        },
+        artifact_error: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Artifact Error'
+        },
+        status: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Status'
+        },
+        execution_time: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Execution Time'
+        },
+        finished_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Finished At'
+        }
+    },
+    type: 'object',
+    required: ['run_id', 'run_finished_at', 'command'],
+    title: 'DbtAssetExecution',
+    description: 'A relevant invocation; test-only runs have no producer result.'
+} as const;
+
+export const $DbtAssetTelemetry = {
+    properties: {
+        binding: {
+            '$ref': '#/components/schemas/DbtAssetBinding'
+        },
+        history: {
+            items: {
+                '$ref': '#/components/schemas/DbtAssetExecution'
+            },
+            type: 'array',
+            title: 'History'
+        },
+        selected: {
+            anyOf: [
+                {
+                    '$ref': '#/components/schemas/DbtAssetExecution'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        test_status_counts: {
+            additionalProperties: {
+                type: 'integer'
+            },
+            type: 'object',
+            title: 'Test Status Counts'
+        },
+        tests: {
+            items: {
+                '$ref': '#/components/schemas/DbtNodeResult'
+            },
+            type: 'array',
+            title: 'Tests'
+        }
+    },
+    type: 'object',
+    required: ['binding'],
+    title: 'DbtAssetTelemetry',
+    description: 'Bounded history and tests of the explicitly selected (or latest) invocation.'
+} as const;
+
+export const $DbtImportStatus = {
+    properties: {
+        finished_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Finished At'
+        },
+        status: {
+            type: 'string',
+            title: 'Status'
+        },
+        imported: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Imported'
+        },
+        skipped: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Skipped'
+        },
+        rejected: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Rejected'
+        }
+    },
+    type: 'object',
+    required: ['finished_at', 'status'],
+    title: 'DbtImportStatus'
+} as const;
+
+export const $DbtModelPerformance = {
+    properties: {
+        unique_id: {
+            type: 'string',
+            title: 'Unique Id'
+        },
+        executions: {
+            type: 'integer',
+            title: 'Executions'
+        },
+        mean_seconds: {
+            type: 'number',
+            title: 'Mean Seconds'
+        },
+        p95_seconds: {
+            type: 'number',
+            title: 'P95 Seconds'
+        },
+        max_seconds: {
+            type: 'number',
+            title: 'Max Seconds'
+        },
+        latest_seconds: {
+            type: 'number',
+            title: 'Latest Seconds'
+        },
+        latest_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Latest At'
+        }
+    },
+    type: 'object',
+    required: ['unique_id', 'executions', 'mean_seconds', 'p95_seconds', 'max_seconds', 'latest_seconds', 'latest_at'],
+    title: 'DbtModelPerformance'
+} as const;
+
+export const $DbtMonitoringOverview = {
+    properties: {
+        since: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Since'
+        },
+        as_of: {
+            type: 'string',
+            format: 'date-time',
+            title: 'As Of'
+        },
+        scopes: {
+            items: {
+                '$ref': '#/components/schemas/DbtScopeSummary'
+            },
+            type: 'array',
+            title: 'Scopes'
+        },
+        performance: {
+            items: {
+                '$ref': '#/components/schemas/DbtModelPerformance'
+            },
+            type: 'array',
+            title: 'Performance'
+        },
+        last_import: {
+            anyOf: [
+                {
+                    '$ref': '#/components/schemas/DbtImportStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    type: 'object',
+    required: ['since', 'as_of', 'scopes', 'performance'],
+    title: 'DbtMonitoringOverview'
+} as const;
+
+export const $DbtNodeResult = {
+    properties: {
+        unique_id: {
+            type: 'string',
+            maxLength: 1024,
+            minLength: 1,
+            title: 'Unique Id'
+        },
+        resource_type: {
+            type: 'string',
+            maxLength: 32,
+            title: 'Resource Type'
+        },
+        status: {
+            type: 'string',
+            maxLength: 32,
+            minLength: 1,
+            title: 'Status'
+        },
+        execution_time: {
+            anyOf: [
+                {
+                    type: 'number',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Execution Time'
+        },
+        failures: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Failures'
+        },
+        started_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Started At'
+        },
+        finished_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Finished At'
+        },
+        max_loaded_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Max Loaded At'
+        },
+        age_seconds: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Age Seconds'
+        },
+        thread_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 128
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Thread Id'
+        },
+        timing: {
+            items: {
+                '$ref': '#/components/schemas/DbtTiming'
+            },
+            type: 'array',
+            title: 'Timing'
+        }
+    },
+    type: 'object',
+    required: ['unique_id', 'resource_type', 'status'],
+    title: 'DbtNodeResult',
+    description: 'Per-resource telemetry; the compact graph is stored independently.'
+} as const;
+
+export const $DbtPublication = {
+    properties: {
+        version: {
+            type: 'integer',
+            const: 1,
+            title: 'Version'
+        },
+        run_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'Run Id'
+        },
+        project: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$',
+            title: 'Project'
+        },
+        environment: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,47}$',
+            title: 'Environment'
+        },
+        command: {
+            type: 'string',
+            enum: ['build', 'run', 'test', 'freshness'],
+            title: 'Command'
+        },
+        started_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Started At'
+        },
+        finished_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Finished At'
+        },
+        exit_code: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Exit Code'
+        },
+        git_commit: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^[a-fA-F0-9]{7,64}$'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Git Commit'
+        },
+        artifacts: {
+            items: {
+                type: 'string',
+                enum: ['manifest.json', 'run_results.json', 'sources.json', 'freshness.json']
+            },
+            type: 'array',
+            title: 'Artifacts'
+        },
+        artifact_error: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: ['incomplete', 'mismatched']
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Artifact Error'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: ['version', 'run_id', 'project', 'environment', 'command', 'started_at', 'finished_at', 'exit_code', 'artifacts'],
+    title: 'DbtPublication',
+    description: 'Completed invocation marker published by the external launcher.'
+} as const;
+
+export const $DbtResourceDefinition = {
+    properties: {
+        resource_type: {
+            type: 'string',
+            maxLength: 32,
+            title: 'Resource Type'
+        },
+        materialization: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Materialization'
+        },
+        relation: {
+            additionalProperties: {
+                type: 'string'
+            },
+            type: 'object',
+            title: 'Relation'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        }
+    },
+    type: 'object',
+    required: ['resource_type'],
+    title: 'DbtResourceDefinition',
+    description: 'Sanitized definition used only for graph/physical-relation reconstruction.'
+} as const;
+
+export const $DbtRunCounts = {
+    properties: {
+        results: {
+            type: 'integer',
+            title: 'Results',
+            default: 0
+        },
+        models: {
+            type: 'integer',
+            title: 'Models',
+            default: 0
+        },
+        model_errors: {
+            type: 'integer',
+            title: 'Model Errors',
+            default: 0
+        },
+        tests: {
+            type: 'integer',
+            title: 'Tests',
+            default: 0
+        },
+        test_passed: {
+            type: 'integer',
+            title: 'Test Passed',
+            default: 0
+        },
+        test_failed: {
+            type: 'integer',
+            title: 'Test Failed',
+            default: 0
+        },
+        test_warned: {
+            type: 'integer',
+            title: 'Test Warned',
+            default: 0
+        },
+        test_errors: {
+            type: 'integer',
+            title: 'Test Errors',
+            default: 0
+        },
+        skipped: {
+            type: 'integer',
+            title: 'Skipped',
+            default: 0
+        }
+    },
+    type: 'object',
+    title: 'DbtRunCounts',
+    description: 'Exact run-level counts; telemetry gaps are not treated as zero failures.'
+} as const;
+
+export const $DbtRunDetail = {
+    properties: {
+        run: {
+            '$ref': '#/components/schemas/DbtRunSummary'
+        },
+        results: {
+            items: {
+                '$ref': '#/components/schemas/DbtNodeResult'
+            },
+            type: 'array',
+            title: 'Results'
+        },
+        resources: {
+            additionalProperties: {
+                '$ref': '#/components/schemas/DbtResourceDefinition'
+            },
+            type: 'object',
+            title: 'Resources'
+        },
+        total: {
+            type: 'integer',
+            title: 'Total'
+        },
+        offset: {
+            type: 'integer',
+            title: 'Offset'
+        },
+        limit: {
+            type: 'integer',
+            title: 'Limit'
+        }
+    },
+    type: 'object',
+    required: ['run', 'results', 'resources', 'total', 'offset', 'limit'],
+    title: 'DbtRunDetail'
+} as const;
+
+export const $DbtRunPage = {
+    properties: {
+        items: {
+            items: {
+                '$ref': '#/components/schemas/DbtRunSummary'
+            },
+            type: 'array',
+            title: 'Items'
+        },
+        total: {
+            type: 'integer',
+            title: 'Total'
+        },
+        offset: {
+            type: 'integer',
+            title: 'Offset'
+        },
+        limit: {
+            type: 'integer',
+            title: 'Limit'
+        }
+    },
+    type: 'object',
+    required: ['items', 'total', 'offset', 'limit'],
+    title: 'DbtRunPage'
+} as const;
+
+export const $DbtRunSummary = {
+    properties: {
+        publication: {
+            '$ref': '#/components/schemas/DbtPublication'
+        },
+        invocation_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Invocation Id'
+        },
+        dbt_version: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Dbt Version'
+        },
+        graph_hash: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Graph Hash'
+        },
+        graph_complete: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Graph Complete'
+        },
+        elapsed_time: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Elapsed Time'
+        },
+        imported_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Imported At'
+        },
+        counts: {
+            '$ref': '#/components/schemas/DbtRunCounts'
+        }
+    },
+    type: 'object',
+    required: ['publication', 'imported_at', 'counts'],
+    title: 'DbtRunSummary',
+    description: 'Bounded header for monitoring lists; excludes graph and individual results.'
+} as const;
+
+export const $DbtScopeSummary = {
+    properties: {
+        project: {
+            type: 'string',
+            title: 'Project'
+        },
+        environment: {
+            type: 'string',
+            title: 'Environment'
+        },
+        latest: {
+            '$ref': '#/components/schemas/DbtRunSummary'
+        },
+        runs: {
+            type: 'integer',
+            title: 'Runs',
+            default: 0
+        },
+        successful_runs: {
+            type: 'integer',
+            title: 'Successful Runs',
+            default: 0
+        },
+        unknown_runs: {
+            type: 'integer',
+            title: 'Unknown Runs',
+            default: 0
+        },
+        incomplete_runs: {
+            type: 'integer',
+            title: 'Incomplete Runs',
+            default: 0
+        },
+        model_errors: {
+            type: 'integer',
+            title: 'Model Errors',
+            default: 0
+        },
+        test_failed: {
+            type: 'integer',
+            title: 'Test Failed',
+            default: 0
+        },
+        test_errors: {
+            type: 'integer',
+            title: 'Test Errors',
+            default: 0
+        },
+        test_warned: {
+            type: 'integer',
+            title: 'Test Warned',
+            default: 0
+        }
+    },
+    type: 'object',
+    required: ['project', 'environment', 'latest'],
+    title: 'DbtScopeSummary'
+} as const;
+
+export const $DbtTiming = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 32,
+            title: 'Name'
+        },
+        started_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Started At'
+        },
+        completed_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Completed At'
+        }
+    },
+    type: 'object',
+    required: ['name'],
+    title: 'DbtTiming',
+    description: 'dbt-reported timing for one phase (compile or execute).'
+} as const;
+
 export const $FreshnessItem = {
     properties: {
         collector_name: {

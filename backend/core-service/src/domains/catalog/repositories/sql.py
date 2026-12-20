@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from typing import Iterator
 
 from sqlalchemy import (
+    Text,
     and_,
     any_,
     bindparam,
@@ -15,12 +16,12 @@ from sqlalchemy import (
     delete,
     func,
     literal,
+    null,
     or_,
     select,
     text,
-    Text,
-    tuple_,
     true,
+    tuple_,
     update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
@@ -28,10 +29,29 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from domains.catalog.dbt import DbtSnapshot
+from domains.catalog.dbt_asset_telemetry import (
+    ASSET_HISTORY_LIMIT,
+    ASSET_TEST_LIMIT,
+    DBT_PRODUCERS,
+    DBT_TEST_TYPES,
+    TEST_STATUS_PRIORITY,
+    DbtAssetBinding,
+    DbtAssetExecution,
+    DbtAssetTelemetry,
+    physical_relation,
+)
 from domains.catalog.dbt_history import (
-    DbtManifestSnapshot, DbtModelPerformance, DbtNodeResult, DbtPublication,
-    DbtResourceDefinition, DbtRunCounts, DbtRunDetail, DbtRunHistory, DbtRunPage,
-    DbtRunSummary, DbtScopeSummary,
+    DbtManifestSnapshot,
+    DbtModelPerformance,
+    DbtNodeResult,
+    DbtPublication,
+    DbtResourceDefinition,
+    DbtRunCounts,
+    DbtRunDetail,
+    DbtRunHistory,
+    DbtRunPage,
+    DbtRunSummary,
+    DbtScopeSummary,
 )
 from domains.catalog.models import (
     Asset,
@@ -754,18 +774,26 @@ class SqlPortalStore:
             ids = list(candidates)
             known = set()
             for start in range(0, len(ids), 1000):
-                known.update(session.scalars(stmt.where(PortalDbtRun.run_id.in_(ids[start:start + 1000]))))
+                known.update(
+                    session.scalars(stmt.where(PortalDbtRun.run_id.in_(ids[start : start + 1000])))
+                )
             return known
 
     def add_dbt_run(self, run: DbtRunHistory) -> bool:
         """Atomically insert header and result rows; concurrent imports cannot duplicate them."""
         p = run.publication
         header = p.model_dump(exclude={"version"})
-        header.update(lineage_candidate=p.lineage_candidate, invocation_id=run.invocation_id,
-                      graph_hash=run.graph_hash, graph_complete=run.graph_complete,
-                      counts=run.counts.model_dump(),
-                      dbt_version=run.dbt_version, manifest_sha256=run.manifest_sha256,
-                      elapsed_time=run.elapsed_time, imported_at=run.imported_at)
+        header.update(
+            lineage_candidate=p.lineage_candidate,
+            invocation_id=run.invocation_id,
+            graph_hash=run.graph_hash,
+            graph_complete=run.graph_complete,
+            counts=run.counts.model_dump(),
+            dbt_version=run.dbt_version,
+            manifest_sha256=run.manifest_sha256,
+            elapsed_time=run.elapsed_time,
+            imported_at=run.imported_at,
+        )
         with self._session(commit=True) as session:
             if run.snapshot is not None:
                 session.execute(
@@ -773,35 +801,55 @@ class SqlPortalStore:
                     .values(**run.snapshot.model_dump(mode="json"))
                     .on_conflict_do_nothing(index_elements=["graph_hash"])
                 )
-            stmt = (pg_insert(PortalDbtRun.__table__).values(**header)
-                    .on_conflict_do_nothing(index_elements=["run_id"])
-                    .returning(PortalDbtRun.run_id))
+            stmt = (
+                pg_insert(PortalDbtRun.__table__)
+                .values(**header)
+                .on_conflict_do_nothing(index_elements=["run_id"])
+                .returning(PortalDbtRun.run_id)
+            )
             if session.scalar(stmt) is None:
                 return False
             for start in range(0, len(run.results), 500):
-                session.execute(PortalDbtNodeResult.__table__.insert(), [
-                    {"run_id": p.run_id, **r.model_dump(exclude={"timing"}),
-                     "timing": [t.model_dump(mode="json") for t in r.timing]}
-                    for r in run.results[start:start + 500]
-                ])
+                session.execute(
+                    PortalDbtNodeResult.__table__.insert(),
+                    [
+                        {
+                            "run_id": p.run_id,
+                            **r.model_dump(exclude={"timing"}),
+                            "timing": [t.model_dump(mode="json") for t in r.timing],
+                        }
+                        for r in run.results[start : start + 500]
+                    ],
+                )
             return True
 
     @staticmethod
     def _dbt_run_from_row(row, results=(), snapshot=None):
         publication = DbtPublication(
-            version=1, run_id=row.run_id, project=row.project, environment=row.environment,
-            command=row.command, started_at=row.started_at, finished_at=row.finished_at,
-            exit_code=row.exit_code, git_commit=row.git_commit, artifacts=row.artifacts,
+            version=1,
+            run_id=row.run_id,
+            project=row.project,
+            environment=row.environment,
+            command=row.command,
+            started_at=row.started_at,
+            finished_at=row.finished_at,
+            exit_code=row.exit_code,
+            git_commit=row.git_commit,
+            artifacts=row.artifacts,
             artifact_error=row.artifact_error,
         )
         return DbtRunHistory(
-            publication=publication, invocation_id=row.invocation_id, dbt_version=row.dbt_version,
-            manifest_sha256=row.manifest_sha256, graph_hash=row.graph_hash,
-            graph_complete=row.graph_complete, snapshot=snapshot,
-            counts=DbtRunCounts.model_validate(row.counts), elapsed_time=row.elapsed_time,
-            imported_at=row.imported_at, results=[
-                DbtNodeResult.model_validate(r, from_attributes=True) for r in results
-            ],
+            publication=publication,
+            invocation_id=row.invocation_id,
+            dbt_version=row.dbt_version,
+            manifest_sha256=row.manifest_sha256,
+            graph_hash=row.graph_hash,
+            graph_complete=row.graph_complete,
+            snapshot=snapshot,
+            counts=DbtRunCounts.model_validate(row.counts),
+            elapsed_time=row.elapsed_time,
+            imported_at=row.imported_at,
+            results=[DbtNodeResult.model_validate(r, from_attributes=True) for r in results],
         )
 
     def get_dbt_run(self, run_id: uuid.UUID) -> DbtRunHistory | None:
@@ -810,16 +858,26 @@ class SqlPortalStore:
             row = session.get(PortalDbtRun, run_id)
             if row is None:
                 return None
-            results = session.scalars(select(PortalDbtNodeResult)
-                                      .where(PortalDbtNodeResult.run_id == run_id)
-                                      .order_by(PortalDbtNodeResult.unique_id))
-            graph = session.get(PortalDbtManifestSnapshot, row.graph_hash) if row.graph_hash else None
-            snapshot = DbtManifestSnapshot.model_validate(graph, from_attributes=True) if graph else None
+            results = session.scalars(
+                select(PortalDbtNodeResult)
+                .where(PortalDbtNodeResult.run_id == run_id)
+                .order_by(PortalDbtNodeResult.unique_id)
+            )
+            graph = (
+                session.get(PortalDbtManifestSnapshot, row.graph_hash) if row.graph_hash else None
+            )
+            snapshot = (
+                DbtManifestSnapshot.model_validate(graph, from_attributes=True) if graph else None
+            )
             return self._dbt_run_from_row(row, results, snapshot)
 
     def list_dbt_runs(
-        self, *, project: str | None = None, environment: str | None = None,
-        limit: int = 50, offset: int = 0
+        self,
+        *,
+        project: str | None = None,
+        environment: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
     ) -> list[DbtRunHistory]:
         """Page run headers without fetching large result sets."""
         stmt = select(PortalDbtRun)
@@ -827,8 +885,11 @@ class SqlPortalStore:
             stmt = stmt.where(PortalDbtRun.project == project)
         if environment is not None:
             stmt = stmt.where(PortalDbtRun.environment == environment)
-        stmt = (stmt.order_by(PortalDbtRun.finished_at.desc(), PortalDbtRun.run_id.desc())
-                .offset(max(0, offset)).limit(min(200, max(1, limit))))
+        stmt = (
+            stmt.order_by(PortalDbtRun.finished_at.desc(), PortalDbtRun.run_id.desc())
+            .offset(max(0, offset))
+            .limit(min(200, max(1, limit)))
+        )
         with self._session() as session:
             return [self._dbt_run_from_row(row) for row in session.scalars(stmt)]
 
@@ -836,17 +897,23 @@ class SqlPortalStore:
         """Read latest header by scope and aggregate only period headers, not result rows."""
         run = PortalDbtRun
         latest = (
-            select(run).distinct(run.project, run.environment)
+            select(run)
+            .distinct(run.project, run.environment)
             .order_by(run.project, run.environment, run.finished_at.desc(), run.run_id.desc())
         )
         count_columns = ["model_errors", "test_failed", "test_errors", "test_warned"]
         period = (
             select(
-                run.project, run.environment, func.count().label("runs"),
+                run.project,
+                run.environment,
+                func.count().label("runs"),
                 func.count().filter(run.exit_code == 0).label("successful_runs"),
+                func.count().filter(run.exit_code.is_(None)).label("unknown_runs"),
                 func.count().filter(run.artifact_error.is_not(None)).label("incomplete_runs"),
                 *(func.sum(run.counts[name].as_integer()).label(name) for name in count_columns),
-            ).where(run.finished_at >= since).group_by(run.project, run.environment)
+            )
+            .where(run.finished_at >= since)
+            .group_by(run.project, run.environment)
         )
         with self._session() as session:
             sums = {(r.project, r.environment): r._mapping for r in session.execute(period)}
@@ -855,11 +922,14 @@ class SqlPortalStore:
                 stats = dict(sums.get((row.project, row.environment), {}))
                 stats.pop("project", None)
                 stats.pop("environment", None)
-                out.append(DbtScopeSummary(
-                    project=row.project, environment=row.environment,
-                    latest=DbtRunSummary.from_run(self._dbt_run_from_row(row)),
-                    **{k: int(v or 0) for k, v in stats.items()},
-                ))
+                out.append(
+                    DbtScopeSummary(
+                        project=row.project,
+                        environment=row.environment,
+                        latest=DbtRunSummary.from_run(self._dbt_run_from_row(row)),
+                        **{k: int(v or 0) for k, v in stats.items()},
+                    )
+                )
             return out
 
     def dbt_run_page(self, *, project, environment, since, limit, offset) -> DbtRunPage:
@@ -869,11 +939,18 @@ class SqlPortalStore:
             predicates.append(run.project == project)
         if environment is not None:
             predicates.append(run.environment == environment)
-        stmt = (select(run).where(*predicates)
-                .order_by(run.finished_at.desc(), run.run_id.desc()).offset(offset).limit(limit))
+        stmt = (
+            select(run)
+            .where(*predicates)
+            .order_by(run.finished_at.desc(), run.run_id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
         with self._session() as session:
             total = session.scalar(select(func.count()).select_from(run).where(*predicates))
-            items = [DbtRunSummary.from_run(self._dbt_run_from_row(row)) for row in session.scalars(stmt)]
+            items = [
+                DbtRunSummary.from_run(self._dbt_run_from_row(row)) for row in session.scalars(stmt)
+            ]
         return DbtRunPage(items=items, total=total or 0, limit=limit, offset=offset)
 
     def dbt_run_detail(self, run_id, *, limit, offset) -> DbtRunDetail | None:
@@ -883,28 +960,44 @@ class SqlPortalStore:
             row = session.get(PortalDbtRun, run_id)
             if row is None:
                 return None
-            stmt = (select(node).where(node.run_id == run_id)
-                    .order_by(node.started_at.asc().nulls_last(), node.unique_id)
-                    .offset(offset).limit(limit))
-            results = [DbtNodeResult.model_validate(r, from_attributes=True)
-                       for r in session.scalars(stmt)]
+            stmt = (
+                select(node)
+                .where(node.run_id == run_id)
+                .order_by(node.started_at.asc().nulls_last(), node.unique_id)
+                .offset(offset)
+                .limit(limit)
+            )
+            results = [
+                DbtNodeResult.model_validate(r, from_attributes=True) for r in session.scalars(stmt)
+            ]
             resources = {}
             if row.graph_hash and results:
                 graph = PortalDbtManifestSnapshot
-                entries = func.jsonb_each(graph.nodes).table_valued(
-                    column("key", Text), column("value", JSONB)
-                ).lateral()
-                graph_stmt = (select(entries.c.key, entries.c.value).select_from(graph)
-                              .join(entries, true()).where(
-                                  graph.graph_hash == row.graph_hash,
-                                  entries.c.key.in_([r.unique_id for r in results]),
-                              ))
-                resources = {key: DbtResourceDefinition.model_validate(value)
-                             for key, value in session.execute(graph_stmt)}
+                entries = (
+                    func.jsonb_each(graph.nodes)
+                    .table_valued(column("key", Text), column("value", JSONB))
+                    .lateral()
+                )
+                graph_stmt = (
+                    select(entries.c.key, entries.c.value)
+                    .select_from(graph)
+                    .join(entries, true())
+                    .where(
+                        graph.graph_hash == row.graph_hash,
+                        entries.c.key.in_([r.unique_id for r in results]),
+                    )
+                )
+                resources = {
+                    key: DbtResourceDefinition.model_validate(value)
+                    for key, value in session.execute(graph_stmt)
+                }
             return DbtRunDetail(
                 run=DbtRunSummary.from_run(self._dbt_run_from_row(row)),
-                results=results, resources=resources, total=int(row.counts["results"]),
-                limit=limit, offset=offset,
+                results=results,
+                resources=resources,
+                total=int(row.counts["results"]),
+                limit=limit,
+                offset=offset,
             )
 
     def dbt_model_performance(self, *, project, environment, since, limit):
@@ -912,45 +1005,300 @@ class SqlPortalStore:
         run, result = PortalDbtRun, PortalDbtNodeResult
         samples = (
             select(
-                result.unique_id, result.execution_time, run.finished_at,
-                func.row_number().over(
+                result.unique_id,
+                result.execution_time,
+                run.finished_at,
+                func.row_number()
+                .over(
                     partition_by=result.unique_id,
                     order_by=(run.finished_at.desc(), run.run_id.desc()),
-                ).label("rank"),
-            ).join(run, result.run_id == run.run_id).where(
-                run.project == project, run.environment == environment, run.finished_at >= since,
-                result.resource_type == "model", result.status == "success",
+                )
+                .label("rank"),
+            )
+            .join(run, result.run_id == run.run_id)
+            .where(
+                run.project == project,
+                run.environment == environment,
+                run.finished_at >= since,
+                run.command.in_(("build", "run")),
+                result.resource_type == "model",
+                result.status == "success",
                 result.execution_time.is_not(None),
-            ).subquery()
+            )
+            .subquery()
         )
         seconds = samples.c.execution_time
-        stmt = (select(
-            samples.c.unique_id, func.count().label("executions"),
-            func.avg(seconds).label("mean_seconds"),
-            func.percentile_cont(0.95).within_group(seconds).label("p95_seconds"),
-            func.max(seconds).label("max_seconds"),
-            func.max(seconds).filter(samples.c.rank == 1).label("latest_seconds"),
-            func.max(samples.c.finished_at).label("latest_at"),
-        ).group_by(samples.c.unique_id)
-         .order_by(text("p95_seconds DESC"), samples.c.unique_id).limit(limit))
+        stmt = (
+            select(
+                samples.c.unique_id,
+                func.count().label("executions"),
+                func.avg(seconds).label("mean_seconds"),
+                func.percentile_cont(0.95).within_group(seconds).label("p95_seconds"),
+                func.max(seconds).label("max_seconds"),
+                func.max(seconds).filter(samples.c.rank == 1).label("latest_seconds"),
+                func.max(samples.c.finished_at).label("latest_at"),
+            )
+            .group_by(samples.c.unique_id)
+            .order_by(text("p95_seconds DESC"), samples.c.unique_id)
+            .limit(limit)
+        )
         with self._session() as session:
             return [DbtModelPerformance.model_validate(r._mapping) for r in session.execute(stmt)]
+
+    @staticmethod
+    def _dbt_asset_binding_stmt(asset_id):
+        binding, asset = PortalDbtBinding, PortalAssetDbModel
+        return (
+            select(binding, asset)
+            .join(asset, asset.id == binding.asset_id)
+            .where(
+                binding.asset_id == asset_id,
+                binding.attributes["resource_type"].as_string().in_(DBT_PRODUCERS),
+                binding.attributes["materialized"].as_string().is_distinct_from("ephemeral"),
+            )
+        )
+
+    def list_dbt_asset_bindings(self, asset_id: uuid.UUID) -> list[DbtAssetBinding]:
+        """Use the asset binding index; never scan dbt run history for tab discovery."""
+        binding = PortalDbtBinding
+        stmt = self._dbt_asset_binding_stmt(asset_id).order_by(
+            binding.project, binding.environment, binding.unique_id
+        )
+        with self._session() as session:
+            return [
+                DbtAssetBinding.from_attributes(
+                    row.project, row.environment, row.unique_id, row.attributes
+                )
+                for row, asset in session.execute(stmt)
+                if physical_relation(asset) is not None
+            ]
+
+    def get_dbt_asset_telemetry(
+        self,
+        asset_id: uuid.UUID,
+        *,
+        project: str,
+        environment: str,
+        unique_id: str,
+        run_id: uuid.UUID | None = None,
+    ) -> DbtAssetTelemetry | None:
+        """Read bounded producer and test-only history, with exact historical relation."""
+        binding, run, result, graph = (
+            PortalDbtBinding,
+            PortalDbtRun,
+            PortalDbtNodeResult,
+            PortalDbtManifestSnapshot,
+        )
+        with self._session() as session:
+            current = session.execute(
+                self._dbt_asset_binding_stmt(asset_id).where(
+                    binding.project == project,
+                    binding.environment == environment,
+                    binding.unique_id == unique_id,
+                )
+            ).one_or_none()
+            if current is None:
+                return None
+            row, asset = current
+            relation = physical_relation(asset)
+            if relation is None:
+                return None
+            bound = DbtAssetBinding.from_attributes(project, environment, unique_id, row.attributes)
+            definition = graph.nodes[unique_id]
+            scope = (
+                run.project == project,
+                run.environment == environment,
+                run.graph_complete.is_(True),
+            )
+            physical = (
+                definition["relation"] == literal(relation, type_=JSONB),
+                definition["resource_type"].as_string() == bound.resource_type,
+                definition["materialization"].as_string().is_distinct_from("ephemeral"),
+            )
+            common = (
+                run.run_id,
+                run.finished_at.label("run_finished_at"),
+                run.command,
+                run.artifact_error,
+            )
+            producer_stmt = (
+                select(
+                    *common,
+                    result.status,
+                    result.execution_time,
+                    result.finished_at,
+                    run.graph_hash,
+                )
+                .select_from(result)
+                .join(run, result.run_id == run.run_id)
+                .join(graph, graph.graph_hash == run.graph_hash)
+                .where(
+                    result.unique_id == unique_id,
+                    result.resource_type == bound.resource_type,
+                    run.command.in_(("build", "run")),
+                    *scope,
+                    *physical,
+                )
+            )
+            # Test-only invocations have no model-result row. Resolve directly dependent
+            # test IDs once per distinct archived graph used by an actual test run.
+            test_graph_hashes = (
+                select(run.graph_hash).where(*scope, run.command == "test").distinct()
+            )
+            entries = (
+                func.jsonb_each(graph.nodes)
+                .table_valued(column("key", Text), column("value", JSONB))
+                .lateral()
+            )
+            test_kind = entries.c.value["resource_type"].as_string()
+            test_resources = (
+                select(
+                    graph.graph_hash,
+                    entries.c.key.label("unique_id"),
+                    test_kind.label("resource_type"),
+                )
+                .select_from(graph)
+                .join(entries, true())
+                .where(
+                    graph.project == project,
+                    graph.environment == environment,
+                    graph.graph_hash.in_(test_graph_hashes),
+                    *physical,
+                    test_kind.in_(DBT_TEST_TYPES),
+                    func.jsonb_exists(entries.c.value["depends_on"], unique_id),
+                )
+                .cte("asset_test_resources")
+                .prefix_with("MATERIALIZED", dialect="postgresql")
+            )
+            has_tests = (
+                select(literal(1))
+                .select_from(result)
+                .join(
+                    test_resources,
+                    and_(
+                        test_resources.c.unique_id == result.unique_id,
+                        test_resources.c.resource_type == result.resource_type,
+                    ),
+                )
+                .where(result.run_id == run.run_id, test_resources.c.graph_hash == run.graph_hash)
+                .correlate(run)
+                .exists()
+            )
+            test_stmt = (
+                select(
+                    *common,
+                    null().label("status"),
+                    null().label("execution_time"),
+                    null().label("finished_at"),
+                    run.graph_hash,
+                )
+                .select_from(run)
+                .where(*scope, run.command == "test", has_tests)
+            )
+            # Each indexed stream is bounded independently; the merged page is
+            # exactly the newest ASSET_HISTORY_LIMIT relevant invocations.
+            order = (run.finished_at.desc(), run.run_id.desc())
+            records = sorted(
+                [
+                    *session.execute(
+                        producer_stmt.order_by(*order).limit(ASSET_HISTORY_LIMIT)
+                    ).all(),
+                    *session.execute(test_stmt.order_by(*order).limit(ASSET_HISTORY_LIMIT)).all(),
+                ],
+                key=lambda r: (r.run_finished_at, r.run_id),
+                reverse=True,
+            )[:ASSET_HISTORY_LIMIT]
+            telemetry = DbtAssetTelemetry(
+                binding=bound,
+                history=[DbtAssetExecution.model_validate(r._mapping) for r in records],
+            )
+            selected = (
+                next((r for r in records if r.run_id == run_id), None)
+                if run_id
+                else (records[0] if records else None)
+            )
+            # A previously selected invocation may have moved out of the recent
+            # page while new results arrived. Still validate it against its graph.
+            if run_id is not None and selected is None:
+                selected = session.execute(producer_stmt.where(run.run_id == run_id)).one_or_none()
+                if selected is None:
+                    selected = session.execute(test_stmt.where(run.run_id == run_id)).one_or_none()
+                if selected is None:
+                    return None
+            if selected is None:
+                return telemetry
+            telemetry.selected = DbtAssetExecution.model_validate(selected._mapping)
+            # Expand only the selected invocation's archived graph; counts are
+            # exact and the displayed detail page is bounded independently.
+            related = (
+                select(entries.c.key.label("unique_id"), test_kind.label("resource_type"))
+                .select_from(graph)
+                .join(entries, true())
+                .where(
+                    graph.graph_hash == selected.graph_hash,
+                    test_kind.in_(DBT_TEST_TYPES),
+                    func.jsonb_exists(entries.c.value["depends_on"], unique_id),
+                )
+                .cte("related_tests")
+                .prefix_with("MATERIALIZED", dialect="postgresql")
+            )
+            matches = and_(
+                related.c.unique_id == result.unique_id,
+                related.c.resource_type == result.resource_type,
+            )
+            counts = (
+                select(result.status, func.count())
+                .select_from(result)
+                .join(related, matches)
+                .where(result.run_id == selected.run_id)
+                .group_by(result.status)
+            )
+            telemetry.test_status_counts = dict(session.execute(counts).all())
+            tests = (
+                select(result)
+                .join(related, matches)
+                .where(result.run_id == selected.run_id)
+                .order_by(
+                    case(TEST_STATUS_PRIORITY, value=result.status, else_=3), result.unique_id
+                )
+                .limit(ASSET_TEST_LIMIT)
+            )
+            telemetry.tests = [
+                DbtNodeResult.model_validate(r, from_attributes=True)
+                for r in session.scalars(tests)
+            ]
+            return telemetry
+
+    def has_dbt_invocation(self, key: uuid.UUID) -> bool:
+        """Check invocation identity without reading node telemetry."""
+        with self._session() as session:
+            return (
+                session.scalar(
+                    select(PortalDbtRun.run_id).where(PortalDbtRun.invocation_id == key).limit(1)
+                )
+                is not None
+            )
 
     def dbt_run_manifest_hash(self, run_id: uuid.UUID) -> str | None:
         """Read the archived digest without materializing the node result list."""
         with self._session() as session:
-            return session.scalar(select(PortalDbtRun.manifest_sha256)
-                                  .where(PortalDbtRun.run_id == run_id))
+            return session.scalar(
+                select(PortalDbtRun.manifest_sha256).where(PortalDbtRun.run_id == run_id)
+            )
 
     def latest_dbt_lineage_run(self, project: str) -> uuid.UUID | None:
         """Prevent archived or out-of-order bundles from replacing a newer snapshot."""
         with self._session() as session:
-            return session.scalar(select(PortalDbtRun.run_id)
-                                  .where(PortalDbtRun.project == project,
-                                         PortalDbtRun.environment == "prod",
-                                         PortalDbtRun.lineage_candidate.is_(True))
-                                  .order_by(PortalDbtRun.finished_at.desc(),
-                                            PortalDbtRun.run_id.desc()).limit(1))
+            return session.scalar(
+                select(PortalDbtRun.run_id)
+                .where(
+                    PortalDbtRun.project == project,
+                    PortalDbtRun.environment == "prod",
+                    PortalDbtRun.lineage_candidate.is_(True),
+                )
+                .order_by(PortalDbtRun.finished_at.desc(), PortalDbtRun.run_id.desc())
+                .limit(1)
+            )
 
     def replace_dbt_snapshot(self, snapshot: DbtSnapshot) -> None:
         """Publish one complete target atomically, never overwriting another provider."""

@@ -1,18 +1,19 @@
 import { ReloadOutlined, RightOutlined } from '@ant-design/icons';
+import type {
+    DbtModelPerformance, DbtNodeResult, DbtRunDetail, DbtRunSummary, DbtScopeSummary,
+} from '@shared/api/generated';
+import {
+    getDbtMonitoringOverview, getDbtMonitoringRun, listDbtMonitoringRuns,
+} from '@shared/api/generated';
+import type { CancelablePromise } from '@shared/api/generated/core/CancelablePromise';
+import { useQuery } from '@tanstack/react-query';
+import type { TableColumnsType } from 'antd';
 import {
     Alert, Button, Card, Col, Drawer, Empty, Flex, Pagination, Row,
     Select, Space, Spin, Statistic, Table, Tag, Typography, theme,
 } from 'antd';
-import type { TableColumnsType } from 'antd';
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import {
-    getDbtMonitoringOverview, getDbtMonitoringRun, listDbtMonitoringRuns,
-} from '@shared/api/generated';
-import type {
-    DbtModelPerformance, DbtNodeResult, DbtRunDetail, DbtRunSummary, DbtScopeSummary,
-} from '@shared/api/generated';
-import type { CancelablePromise } from '@shared/api/generated/core/CancelablePromise';
+import { useSearchParams } from 'react-router-dom';
 
 const PAGE_SIZE = 50;
 const keyOf = (scope: { project: string; environment: string }) =>
@@ -36,8 +37,8 @@ const queryPolicy = { staleTime: 30_000, placeholderData: () => undefined } as c
 function RunStatus({ run }: { run: DbtRunSummary }) {
     const p = run.publication;
     return <Space size={4} wrap>
-        <Tag color={p.exit_code === 0 ? 'success' : 'error'}>
-            {p.exit_code === 0 ? 'Успешно' : 'Ошибка (' + p.exit_code + ')'}
+        <Tag color={p.exit_code == null ? 'default' : p.exit_code === 0 ? 'success' : 'error'}>
+            {p.exit_code == null ? 'Код завершения неизвестен' : p.exit_code === 0 ? 'Успешно' : 'Ошибка (' + p.exit_code + ')'}
         </Tag>
         {p.artifact_error && <Tag color="warning">
             {p.artifact_error === 'mismatched' ? 'Артефакты не совпадают' : 'Нет полного отчёта'}
@@ -193,10 +194,20 @@ function RunDrawer({ runId, close }: { runId: string | null; close: () => void }
 export default function DbtMonitoringPage() {
     const { token } = theme.useToken();
     const [days, setDays] = useState(7);
-    const [selectedScope, setSelectedScope] = useState<string>();
-    const [page, setPage] = useState(1);
-    const [runId, setRunId] = useState<string | null>(null);
-    const scope = selectedScope ? JSON.parse(selectedScope) as [string, string] : undefined;
+    const [search, setSearch] = useSearchParams();
+    const project = search.get('project'), environment = search.get('environment');
+    const scope = project && environment ? [project, environment] as const : undefined;
+    const selectedScope = scope ? JSON.stringify(scope) : undefined;
+    const [pagination, setPagination] = useState<{ scope?: string; page: number }>({ page: 1 });
+    const page = pagination.scope === selectedScope ? pagination.page : 1;
+    const setPage = (value: number) => setPagination({ scope: selectedScope, page: value });
+    const runId = search.get('run');
+    const setRunId = (id: string | null) => {
+        const next = new URLSearchParams(search);
+        if (id) next.set('run', id);
+        else next.delete('run');
+        setSearch(next, { replace: true });
+    };
     const params = { days, project: scope?.[0], environment: scope?.[1] };
     const overview = useQuery({
         ...queryPolicy, queryKey: ['portal', 'dbt', 'overview', days, selectedScope],
@@ -210,9 +221,22 @@ export default function DbtMonitoringPage() {
     });
     const scopes = overview.data?.scopes ?? [];
     const visible = scopes.filter(s => !selectedScope || keyOf(s) === selectedScope);
-    const sum = (field: 'runs' | 'successful_runs' | 'incomplete_runs' | 'model_errors' | 'test_failed' | 'test_errors' | 'test_warned') =>
+    const sum = (field: 'runs' | 'successful_runs' | 'unknown_runs' | 'incomplete_runs' | 'model_errors' | 'test_failed' | 'test_errors' | 'test_warned') =>
         visible.reduce((value, s) => value + (s[field] ?? 0), 0);
-    const filter = (value?: string) => { setSelectedScope(value); setPage(1); };
+    const filter = (value?: string) => {
+        const next = new URLSearchParams(search);
+        next.delete('run');
+        if (value) {
+            const [p, e] = JSON.parse(value) as [string, string];
+            next.set('project', p);
+            next.set('environment', e);
+        } else {
+            next.delete('project');
+            next.delete('environment');
+        }
+        setPagination({ scope: value, page: 1 });
+        setSearch(next, { replace: true });
+    };
     const scopeColumns: TableColumnsType<DbtScopeSummary> = [
         { title: 'Проект', dataIndex: 'project', render: (v, s) => <Button type="link"
             style={{ paddingInline: 0 }} onClick={() => filter(keyOf(s))}>{v}</Button> },
@@ -221,7 +245,8 @@ export default function DbtMonitoringPage() {
         { title: 'Последний статус', key: 'status', render: (_, s) => <RunStatus run={s.latest} /> },
         { title: 'Время dbt', key: 'duration', render: (_, s) => seconds(s.latest.elapsed_time) },
         { title: 'Запуски', dataIndex: 'runs' },
-        { title: 'Успешность CLI', key: 'ratio', render: (_, s) => percent(s.successful_runs ?? 0, s.runs ?? 0) },
+        { title: 'Успешность CLI (известные)', key: 'ratio', render: (_, s) => percent(s.successful_runs ?? 0, (s.runs ?? 0) - (s.unknown_runs ?? 0)) },
+        { title: 'Код неизвестен', dataIndex: 'unknown_runs' },
         { title: 'Нет отчёта', dataIndex: 'incomplete_runs' },
         { title: '', key: 'open', width: 50, render: (_, s) => <Button type="text" icon={<RightOutlined />}
             aria-label="Открыть последний запуск" onClick={() => setRunId(s.latest.publication.run_id)} /> },
@@ -256,7 +281,11 @@ export default function DbtMonitoringPage() {
             <Space wrap>
                 <Select allowClear placeholder="Все проекты и targets" value={selectedScope}
                     style={{ minWidth: 240 }} onChange={filter}
-                    options={scopes.map(s => ({ value: keyOf(s), label: s.project + ' / ' + s.environment }))} />
+                    options={[
+                        ...scopes.map(s => ({ value: keyOf(s), label: s.project + ' / ' + s.environment })),
+                        ...(selectedScope && scope && !scopes.some(s => keyOf(s) === selectedScope)
+                            ? [{ value: selectedScope, label: scope.join(' / ') }] : []),
+                    ]} />
                 <Select value={days} onChange={v => { setDays(v); setPage(1); }}
                     options={[1, 7, 30, 90].map(v => ({ value: v, label: v + ' дн.' }))} />
                 <Button icon={<ReloadOutlined />} loading={overview.isFetching || runs.isFetching}
@@ -281,7 +310,8 @@ export default function DbtMonitoringPage() {
                 <Row gutter={[12, 12]}>
                     {[
                         ['Запуски', sum('runs')],
-                        ['Успешность CLI', percent(sum('successful_runs'), sum('runs'))],
+                        ['Успешность CLI (известные)', percent(sum('successful_runs'), sum('runs') - sum('unknown_runs'))],
+                        ['Код неизвестен', sum('unknown_runs')],
                         ['Без полного отчёта', sum('incomplete_runs')],
                         ['Ошибки моделей', sum('model_errors')],
                         ['Не пройдены / ошибки тестов', sum('test_failed') + sum('test_errors')],

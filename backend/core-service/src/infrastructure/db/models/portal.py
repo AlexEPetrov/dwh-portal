@@ -4,7 +4,17 @@ import datetime
 import uuid
 from typing import Any, Dict, Optional
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Index, String, Text, UniqueConstraint, text
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -137,15 +147,17 @@ class PortalDbtRun(Base):
     command: Mapped[str] = mapped_column(String(16))
     started_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
-    exit_code: Mapped[int]
+    exit_code: Mapped[int | None]
     lineage_candidate: Mapped[bool]
     invocation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     git_commit: Mapped[str | None] = mapped_column(String(64))
     dbt_version: Mapped[str | None] = mapped_column(String(64))
     manifest_sha256: Mapped[str | None] = mapped_column(String(64))
     graph_hash: Mapped[str | None] = mapped_column(
-        ForeignKey(f"{PORTAL_SCHEMA}.portal_dbt_manifest_snapshots.graph_hash",
-                   name="fk_dbt_run_graph_hash")
+        ForeignKey(
+            f"{PORTAL_SCHEMA}.portal_dbt_manifest_snapshots.graph_hash",
+            name="fk_dbt_run_graph_hash",
+        )
     )
     graph_complete: Mapped[bool | None] = mapped_column()
     artifact_error: Mapped[str | None] = mapped_column(String(32))

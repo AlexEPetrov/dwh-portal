@@ -3,7 +3,7 @@
 import type { CancelablePromise } from './core/CancelablePromise';
 import { OpenAPI } from './core/OpenAPI';
 import { request as __request } from './core/request';
-import type { HealthCheckHealthGetResponse, LoginApiAuthLoginPostData, LoginApiAuthLoginPostResponse, LogoutApiAuthLogoutPostResponse, GetSessionApiAuthSessionGetData, GetSessionApiAuthSessionGetResponse, ChatWithAiApiAiChatPostData, ChatWithAiApiAiChatPostResponse, ChatWithAiStreamApiAiChatStreamPostData, ChatWithAiStreamApiAiChatStreamPostResponse, GetVersionApiSystemVersionGetResponse, GetOverviewData, GetOverviewResponse, ListRecentLoadsData, ListRecentLoadsResponse, ListLineageRootsData, ListLineageRootsResponse, ListLineagePanoramaData, ListLineagePanoramaResponse, ListAssetsData, ListAssetsResponse, GetAssetData, GetAssetResponse, GetAssetColumnsData, GetAssetColumnsResponse, GetAssetLineageData, GetAssetLineageResponse, ListAssetLoadsData, ListAssetLoadsResponse, GetStorageData, GetStorageResponse, GetStorageHistoryData, GetStorageHistoryResponse, ListChangesData, ListChangesResponse, GetChangeData, GetChangeResponse, GetCollectionStatusData, GetCollectionStatusResponse, RunPortalCollectData, RunPortalCollectResponse } from './types.gen';
+import type { HealthCheckHealthGetResponse, LoginApiAuthLoginPostData, LoginApiAuthLoginPostResponse, LogoutApiAuthLogoutPostResponse, GetSessionApiAuthSessionGetData, GetSessionApiAuthSessionGetResponse, ChatWithAiApiAiChatPostData, ChatWithAiApiAiChatPostResponse, ChatWithAiStreamApiAiChatStreamPostData, ChatWithAiStreamApiAiChatStreamPostResponse, GetVersionApiSystemVersionGetResponse, GetOverviewData, GetOverviewResponse, ListRecentLoadsData, ListRecentLoadsResponse, ListLineageRootsData, ListLineageRootsResponse, ListLineagePanoramaData, ListLineagePanoramaResponse, ListAssetsData, ListAssetsResponse, GetAssetData, GetAssetResponse, GetAssetColumnsData, GetAssetColumnsResponse, GetAssetLineageData, GetAssetLineageResponse, ListAssetLoadsData, ListAssetLoadsResponse, GetStorageData, GetStorageResponse, GetStorageHistoryData, GetStorageHistoryResponse, ListChangesData, ListChangesResponse, GetChangeData, GetChangeResponse, GetCollectionStatusData, GetCollectionStatusResponse, RunPortalCollectData, RunPortalCollectResponse, GetDbtMonitoringOverviewData, GetDbtMonitoringOverviewResponse, ListDbtMonitoringRunsData, ListDbtMonitoringRunsResponse, GetDbtMonitoringRunData, GetDbtMonitoringRunResponse, ListAssetDbtBindingsData, ListAssetDbtBindingsResponse, GetAssetDbtTelemetryData, GetAssetDbtTelemetryResponse } from './types.gen';
 
 /**
  * Health Check
@@ -460,5 +460,143 @@ export const runPortalCollect = (data: RunPortalCollectData = {}): CancelablePro
     errors: {
         422: 'Validation Error',
         500: 'Internal Server Error'
+    }
+}); };
+
+/**
+ * Dbt Overview
+ * @param data The data for the request.
+ * @param data.days
+ * @param data.project
+ * @param data.environment
+ * @param data.xApiKey
+ * @returns DbtMonitoringOverview Successful Response
+ * @throws ApiError
+ */
+export const getDbtMonitoringOverview = (data: GetDbtMonitoringOverviewData = {}): CancelablePromise<GetDbtMonitoringOverviewResponse> => { return __request(OpenAPI, {
+    method: 'GET',
+    url: '/api/v1/dbt/monitoring/overview',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
+    query: {
+        days: data.days,
+        project: data.project,
+        environment: data.environment
+    },
+    errors: {
+        422: 'Validation Error'
+    }
+}); };
+
+/**
+ * Dbt Runs
+ * @param data The data for the request.
+ * @param data.days
+ * @param data.project
+ * @param data.environment
+ * @param data.offset
+ * @param data.limit
+ * @param data.xApiKey
+ * @returns DbtRunPage Successful Response
+ * @throws ApiError
+ */
+export const listDbtMonitoringRuns = (data: ListDbtMonitoringRunsData = {}): CancelablePromise<ListDbtMonitoringRunsResponse> => { return __request(OpenAPI, {
+    method: 'GET',
+    url: '/api/v1/dbt/monitoring/runs',
+    headers: {
+        'x-api-key': data.xApiKey
+    },
+    query: {
+        days: data.days,
+        project: data.project,
+        environment: data.environment,
+        offset: data.offset,
+        limit: data.limit
+    },
+    errors: {
+        422: 'Validation Error'
+    }
+}); };
+
+/**
+ * Dbt Run
+ * @param data The data for the request.
+ * @param data.runId
+ * @param data.offset
+ * @param data.limit
+ * @param data.xApiKey
+ * @returns DbtRunDetail Successful Response
+ * @throws ApiError
+ */
+export const getDbtMonitoringRun = (data: GetDbtMonitoringRunData): CancelablePromise<GetDbtMonitoringRunResponse> => { return __request(OpenAPI, {
+    method: 'GET',
+    url: '/api/v1/dbt/monitoring/runs/{run_id}',
+    path: {
+        run_id: data.runId
+    },
+    headers: {
+        'x-api-key': data.xApiKey
+    },
+    query: {
+        offset: data.offset,
+        limit: data.limit
+    },
+    errors: {
+        422: 'Validation Error'
+    }
+}); };
+
+/**
+ * Asset Dbt Bindings
+ * @param data The data for the request.
+ * @param data.assetId
+ * @param data.xApiKey
+ * @returns DbtAssetBinding Successful Response
+ * @throws ApiError
+ */
+export const listAssetDbtBindings = (data: ListAssetDbtBindingsData): CancelablePromise<ListAssetDbtBindingsResponse> => { return __request(OpenAPI, {
+    method: 'GET',
+    url: '/api/v1/dbt/monitoring/assets/{asset_id}/bindings',
+    path: {
+        asset_id: data.assetId
+    },
+    headers: {
+        'x-api-key': data.xApiKey
+    },
+    errors: {
+        422: 'Validation Error'
+    }
+}); };
+
+/**
+ * Asset Dbt Telemetry
+ * @param data The data for the request.
+ * @param data.assetId
+ * @param data.project
+ * @param data.environment
+ * @param data.uniqueId
+ * @param data.runId
+ * @param data.xApiKey
+ * @returns DbtAssetTelemetry Successful Response
+ * @throws ApiError
+ */
+export const getAssetDbtTelemetry = (data: GetAssetDbtTelemetryData): CancelablePromise<GetAssetDbtTelemetryResponse> => { return __request(OpenAPI, {
+    method: 'GET',
+    url: '/api/v1/dbt/monitoring/assets/{asset_id}/telemetry',
+    path: {
+        asset_id: data.assetId
+    },
+    headers: {
+        'x-api-key': data.xApiKey
+    },
+    query: {
+        project: data.project,
+        environment: data.environment,
+        unique_id: data.uniqueId,
+        run_id: data.runId
+    },
+    errors: {
+        422: 'Validation Error'
     }
 }); };

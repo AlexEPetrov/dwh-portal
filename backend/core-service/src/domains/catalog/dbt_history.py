@@ -23,7 +23,7 @@ class DbtPublication(BaseModel):
     command: Command
     started_at: AwareDatetime
     finished_at: AwareDatetime
-    exit_code: int = Field(ge=0)
+    exit_code: int | None = Field(ge=0)
     git_commit: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{7,64}$")
     artifacts: list[ArtifactName]
     artifact_error: Literal["incomplete", "mismatched"] | None = None
@@ -72,10 +72,13 @@ class DbtManifestSnapshot(BaseModel):
             kind = node.get("resource_type", uid.split(".", 1)[0])
             name = node.get("identifier" if kind == "source" else "alias") or node.get("name")
             relation = {
-                k: v for k, v in (
-                    ("database", node.get("database")), ("schema", node.get("schema")),
+                k: v
+                for k, v in (
+                    ("database", node.get("database")),
+                    ("schema", node.get("schema")),
                     ("name", name),
-                ) if isinstance(v, str)
+                )
+                if isinstance(v, str)
             }
             normalized[uid] = DbtResourceDefinition(
                 resource_type=kind,
@@ -86,7 +89,9 @@ class DbtManifestSnapshot(BaseModel):
         # Version the projection format itself; invocation metadata, Git commit and
         # compiled SQL deliberately do not participate in graph identity.
         payload = {
-            "version": 1, "project": project, "environment": environment,
+            "version": 1,
+            "project": project,
+            "environment": environment,
             "nodes": {uid: node.model_dump(mode="json") for uid, node in normalized.items()},
         }
         digest = hashlib.sha256(
@@ -137,9 +142,11 @@ class DbtRunCounts(BaseModel):
         models = [r for r in rows if r.resource_type == "model"]
         tests = [r for r in rows if r.resource_type in {"test", "unit_test"}]
         return cls(
-            results=len(rows), models=len(models),
+            results=len(rows),
+            models=len(models),
             model_errors=sum(r.status in {"error", "fail"} for r in models),
-            tests=len(tests), test_passed=sum(r.status in {"pass", "success"} for r in tests),
+            tests=len(tests),
+            test_passed=sum(r.status in {"pass", "success"} for r in tests),
             test_failed=sum(r.status == "fail" for r in tests),
             test_warned=sum(r.status == "warn" for r in tests),
             test_errors=sum(r.status == "error" for r in tests),
@@ -186,6 +193,7 @@ class DbtScopeSummary(BaseModel):
     latest: DbtRunSummary
     runs: int = 0
     successful_runs: int = 0
+    unknown_runs: int = 0
     incomplete_runs: int = 0
     model_errors: int = 0
     test_failed: int = 0

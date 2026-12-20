@@ -169,6 +169,188 @@ export type ColumnListResponse = {
     items: Array<ColumnItem>;
 };
 
+/**
+ * Current declared producer of a resolved physical asset.
+ */
+export type DbtAssetBinding = {
+    project: string;
+    environment: string;
+    unique_id: string;
+    resource_type: string;
+    materialized?: string | null;
+    package?: string | null;
+};
+
+/**
+ * A relevant invocation; test-only runs have no producer result.
+ */
+export type DbtAssetExecution = {
+    run_id: string;
+    run_finished_at: string;
+    command: 'build' | 'run' | 'test' | 'freshness';
+    artifact_error?: string | null;
+    status?: string | null;
+    execution_time?: number | null;
+    finished_at?: string | null;
+};
+
+export type command = 'build' | 'run' | 'test' | 'freshness';
+
+/**
+ * Bounded history and tests of the explicitly selected (or latest) invocation.
+ */
+export type DbtAssetTelemetry = {
+    binding: DbtAssetBinding;
+    history?: Array<DbtAssetExecution>;
+    selected?: DbtAssetExecution | null;
+    test_status_counts?: {
+        [key: string]: (number);
+    };
+    tests?: Array<DbtNodeResult>;
+};
+
+export type DbtImportStatus = {
+    finished_at: string;
+    status: string;
+    imported?: number | null;
+    skipped?: number | null;
+    rejected?: number | null;
+};
+
+export type DbtModelPerformance = {
+    unique_id: string;
+    executions: number;
+    mean_seconds: number;
+    p95_seconds: number;
+    max_seconds: number;
+    latest_seconds: number;
+    latest_at: string;
+};
+
+export type DbtMonitoringOverview = {
+    since: string;
+    as_of: string;
+    scopes: Array<DbtScopeSummary>;
+    performance: Array<DbtModelPerformance>;
+    last_import?: DbtImportStatus | null;
+};
+
+/**
+ * Per-resource telemetry; the compact graph is stored independently.
+ */
+export type DbtNodeResult = {
+    unique_id: string;
+    resource_type: string;
+    status: string;
+    execution_time?: number | null;
+    failures?: number | null;
+    started_at?: string | null;
+    finished_at?: string | null;
+    max_loaded_at?: string | null;
+    age_seconds?: number | null;
+    thread_id?: string | null;
+    timing?: Array<DbtTiming>;
+};
+
+/**
+ * Completed invocation marker published by the external launcher.
+ */
+export type DbtPublication = {
+    version: 1;
+    run_id: string;
+    project: string;
+    environment: string;
+    command: 'build' | 'run' | 'test' | 'freshness';
+    started_at: string;
+    finished_at: string;
+    exit_code: number | null;
+    git_commit?: string | null;
+    artifacts: Array<('manifest.json' | 'run_results.json' | 'sources.json' | 'freshness.json')>;
+    artifact_error?: 'incomplete' | 'mismatched' | null;
+};
+
+/**
+ * Sanitized definition used only for graph/physical-relation reconstruction.
+ */
+export type DbtResourceDefinition = {
+    resource_type: string;
+    materialization?: string | null;
+    relation?: {
+        [key: string]: (string);
+    };
+    depends_on?: Array<(string)>;
+};
+
+/**
+ * Exact run-level counts; telemetry gaps are not treated as zero failures.
+ */
+export type DbtRunCounts = {
+    results?: number;
+    models?: number;
+    model_errors?: number;
+    tests?: number;
+    test_passed?: number;
+    test_failed?: number;
+    test_warned?: number;
+    test_errors?: number;
+    skipped?: number;
+};
+
+export type DbtRunDetail = {
+    run: DbtRunSummary;
+    results: Array<DbtNodeResult>;
+    resources: {
+        [key: string]: DbtResourceDefinition;
+    };
+    total: number;
+    offset: number;
+    limit: number;
+};
+
+export type DbtRunPage = {
+    items: Array<DbtRunSummary>;
+    total: number;
+    offset: number;
+    limit: number;
+};
+
+/**
+ * Bounded header for monitoring lists; excludes graph and individual results.
+ */
+export type DbtRunSummary = {
+    publication: DbtPublication;
+    invocation_id?: string | null;
+    dbt_version?: string | null;
+    graph_hash?: string | null;
+    graph_complete?: boolean | null;
+    elapsed_time?: number | null;
+    imported_at: string;
+    counts: DbtRunCounts;
+};
+
+export type DbtScopeSummary = {
+    project: string;
+    environment: string;
+    latest: DbtRunSummary;
+    runs?: number;
+    successful_runs?: number;
+    unknown_runs?: number;
+    incomplete_runs?: number;
+    model_errors?: number;
+    test_failed?: number;
+    test_errors?: number;
+    test_warned?: number;
+};
+
+/**
+ * dbt-reported timing for one phase (compile or execute).
+ */
+export type DbtTiming = {
+    name: string;
+    started_at?: string | null;
+    completed_at?: string | null;
+};
+
 export type FreshnessItem = {
     collector_name: string;
     status: string;
@@ -535,6 +717,53 @@ export type RunPortalCollectData = {
 
 export type RunPortalCollectResponse = CollectResponse;
 
+export type GetDbtMonitoringOverviewData = {
+    days?: number;
+    environment?: string | null;
+    project?: string | null;
+    xApiKey?: string | null;
+};
+
+export type GetDbtMonitoringOverviewResponse = DbtMonitoringOverview;
+
+export type ListDbtMonitoringRunsData = {
+    days?: number;
+    environment?: string | null;
+    limit?: number;
+    offset?: number;
+    project?: string | null;
+    xApiKey?: string | null;
+};
+
+export type ListDbtMonitoringRunsResponse = DbtRunPage;
+
+export type GetDbtMonitoringRunData = {
+    limit?: number;
+    offset?: number;
+    runId: string;
+    xApiKey?: string | null;
+};
+
+export type GetDbtMonitoringRunResponse = DbtRunDetail;
+
+export type ListAssetDbtBindingsData = {
+    assetId: string;
+    xApiKey?: string | null;
+};
+
+export type ListAssetDbtBindingsResponse = Array<DbtAssetBinding>;
+
+export type GetAssetDbtTelemetryData = {
+    assetId: string;
+    environment: string;
+    project: string;
+    runId?: string | null;
+    uniqueId: string;
+    xApiKey?: string | null;
+};
+
+export type GetAssetDbtTelemetryResponse = DbtAssetTelemetry;
+
 export type $OpenApiTs = {
     '/health': {
         get: {
@@ -852,6 +1081,81 @@ export type $OpenApiTs = {
                  * Internal Server Error
                  */
                 500: CollectResponse;
+            };
+        };
+    };
+    '/api/v1/dbt/monitoring/overview': {
+        get: {
+            req: GetDbtMonitoringOverviewData;
+            res: {
+                /**
+                 * Successful Response
+                 */
+                200: DbtMonitoringOverview;
+                /**
+                 * Validation Error
+                 */
+                422: HTTPValidationError;
+            };
+        };
+    };
+    '/api/v1/dbt/monitoring/runs': {
+        get: {
+            req: ListDbtMonitoringRunsData;
+            res: {
+                /**
+                 * Successful Response
+                 */
+                200: DbtRunPage;
+                /**
+                 * Validation Error
+                 */
+                422: HTTPValidationError;
+            };
+        };
+    };
+    '/api/v1/dbt/monitoring/runs/{run_id}': {
+        get: {
+            req: GetDbtMonitoringRunData;
+            res: {
+                /**
+                 * Successful Response
+                 */
+                200: DbtRunDetail;
+                /**
+                 * Validation Error
+                 */
+                422: HTTPValidationError;
+            };
+        };
+    };
+    '/api/v1/dbt/monitoring/assets/{asset_id}/bindings': {
+        get: {
+            req: ListAssetDbtBindingsData;
+            res: {
+                /**
+                 * Successful Response
+                 */
+                200: Array<DbtAssetBinding>;
+                /**
+                 * Validation Error
+                 */
+                422: HTTPValidationError;
+            };
+        };
+    };
+    '/api/v1/dbt/monitoring/assets/{asset_id}/telemetry': {
+        get: {
+            req: GetAssetDbtTelemetryData;
+            res: {
+                /**
+                 * Successful Response
+                 */
+                200: DbtAssetTelemetry;
+                /**
+                 * Validation Error
+                 */
+                422: HTTPValidationError;
             };
         };
     };

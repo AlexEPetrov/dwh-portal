@@ -9,7 +9,12 @@ from uuid import UUID
 
 from domains.catalog.collection.runs import record_run
 from domains.catalog.dbt_history import (
-    DbtManifestSnapshot, DbtNodeResult, DbtPublication, DbtRunCounts, DbtRunHistory, DbtTiming,
+    DbtManifestSnapshot,
+    DbtNodeResult,
+    DbtPublication,
+    DbtRunCounts,
+    DbtRunHistory,
+    DbtTiming,
 )
 from domains.catalog.models import CollectorStatus
 
@@ -26,6 +31,26 @@ class Bundle:
 
 def _regular(path: Path) -> bool:
     return not path.is_symlink() and path.is_file()
+
+
+def target_mode(root: Path) -> bool:
+    """Recognize only a single project wildcard immediately before target."""
+    return root.parts[-2:] == ("*", "target") and not any(
+        char in str(root.parent.parent) for char in "*?["
+    )
+
+
+def target_files(root: Path, name: str):
+    """Enumerate a single artifact without following directory links."""
+    base = root.parent.parent
+    if any(p.is_symlink() for p in reversed((base, *base.parents))) or not base.is_dir():
+        raise ValueError("Invalid target root")
+    for project in sorted(base.iterdir()):
+        if project.name.startswith(".") or project.is_symlink() or not project.is_dir():
+            continue
+        target = project / "target"
+        if not target.is_symlink() and target.is_dir() and _regular(target / name):
+            yield target / name
 
 
 def discover_bundles(root: Path) -> tuple[list[Bundle], int]:
@@ -53,6 +78,8 @@ def discover_bundles(root: Path) -> tuple[list[Bundle], int]:
                         if not _regular(marker) or marker.stat().st_size > _MAX_METADATA:
                             raise ValueError("Invalid publication marker")
                         publication = DbtPublication.model_validate_json(marker.read_bytes())
+                        if publication.exit_code is None:
+                            raise ValueError("Published commands require an exit code")
                         if (publication.project, publication.environment, str(publication.run_id)) != (
                             project.name, environment.name, directory.name
                         ):
@@ -90,6 +117,10 @@ def _parse(bundle: Bundle, now: dt.datetime) -> DbtRunHistory:
     if p.command == "freshness":
         result_name = "freshness.json" if "freshness.json" in p.artifacts else "sources.json"
     result, _ = _load(bundle, result_name)
+    return _normalize(p, manifest, digest, result, now)
+
+
+def _normalize(p, manifest, digest, result, now):
     if p.exit_code == 0 and not p.artifact_error and (manifest is None or result is None):
         raise ValueError("Successful invocation lacks artifacts")
     if (manifest is None or result is None) and not p.artifact_error:
@@ -151,12 +182,38 @@ def _parse(bundle: Bundle, now: dt.datetime) -> DbtRunHistory:
     )
 
 
+_INVALID = (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError)
+
+
+def _target_run(path, result, key, now):
+    finished = dt.datetime.fromisoformat(result["metadata"]["generated_at"])
+    elapsed = result["elapsed_time"]
+    if not isinstance(result["results"], list) or isinstance(elapsed, bool):
+        raise ValueError("Invalid result")
+    publication = DbtPublication(
+        version=1, run_id=key, project=path.parent.parent.name, environment="prod",
+        command=result["args"]["which"], exit_code=None, finished_at=finished,
+        started_at=finished - dt.timedelta(seconds=elapsed), artifacts=["run_results.json"],
+    )
+    manifest_path = path.with_name("manifest.json")
+    try:
+        if _regular(manifest_path):
+            payload = manifest_path.read_bytes()
+            linked = publication.model_copy(update={"artifacts": ["manifest.json", "run_results.json"]})
+            return _normalize(linked, json.loads(payload), hashlib.sha256(payload).hexdigest(), result, now)
+    except _INVALID:
+        # Mutable siblings may be from different invocations or still being written.
+        pass
+    return _normalize(publication, None, None, result, now)
+
+
 class DbtHistoryCollector:
     """Import new complete bundles independently from current dbt lineage."""
 
     name = "dbt:history"
 
-    def __init__(self, store, bundles, rejected=0):
+    def __init__(self, store, bundles, rejected=0, *, mask=None):
+        self.mask = mask
         self.store, self.bundles, self.rejected = store, bundles, rejected
 
     def collect(self, now=None):
@@ -188,6 +245,22 @@ class DbtHistoryCollector:
                 imported += 1
             else:
                 skipped += 1
+        if self.mask is not None:
+            for path in target_files(self.mask, "run_results.json"):
+                try:
+                    result = json.loads(path.read_bytes())
+                    key = UUID(result["metadata"]["invocation_id"])
+                    if self.store.has_dbt_invocation(key):
+                        skipped += 1
+                        continue
+                    run = _target_run(path, result, key, started)
+                except _INVALID:
+                    rejected += 1
+                    continue
+                if self.store.add_dbt_run(run):
+                    imported += 1
+                else:
+                    skipped += 1
         return record_run(
             self.store, name=self.name, started=started,
             status=CollectorStatus.PARTIAL if rejected else CollectorStatus.SUCCESS,

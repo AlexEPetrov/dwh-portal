@@ -5,8 +5,13 @@ import uuid
 from typing import Protocol
 
 from domains.catalog.dbt import DbtSnapshot
+from domains.catalog.dbt_asset_telemetry import DbtAssetBinding, DbtAssetTelemetry
 from domains.catalog.dbt_history import (
-    DbtModelPerformance, DbtRunDetail, DbtRunHistory, DbtRunPage, DbtScopeSummary,
+    DbtModelPerformance,
+    DbtRunDetail,
+    DbtRunHistory,
+    DbtRunPage,
+    DbtScopeSummary,
 )
 from domains.catalog.models import (
     Asset,
@@ -94,18 +99,29 @@ class PortalStore(Protocol):
         """Insert one immutable run with its results; false for an existing run ID."""
         ...
 
+    def has_dbt_invocation(self, key: uuid.UUID) -> bool: ...
+
     def get_dbt_run(self, run_id: uuid.UUID) -> DbtRunHistory | None: ...
 
     def list_dbt_runs(
-        self, *, project: str | None = None, environment: str | None = None,
-        limit: int = 50, offset: int = 0
+        self,
+        *,
+        project: str | None = None,
+        environment: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
     ) -> list[DbtRunHistory]: ...
 
     def dbt_monitoring_overview(self, since: datetime.datetime) -> list[DbtScopeSummary]: ...
 
     def dbt_run_page(
-        self, *, project: str | None, environment: str | None,
-        since: datetime.datetime, limit: int, offset: int
+        self,
+        *,
+        project: str | None,
+        environment: str | None,
+        since: datetime.datetime,
+        limit: int,
+        offset: int,
     ) -> DbtRunPage: ...
 
     def dbt_run_detail(
@@ -115,6 +131,18 @@ class PortalStore(Protocol):
     def dbt_model_performance(
         self, *, project: str, environment: str, since: datetime.datetime, limit: int
     ) -> list[DbtModelPerformance]: ...
+
+    def list_dbt_asset_bindings(self, asset_id: uuid.UUID) -> list[DbtAssetBinding]: ...
+
+    def get_dbt_asset_telemetry(
+        self,
+        asset_id: uuid.UUID,
+        *,
+        project: str,
+        environment: str,
+        unique_id: str,
+        run_id: uuid.UUID | None = None,
+    ) -> DbtAssetTelemetry | None: ...
 
     def dbt_run_manifest_hash(self, run_id: uuid.UUID) -> str | None: ...
 
